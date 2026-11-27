@@ -44,7 +44,7 @@ export const NO_SIDE_EFFECTS: RouteContext = Object.freeze({
 export const COMMANDS: readonly CommandSpec[] = Object.freeze([
   { name: 'setup', status: 'planned', inputs: 'configuration flags', effects: 'none in this task; future local config write', confirmations: 'future explicit setup confirmation', pattern: ['setup'] },
   { name: 'config validate', status: 'available', inputs: 'injected or default config text', effects: 'none; pure read-only validation', confirmations: 'none for read-only validation', pattern: ['config', 'validate'] },
-  { name: 'doctor', status: 'planned', inputs: 'none', effects: 'none in this task; future read-only diagnostics', confirmations: 'none for read-only inspection', pattern: ['doctor'] },
+  { name: 'doctor', status: 'available', inputs: 'none', effects: 'read-only local environment snapshot; no external probes', confirmations: 'none for read-only inspection', pattern: ['doctor'] },
   { name: 'status', status: 'planned', inputs: 'run id or package reference', effects: 'none in this task; future read-only status', confirmations: 'none for read-only inspection', pattern: ['status'] },
   { name: 'auth test', status: 'planned', inputs: 'account reference', effects: 'none in this task; future authentication probe', confirmations: 'future explicit auth confirmation', pattern: ['auth', 'test'] },
   { name: 'auth list', status: 'planned', inputs: 'none', effects: 'none in this task; future read-only auth listing', confirmations: 'none for read-only inspection', pattern: ['auth', 'list'] },

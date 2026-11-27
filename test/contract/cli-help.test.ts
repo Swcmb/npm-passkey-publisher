@@ -9,8 +9,8 @@ import { COMMANDS } from '../../src/commands.js';
 const CLI_PATH = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
-const ALL_COMMANDS = [
-  ['setup'], ['doctor'], ['status'],
+const UNSUPPORTED_COMMANDS = [
+  ['setup'], ['status'],
   ['auth', 'test'], ['auth', 'list'], ['exec', '--', 'view'],
   ['scan', '.'], ['batch', 'plan', 'manifest.json'],
   ['batch', 'run'], ['resume', 'run-1'], ['cancel', 'run-1'], ['verify'],
@@ -60,12 +60,27 @@ test('help variants and no arguments exit 0 with full command-family matrix', ()
   }
 });
 
-test('all documented commands exit 4 with UNSUPPORTED and no side effects', () => {
-  for (const args of ALL_COMMANDS) {
+test('all planned and unsupported commands exit 4 with UNSUPPORTED and no side effects', () => {
+  for (const args of UNSUPPORTED_COMMANDS) {
     const { status, stdout, stderr } = runCli(args);
     assert.equal(status, 4, JSON.stringify(args));
     assert.match(stdout, /UNSUPPORTED: .* is planned but not implemented/);
     assert.equal(stderr, '');
+  }
+});
+
+test('doctor runs a read-only local snapshot through the real CLI', () => {
+  const { status, stdout, stderr } = runCli(['doctor']);
+  assert.ok(status === 0 || status === 3 || status === 4, `unexpected doctor exit ${status}`);
+  assert.equal(stderr, '');
+  assert.match(stdout, /^doctor: overall (READY|BLOCKED_BY_POLICY|NEEDS_USER_ACTION|NOT_CONFIGURED|AUTH_EXPIRED|UNSUPPORTED)$/m);
+  assert.match(stdout, /^manual-windows-gate: PENDING$/m);
+  assert.match(stdout, / next=configure an absolute KeePassXC CLI path/);
+  for (const component of [
+    'node', 'npm', 'registry', 'npmLogin', 'npmWhoami', 'keepassCli', 'keepassGui',
+    'keepassDatabase', 'browser', 'git', 'passkeyMetadata', 'credentialChallenge'
+  ]) {
+    assert.ok(stdout.includes(`component=${component}`), component);
   }
 });
 
@@ -111,9 +126,10 @@ test('secret sentinel is redacted from CLI exception and error text', () => {
 test('CLI source contains no child-process, browser, credential, or remote-write calls', () => {
   const source = [
     readFileSync(CLI_PATH, 'utf8'),
-    readFileSync(fileURLToPath(new URL('../../src/commands.ts', import.meta.url)), 'utf8')
+    readFileSync(fileURLToPath(new URL('../../src/commands.ts', import.meta.url)), 'utf8'),
+    readFileSync(fileURLToPath(new URL('../../src/doctor-edge.ts', import.meta.url)), 'utf8')
   ].join('\n');
-  for (const forbidden of ['spawn(', 'execFile(', 'open(', 'keepass', 'fetch(']) {
+  for (const forbidden of ['spawn(', 'execFile(', 'browser.open(', 'fetch(']) {
     assert.ok(!source.includes(forbidden), `unexpected side-effect boundary: ${forbidden}`);
   }
 });

@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as benchmarkModule from '../../src/doctor-benchmark.js';
 import * as doctorModule from '../../src/doctor.js';
-import { routeCommand } from '../../src/commands.js';
+import { routeCommand, type RouteContext } from '../../src/commands.js';
 import { EXIT_CODES } from '../../src/exit-codes.js';
+import { createLocalDoctorInputs } from '../../src/doctor-edge.js';
 
 type DoctorState =
   | 'READY'
@@ -240,19 +241,25 @@ test('doctorExitCode distinguishes success, policy, unresolved, and operational 
   assert.equal(doctor.doctorExitCode(doctor.collectDoctorSnapshot(failed)), EXIT_CODES.operationalFailure);
 });
 
-test('routeCommand uses injected doctor inputs and leaves plain doctor unsupported', () => {
+test('routeCommand uses injected doctor inputs and requires explicit local inputs', () => {
   const ready = doctor.runDoctor(baseInputs());
   assert.equal(ready.exitCode, EXIT_CODES.success);
   assert.match(ready.stdout, /doctor: overall READY/);
   assert.equal(ready.stderr, '');
 
-  const routed = routeCommand(['doctor'], { doctorInputs: baseInputs() } as never);
+  const routed = routeCommand(['doctor'], { doctorInputs: baseInputs() } satisfies RouteContext);
   assert.equal(routed.exitCode, EXIT_CODES.success);
   assert.match(routed.stdout, /doctor: overall READY/);
 
-  const plain = routeCommand(['doctor']);
-  assert.equal(plain.exitCode, EXIT_CODES.userActionRequired);
-  assert.match(plain.stdout, /UNSUPPORTED: doctor is planned but not implemented/);
+  const withLocalInputs = routeCommand(['doctor'], {
+    doctorInputs: createLocalDoctorInputs({
+      npm_config_user_agent: 'npm/12.1.0 node/v24.1.0',
+      npm_execpath: 'C:/npm-cli.js',
+      npm_config_registry: 'https://registry.example.invalid/'
+    }, 'v24.22.2', 'C:/node.exe')
+  } satisfies RouteContext);
+  assert.ok(([EXIT_CODES.success, EXIT_CODES.policyBlock, EXIT_CODES.userActionRequired] as number[]).includes(withLocalInputs.exitCode));
+  assert.match(withLocalInputs.stdout, /^doctor: overall /m);
 });
 
 test('benchmark stats report sample count, median, p95, min, and max', () => {

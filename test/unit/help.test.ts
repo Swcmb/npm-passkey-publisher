@@ -46,6 +46,14 @@ test('every help command line matches its registered status', () => {
   }
 });
 
+test('doctor is registered as an available read-only inspection command', () => {
+  const doctor = COMMANDS.find((command) => command.name === 'doctor');
+  assert.ok(doctor);
+  assert.equal(doctor.status, 'available');
+  assert.match(doctor.effects, /read-only|none/i);
+  assert.match(renderHelp(), /^- doctor \[available\]$/m);
+});
+
 test('command registry marks planned commands as unsupported and describes no side effects', () => {
   assert.ok(COMMANDS.length > 0);
   const setup = COMMANDS.find((command) => command.name === 'setup');

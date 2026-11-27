@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as doctorModule from '../../src/doctor.js';
 import * as edgeModule from '../../src/doctor-edge.js';
-import { routeCommand } from '../../src/commands.js';
+import { routeCommand, type RouteContext } from '../../src/commands.js';
 import { EXIT_CODES } from '../../src/exit-codes.js';
 
 type DoctorState =
@@ -98,7 +98,7 @@ for (const [state, mutate] of STATUS_FIXTURES) {
   test(`doctor integration reports overall ${state} from an injected fixture`, () => {
     const inputs = baseInputs();
     mutate(inputs);
-    const result = routeCommand(['doctor'], { doctorInputs: inputs } as never);
+    const result = routeCommand(['doctor'], { doctorInputs: inputs } satisfies RouteContext);
     const expectedExit = state === 'READY'
       ? EXIT_CODES.success
       : state === 'BLOCKED_BY_POLICY'
@@ -128,19 +128,19 @@ test('doctor integration separates candidate Passkey metadata from a real challe
     detail: 'candidate only; no real challenge passed',
     evidence: 'candidate'
   };
-  const candidateOutput = routeCommand(['doctor'], { doctorInputs: candidate } as never).stdout;
+  const candidateOutput = routeCommand(['doctor'], { doctorInputs: candidate } satisfies RouteContext).stdout;
   assert.match(candidateOutput, /candidate only/i);
   assert.match(candidateOutput, /component=passkeyMetadata state=NEEDS_USER_ACTION/);
 
   const real = baseInputs();
-  const realOutput = routeCommand(['doctor'], { doctorInputs: real } as never).stdout;
+  const realOutput = routeCommand(['doctor'], { doctorInputs: real } satisfies RouteContext).stdout;
   assert.match(realOutput, /component=credentialChallenge state=READY/);
   assert.match(realOutput, /real npm WebAuthn challenge passed/);
 });
 
 test('doctor integration ships an empty compatibility registry by default', () => {
   assert.deepEqual(doctor.EMPTY_COMPATIBILITY_REGISTRY, []);
-  const output = routeCommand(['doctor'], { doctorInputs: baseInputs() } as never).stdout;
+  const output = routeCommand(['doctor'], { doctorInputs: baseInputs() } satisfies RouteContext).stdout;
   assert.match(output, /compatibility=0 evidence rows; no version claimed supported/);
 });
 
