@@ -2,57 +2,133 @@
 import { EXIT_CODES } from './exit-codes.js';
 import { containsSecret, redact } from './redact.js';
 
-export const NPM_COMMAND_CATALOG_VERSION = 1;
+// The catalog is intentionally partial. No universal-coverage claim is made.
+export const NPM_COMMAND_CATALOG_VERSION = 2;
 
-export type NpmCommandFamily = 'metadata' | 'identity' | 'package';
+export type NpmCommandFamily =
+  | 'metadata'
+  | 'identity'
+  | 'profile'
+  | 'two-factor'
+  | 'package'
+  | 'stage'
+  | 'trust'
+  | 'tokens'
+  | 'owners'
+  | 'teams'
+  | 'organizations'
+  | 'registry-reads';
+
+export type NpmCommandSupportStatus = 'supported' | 'unsupported';
+
+export type NpmCommandAuthRequirement = 'none' | 'native-session' | 'native-oidc' | 'user';
+
+export type NpmCommandRiskClass = 'read-only' | 'state-changing' | 'destructive';
+
+export type NpmCommandContractTestStatus = 'contract-tested' | 'not-applicable-unsupported';
 
 export interface NpmCommandCatalogEntry {
   id: string;
   family: NpmCommandFamily;
+  status: NpmCommandSupportStatus;
   shapes: readonly (readonly string[])[];
-  auth: 'none' | 'native-session';
-  riskClass: 'read-only';
+  auth: NpmCommandAuthRequirement;
+  riskClass: NpmCommandRiskClass;
   batchable: boolean;
   oidcEligible: boolean;
   upstreamSourceRef: string;
-  contractTestStatus: 'contract-tested';
+  contractTestStatus: NpmCommandContractTestStatus;
+}
+
+const NPM_CLI_DOCS_REF = '(npm 11.19.1 docs)';
+
+function entry(
+  id: string,
+  family: NpmCommandFamily,
+  status: NpmCommandSupportStatus,
+  shapes: readonly (readonly string[])[],
+  auth: NpmCommandAuthRequirement,
+  riskClass: NpmCommandRiskClass,
+  batchable: boolean,
+  oidcEligible: boolean,
+  commandRef: string,
+  contractTestStatus: NpmCommandContractTestStatus = status === 'supported' ? 'contract-tested' : 'not-applicable-unsupported'
+): NpmCommandCatalogEntry {
+  return Object.freeze({
+    id,
+    family,
+    status,
+    shapes: Object.freeze(shapes.map((shape) => Object.freeze([...shape]))),
+    auth,
+    riskClass,
+    batchable,
+    oidcEligible,
+    upstreamSourceRef: `npm CLI ${commandRef} ${NPM_CLI_DOCS_REF}`,
+    contractTestStatus
+  });
 }
 
 export const NPM_COMMAND_CATALOG: readonly NpmCommandCatalogEntry[] = Object.freeze([
-  Object.freeze({
-    id: 'npm-version',
-    family: 'metadata',
-    shapes: Object.freeze([Object.freeze(['--version'])]),
-    auth: 'none',
-    riskClass: 'read-only',
-    batchable: true,
-    oidcEligible: false,
-    upstreamSourceRef: 'npm CLI --version (npm 11.19.1 docs)',
-    contractTestStatus: 'contract-tested'
-  }),
-  Object.freeze({
-    id: 'npm-view-version',
-    family: 'package',
-    shapes: Object.freeze([Object.freeze(['view', '<package>', 'version'])]),
-    auth: 'none',
-    riskClass: 'read-only',
-    batchable: true,
-    oidcEligible: false,
-    upstreamSourceRef: 'npm CLI view <package> version (npm 11.19.1 docs)',
-    contractTestStatus: 'contract-tested'
-  }),
-  Object.freeze({
-    id: 'npm-whoami',
-    family: 'identity',
-    shapes: Object.freeze([Object.freeze(['whoami'])]),
-    auth: 'native-session',
-    riskClass: 'read-only',
-    batchable: false,
-    oidcEligible: true,
-    upstreamSourceRef: 'npm CLI whoami (npm 11.19.1 docs)',
-    contractTestStatus: 'contract-tested'
-  })
+  entry('npm-version', 'metadata', 'supported', [['--version']], 'none', 'read-only', true, false, '--version'),
+  entry('npm-view-version', 'registry-reads', 'supported', [['view', '<package>', 'version']], 'none', 'read-only', true, false, 'view <package> version'),
+  entry('npm-whoami', 'identity', 'supported', [['whoami']], 'native-session', 'read-only', false, true, 'whoami'),
+
+  entry('npm-profile', 'profile', 'unsupported', [['profile', 'set', '<field>', '<value>']], 'native-session', 'state-changing', false, false, 'profile'),
+  entry('npm-2fa', 'two-factor', 'unsupported', [['2fa', 'enable']], 'native-session', 'state-changing', false, false, '2fa'),
+  entry('npm-publish', 'package', 'unsupported', [['publish']], 'native-session', 'destructive', false, true, 'publish'),
+  entry('npm-unpublish', 'package', 'unsupported', [['unpublish', '<package>']], 'native-session', 'destructive', false, false, 'unpublish <package>'),
+  entry('npm-deprecate', 'package', 'unsupported', [['deprecate', '<package>@<version>', '<message>']], 'native-session', 'state-changing', false, false, 'deprecate'),
+  entry('npm-dist-tag', 'package', 'unsupported', [['dist-tag', 'add', '<package>@<version>', '<tag>']], 'native-session', 'state-changing', false, false, 'dist-tag'),
+  entry('npm-access', 'package', 'unsupported', [['access', 'set', 'public', '<package>']], 'native-session', 'state-changing', false, false, 'access'),
+  entry('npm-stage-list', 'stage', 'unsupported', [['stage', 'list']], 'native-session', 'read-only', true, false, 'stage list'),
+  entry('npm-stage-inspect', 'stage', 'unsupported', [['stage', 'inspect', '<stage-id>']], 'native-session', 'read-only', false, false, 'stage inspect'),
+  entry('npm-stage-approve', 'stage', 'unsupported', [['stage', 'approve', '<stage-id>']], 'user', 'state-changing', false, false, 'stage approve'),
+  entry('npm-stage-reject', 'stage', 'unsupported', [['stage', 'reject', '<stage-id>']], 'user', 'destructive', false, false, 'stage reject'),
+  entry('npm-stage-download', 'stage', 'unsupported', [['stage', 'download', '<stage-id>']], 'native-session', 'read-only', false, false, 'stage download'),
+  entry('npm-trust-apply', 'trust', 'unsupported', [['trust', 'apply', '<package>', '<repository>', '<workflow>']], 'native-oidc', 'state-changing', false, false, 'trust apply'),
+  entry('npm-trust-list', 'trust', 'unsupported', [['trust', 'list']], 'native-session', 'read-only', true, false, 'trust list'),
+  entry('npm-trust-verify', 'trust', 'unsupported', [['trust', 'verify', '<package>']], 'native-session', 'read-only', true, false, 'trust verify'),
+  entry('npm-trust-revoke', 'trust', 'unsupported', [['trust', 'revoke', '<package>']], 'user', 'destructive', false, false, 'trust revoke'),
+  entry('npm-token', 'tokens', 'unsupported', [['token', 'list']], 'native-session', 'read-only', false, false, 'token'),
+  entry('npm-owner', 'owners', 'unsupported', [['owner', 'ls', '<package>']], 'native-session', 'read-only', true, false, 'owner'),
+  entry('npm-team', 'teams', 'unsupported', [['team', 'create', '<team>']], 'native-session', 'state-changing', false, false, 'team'),
+  entry('npm-org', 'organizations', 'unsupported', [['org', 'members', 'ls', '<org>']], 'native-session', 'read-only', true, false, 'org'),
+  entry('npm-view-dist-tags', 'registry-reads', 'unsupported', [['view', '<package>', 'dist-tags']], 'none', 'read-only', true, false, 'view <package> dist-tags')
 ]);
+
+export function validateNpmCommandCatalog(
+  catalog: readonly NpmCommandCatalogEntry[] = NPM_COMMAND_CATALOG
+): string[] {
+  const problems: string[] = [];
+  const ids = new Set<string>();
+
+  for (const item of catalog) {
+    if (ids.has(item.id)) problems.push(`duplicate catalog id: ${item.id}`);
+    ids.add(item.id);
+
+    if (!item.id) problems.push('missing catalog id');
+    if (!item.family) problems.push(`missing family: ${item.id}`);
+    if (item.status !== 'supported' && item.status !== 'unsupported') problems.push(`invalid status: ${item.id}`);
+    if (!Array.isArray(item.shapes) || item.shapes.length === 0) {
+      problems.push(`missing shapes: ${item.id}`);
+    } else {
+      for (const shape of item.shapes) {
+        if (!Array.isArray(shape) || shape.length === 0 || shape.some((part) => typeof part !== 'string' || part.length === 0)) {
+          problems.push(`invalid shape: ${item.id}`);
+        }
+      }
+    }
+    if (!['none', 'native-session', 'native-oidc', 'user'].includes(item.auth)) problems.push(`invalid auth: ${item.id}`);
+    if (!['read-only', 'state-changing', 'destructive'].includes(item.riskClass)) problems.push(`invalid riskClass: ${item.id}`);
+    if (typeof item.batchable !== 'boolean' || typeof item.oidcEligible !== 'boolean') problems.push(`invalid batch/oidc flags: ${item.id}`);
+    if (!/^npm CLI .+\(npm \d+\.\d+\.\d+ docs\)$/.test(item.upstreamSourceRef)) problems.push(`invalid upstreamSourceRef: ${item.id}`);
+    if (!['contract-tested', 'not-applicable-unsupported'].includes(item.contractTestStatus)) problems.push(`invalid contractTestStatus: ${item.id}`);
+    if (item.status === 'supported' && item.contractTestStatus !== 'contract-tested') problems.push(`supported entry lacks contract test: ${item.id}`);
+    if (item.status === 'unsupported' && item.contractTestStatus !== 'not-applicable-unsupported') problems.push(`unsupported entry claims contract test: ${item.id}`);
+  }
+
+  return problems;
+}
 
 export const NPM_CHILD_ENV_ALLOWLIST: readonly string[] = Object.freeze([
   'PATH',
@@ -294,6 +370,11 @@ function findCatalogEntry(args: readonly string[]): NpmCommandCatalogEntry | und
   return NPM_COMMAND_CATALOG.find((entry) => entry.shapes.some((shape) => sameShape(args, shape)));
 }
 
+export function findManagedNpmCommand(args: readonly string[]): NpmCommandCatalogEntry | undefined {
+  const entry = findCatalogEntry(args);
+  return entry?.status === 'supported' ? entry : undefined;
+}
+
 function outputLines(value: string | undefined): string[] {
   return (value ?? '')
     .split(/\r?\n/)
@@ -387,12 +468,12 @@ export function runNpmExec(request: NpmExecRequest): NpmExecResult {
       }
     }
 
-    const catalogEntry = findCatalogEntry(request.args);
+    const catalogEntry = findManagedNpmCommand(request.args);
     if (!manualOnly) {
       if (catalogEntry === undefined) {
         return failure(
           EXIT_CODES.policyBlock,
-          `NPM EXEC REJECTED: unlisted command shape=${safeDetail(request.args.join(' '))} is not in npm command catalog version ${NPM_COMMAND_CATALOG_VERSION}`,
+          `NPM EXEC REJECTED: unlisted or unsupported command shape=${safeDetail(request.args.join(' '))} is not allowed by npm command catalog version ${NPM_COMMAND_CATALOG_VERSION}`,
           scope.snapshot
         );
       }

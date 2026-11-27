@@ -37,18 +37,25 @@ const CONFIRMATION_FIELDS: NpmActionConfirmationFields = {
 const DESTRUCTIVE_CONFIRMATION: NpmActionConfirmation = createActionConfirmation(CONFIRMATION_FIELDS);
 
 test('versioned npm catalog exposes per-entry policy metadata', () => {
-  assert.equal(NPM_COMMAND_CATALOG_VERSION, 1);
+  assert.equal(NPM_COMMAND_CATALOG_VERSION, 2);
   assert.ok(NPM_COMMAND_CATALOG.length >= 3);
   for (const entry of NPM_COMMAND_CATALOG) {
     assert.ok(entry.id);
     assert.ok(entry.family);
     assert.ok(entry.shapes.length > 0);
-    assert.ok(['none', 'native-session'].includes(entry.auth));
-    assert.equal(entry.riskClass, 'read-only');
+    assert.ok(['none', 'native-session', 'native-oidc', 'user'].includes(entry.auth));
+    assert.ok(['read-only', 'state-changing', 'destructive'].includes(entry.riskClass));
     assert.equal(typeof entry.batchable, 'boolean');
     assert.equal(typeof entry.oidcEligible, 'boolean');
     assert.match(entry.upstreamSourceRef, /npm CLI/);
-    assert.equal(entry.contractTestStatus, 'contract-tested');
+    assert.match(entry.upstreamSourceRef, /\(npm \d+\.\d+\.\d+ docs\)/);
+    assert.ok(['supported', 'unsupported'].includes(entry.status));
+    assert.ok(['contract-tested', 'not-applicable-unsupported'].includes(entry.contractTestStatus));
+    if (entry.status === 'supported') {
+      assert.equal(entry.contractTestStatus, 'contract-tested');
+    } else {
+      assert.equal(entry.contractTestStatus, 'not-applicable-unsupported');
+    }
   }
   assert.ok(NPM_CHILD_ENV_ALLOWLIST.includes('PATH'));
   assert.ok(!NPM_CHILD_ENV_ALLOWLIST.some((name) => /TOKEN|SECRET|PASSWORD|NPM_CONFIG/i.test(name)));
