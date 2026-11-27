@@ -7,7 +7,6 @@ const SPDX_NOTICE = 'SPDX-License-Identifier: GPL-3.0-or-later';
 const SOURCE_EXTENSIONS = ['.cjs', '.cts', '.js', '.jsx', '.mjs', '.mts', '.ts', '.tsx'];
 
 export interface LicenseCheckOptions {
-  root: string;
   files: string[];
   readFile?: (path: string) => string;
 }
@@ -53,5 +52,5 @@ function report(problems: string[]): void {
 const entrypoint = process.argv[1];
 if (entrypoint && entrypoint.endsWith('check-license.ts')) {
   const root = process.cwd();
-  report(checkLicense({ root, files: trackedFiles(root) }));
+  report(checkLicense({ files: trackedFiles(root) }));
 }
