@@ -1,140 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { EXIT_CODES } from './exit-codes.js';
 import { containsSecret, redact } from './redact.js';
+import {
+  type FsBoundary,
+  type GitBoundary,
+  type PackBoundary,
+  type PreflightFinding,
+  type RegistryQueryBoundary,
+  normalizedPath,
+  scanForExclusions,
+  PREFLIGHT_SCHEMA_VERSION
+} from './preflight-boundaries.js';
+
+// Compatibility export surface: the T-12 public API stays importable from
+// './preflight.js' while the implementation is split by concern.
+export * from './preflight-boundaries.js';
+export * from './candidate.js';
+export * from './evidence-gate.js';
 
 /**
- * FR-16 / FR-12 package preflight, frozen candidate tarball, and the
- * version-specific publish-path evidence gate.
- *
- * PURE CORE: every side effect flows through the injected boundaries below.
- * No fs, child process, git, or registry access happens in this module.
+ * FR-16 package preflight: metadata/permission/registry checks, repository-vs-Git
+ * comparison, dry-run pack file list, and the exclusion scan. Produces a
+ * read-only report; any blocker finding blocks publish (exit 3, T-11 state
+ * semantics). PURE core — every side effect flows through injected boundaries.
  */
-
-export const PREFLIGHT_SCHEMA_VERSION = 1;
-
-export type PreflightSeverity = 'blocker' | 'warning' | 'info';
-
-export interface PreflightFinding {
-  code: string;
-  severity: PreflightSeverity;
-  detail: string;
-}
-
-// ---------------------------------------------------------------------------
-// Injected boundaries
-// ---------------------------------------------------------------------------
-
-export interface FsBoundary {
-  readFileText(path: string): string | undefined;
-  readFileBytes(path: string): Uint8Array | undefined;
-  /** SHA-256 hex digest computed from the FILE BYTES at path, or undefined. */
-  sha256Hex(path: string): string | undefined;
-  /** Freeze = copy source bytes into the run-scoped artifact location. */
-  freezeFileBytes(sourcePath: string, targetPath: string): boolean;
-}
-
-export interface PackDryRunResult {
-  fileList: readonly string[];
-  tarballName?: string;
-}
-
-export interface PackCreationResult {
-  artifactPath: string;
-}
-
-export interface PackBoundary {
-  /** Read-only dry-run: proposes the file list without creating an artifact. */
-  dryRun(packageDir: string): PackDryRunResult;
-  /** Real native packing into the run-scoped artifact location. */
-  pack(packageDir: string, artifactDir: string, artifactName: string): PackCreationResult;
-}
-
-export interface RegistryQueryResult {
-  status: 'available' | 'not-published';
-  maintainers?: readonly string[];
-}
-
-export class RegistryQueryUnavailableError extends Error {
-  public constructor() {
-    super('registry availability query unavailable');
-    this.name = 'RegistryQueryUnavailableError';
-  }
-}
-
-export interface RegistryQueryBoundary {
-  query(name: string, registryUrl: string): RegistryQueryResult;
-}
-
-export interface GitBoundary {
-  remoteUrl(remoteName?: string): string | undefined;
-}
-
-export interface TarballInspectBoundary {
-  listTarballEntries(path: string): readonly string[];
-}
-
-export interface PreflightClock {
-  now(): Date;
-}
-
-// ---------------------------------------------------------------------------
-// Exclusion scan (dry-run list AND frozen tarball contents)
-// ---------------------------------------------------------------------------
-
-export interface ExclusionPattern {
-  name: string;
-  pattern: RegExp;
-}
-
-/**
- * FR-16: secret/database/cache exclusions. Every hit is a publish-blocking
- * finding, in the dry-run list and again in the frozen tarball contents.
- */
-export const EXCLUSION_SCAN_PATTERNS: readonly ExclusionPattern[] = Object.freeze([
-  { name: 'env-file', pattern: /(^|\/)\.env($|\.)/i },
-  { name: 'trailing-env-file', pattern: /\.env$/i },
-  { name: 'private-key-file', pattern: /\.(pem|key|p12|pfx|kdbx|keyx)$/i },
-  { name: 'credentials-file', pattern: /(^|\/)(credentials?|secrets?)(\.|\/|$)/i },
-  { name: 'token-file', pattern: /(^|\/)tokens?(\.|\/|$)|\.token$/i },
-  { name: 'ssh-key-file', pattern: /(^|\/)id_(rsa|ed25519|ecdsa|dsa)$/i },
-  { name: 'database-file', pattern: /\.(sqlite|sqlite3|db)$/i },
-  { name: 'npmrc-file', pattern: /(^|\/)\.npmrc$/i },
-  { name: 'node-modules-dir', pattern: /(^|\/)node_modules(\/|$)/i },
-  { name: 'vcs-dir', pattern: /(^|\/)\.git(\/|$)/i },
-  { name: 'cache-dir', pattern: /(^|\/)\.cache(\/|$)/i },
-  { name: 'os-cache-file', pattern: /(^|\/)\.DS_Store$/i },
-  { name: 'debug-log-file', pattern: /(^|\/)npm-debug\.log/i }
-]);
-
-function normalizedPath(value: string): string {
-  return value.replace(/\\/g, '/');
-}
-
-export function scanForExclusions(paths: readonly string[]): readonly PreflightFinding[] {
-  const findings: PreflightFinding[] = [];
-  for (const raw of paths) {
-    const path = normalizedPath(raw);
-    if (containsSecret(path)) {
-      findings.push({ code: 'excluded-file:secret-sentinel', severity: 'blocker', detail: '[REDACTED]' });
-      continue;
-    }
-    for (const exclusion of EXCLUSION_SCAN_PATTERNS) {
-      if (exclusion.pattern.test(path)) {
-        findings.push({
-          code: `excluded-file:${exclusion.name}`,
-          severity: 'blocker',
-          detail: redact(path)
-        });
-        break;
-      }
-    }
-  }
-  return findings;
-}
-
-// ---------------------------------------------------------------------------
-// Preflight
-// ---------------------------------------------------------------------------
 
 export interface PackageFileMetadata {
   name?: string;
@@ -223,7 +112,7 @@ function usageRejection(field: string, reason: string): PreflightOutcome {
   };
 }
 
-function finding(code: string, severity: PreflightSeverity, detail: string): PreflightFinding {
+function finding(code: string, severity: PreflightFinding['severity'], detail: string): PreflightFinding {
   return { code, severity, detail: redact(detail) };
 }
 
@@ -231,12 +120,19 @@ function blocker(code: string, detail: string): PreflightFinding {
   return finding(code, 'blocker', detail);
 }
 
+/**
+ * Repository comparison normalization: `git+` prefix, `.git` suffix, ssh form
+ * and trailing separators are stripped; ONLY scheme and host are lowercased —
+ * the path is preserved because repository hosts may serve case-sensitive paths.
+ */
 function normalizeRepositoryUrl(value: string): string {
   let out = value.trim().replace(/^git\+/, '');
   const ssh = /^git@([^:/]+):(.+)$/.exec(out);
-  if (ssh) out = `https://${ssh[1]}/${ssh[2]}`;
-  out = out.replace(/\/+$/, '').replace(/\.git$/i, '');
-  return out.toLowerCase();
+  if (ssh && ssh[1] !== undefined && ssh[2] !== undefined) out = `https://${ssh[1]}/${ssh[2]}`;
+  out = out.replace(/[\\/]+$/, '').replace(/\.git$/i, '');
+  const url = /^(https?:\/\/)([^/]+)(\/.*)?$/i.exec(out);
+  if (!url || url[1] === undefined || url[2] === undefined) return out;
+  return `${url[1].toLowerCase()}${url[2].toLowerCase()}${url[3] ?? ''}`;
 }
 
 function asRepositoryUrl(repository: unknown): string | undefined {
@@ -447,338 +343,4 @@ export function runPackagePreflight(request: PreflightRequest): PreflightOutcome
     };
   }
   return { ok: true, report };
-}
-
-// ---------------------------------------------------------------------------
-// Frozen candidate tarball (FR-12)
-// ---------------------------------------------------------------------------
-
-export interface FrozenCandidate {
-  runId: string;
-  packageName: string;
-  packageVersion: string;
-  artifactPath: string;
-  /** SHA-256 of the frozen file bytes: `sha256:<hex>`. */
-  digest: string;
-  contents: readonly string[];
-  contentExclusions: readonly PreflightFinding[];
-  clean: boolean;
-  frozenAt: string;
-}
-
-export interface CandidateFreezeRequest {
-  runId: string;
-  packageDir: string;
-  packageName: string;
-  packageVersion: string;
-  /** Run-scoped artifact location OUTSIDE the package directory. */
-  artifactDir: string;
-  boundaries: {
-    pack: PackBoundary;
-    fs: FsBoundary;
-    inspect: TarballInspectBoundary;
-  };
-  clock: PreflightClock;
-}
-
-export type CandidateResult =
-  | { ok: true; candidate: FrozenCandidate }
-  | { ok: false; exitCode: number; error: string };
-
-export type CandidateVerification =
-  | { ok: true; digest: string }
-  | { ok: false; exitCode: number; error: string };
-
-export interface CandidateLedger {
-  freeze(request: CandidateFreezeRequest): CandidateResult;
-  candidateFor(runId: string): FrozenCandidate | undefined;
-  frozenRuns(): readonly string[];
-}
-
-function artifactNameFor(packageName: string, packageVersion: string): string {
-  const scoped = packageName.replace(/^@/, '').replace('/', '-');
-  return `${scoped}-${packageVersion}.tgz`;
-}
-
-function isPathInside(child: string, parent: string): boolean {
-  const c = normalizedPath(child).replace(/\/+$/, '');
-  const p = normalizedPath(parent).replace(/\/+$/, '');
-  if (c === p) return true;
-  if (p.length === 0) return false;
-  return c.startsWith(`${p}/`);
-}
-
-function hasUnsafeSegment(path: string): boolean {
-  // Absolute paths legitimately start with (or contain) empty segments after
-  // normalization; only a ".." traversal segment is unsafe.
-  return normalizedPath(path).split('/').some((segment) => segment === '..');
-}
-
-const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
-
-export function createCandidateLedger(): CandidateLedger {
-  const frozen = new Map<string, FrozenCandidate>();
-
-  const freeze = (request: CandidateFreezeRequest): CandidateResult => {
-    const rejected = (exitCode: number, error: string): CandidateResult => ({
-      ok: false,
-      exitCode,
-      error: redact(error)
-    });
-
-    for (const [field, value] of [
-      ['runId', request.runId],
-      ['packageDir', request.packageDir],
-      ['packageName', request.packageName],
-      ['packageVersion', request.packageVersion],
-      ['artifactDir', request.artifactDir]
-    ] as const) {
-      if (typeof value !== 'string' || value.length === 0) {
-        return rejected(EXIT_CODES.usageError, `CANDIDATE REJECTED: field=${field} must be a non-empty string`);
-      }
-      if (containsSecret(value)) {
-        return rejected(EXIT_CODES.policyBlock, `CANDIDATE REJECTED: field=${field} contains a secret sentinel [REDACTED]`);
-      }
-    }
-
-    if (hasUnsafeSegment(request.artifactDir)) {
-      return rejected(EXIT_CODES.usageError, 'CANDIDATE REJECTED: field=artifactDir must not contain empty or ".." path segments');
-    }
-    if (isPathInside(request.artifactDir, request.packageDir)) {
-      return rejected(
-        EXIT_CODES.usageError,
-        'CANDIDATE REJECTED: field=artifactDir must be a run-scoped artifact location outside the package directory'
-      );
-    }
-
-    if (frozen.has(request.runId)) {
-      return rejected(
-        EXIT_CODES.policyBlock,
-        `CANDIDATE FROZEN: run ${request.runId} already has a frozen candidate; regeneration or substitution under the same approval is prohibited`
-      );
-    }
-
-    const artifactName = artifactNameFor(request.packageName, request.packageVersion);
-    const expectedArtifactPath = `${normalizedPath(request.artifactDir)}/${artifactName}`;
-
-    let packResult: PackCreationResult;
-    try {
-      packResult = request.boundaries.pack.pack(
-        normalizedPath(request.packageDir),
-        normalizedPath(request.artifactDir),
-        artifactName
-      );
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return rejected(EXIT_CODES.operationalFailure, `CANDIDATE PACK FAILED: ${message}`);
-    }
-
-    if (normalizedPath(packResult.artifactPath) !== expectedArtifactPath) {
-      return rejected(
-        EXIT_CODES.policyBlock,
-        `CANDIDATE SUBSTITUTION: pack reported artifact ${packResult.artifactPath} instead of the requested run-scoped path ${expectedArtifactPath}`
-      );
-    }
-
-    let hex: string | undefined;
-    try {
-      hex = request.boundaries.fs.sha256Hex(expectedArtifactPath);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return rejected(EXIT_CODES.operationalFailure, `CANDIDATE UNREADABLE: frozen artifact could not be hashed: ${message}`);
-    }
-    if (hex === undefined || !SHA256_HEX_PATTERN.test(hex)) {
-      return rejected(EXIT_CODES.operationalFailure, `CANDIDATE UNREADABLE: frozen artifact ${expectedArtifactPath} could not be hashed from its file bytes`);
-    }
-    const digest = `sha256:${hex}`;
-
-    let contents: readonly string[];
-    let contentExclusions: readonly PreflightFinding[];
-    try {
-      const rawContents = request.boundaries.inspect
-        .listTarballEntries(expectedArtifactPath)
-        .map((entry) => normalizedPath(entry));
-      // Scan raw entries first (sentinel + pattern detection), then redact for display.
-      contentExclusions = scanForExclusions(rawContents);
-      contents = rawContents.map((entry) => redact(entry));
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      return rejected(EXIT_CODES.operationalFailure, `CANDIDATE INSPECT FAILED: frozen artifact contents could not be listed: ${message}`);
-    }
-
-    const candidate: FrozenCandidate = {
-      runId: request.runId,
-      packageName: redact(request.packageName),
-      packageVersion: redact(request.packageVersion),
-      artifactPath: expectedArtifactPath,
-      digest,
-      contents,
-      contentExclusions,
-      clean: contentExclusions.length === 0,
-      frozenAt: request.clock.now().toISOString()
-    };
-    frozen.set(request.runId, candidate);
-    return { ok: true, candidate };
-  };
-
-  return {
-    freeze,
-    candidateFor: (runId: string) => frozen.get(runId),
-    frozenRuns: () => [...frozen.keys()]
-  };
-}
-
-/**
- * FR-12: re-hash the frozen file from its bytes. A missing artifact or a
- * digest mismatch means the frozen candidate was tampered with or substituted:
- * the approval is invalid and NO package-related remote write may proceed.
- */
-export function verifyFrozenCandidate(candidate: FrozenCandidate, fs: FsBoundary): CandidateVerification {
-  let hex: string | undefined;
-  try {
-    hex = fs.sha256Hex(candidate.artifactPath);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return {
-      ok: false,
-      exitCode: EXIT_CODES.policyBlock,
-      error: `FROZEN CANDIDATE UNVERIFIABLE: re-hash failed: ${message}`
-    };
-  }
-  if (hex === undefined || !SHA256_HEX_PATTERN.test(hex)) {
-    return {
-      ok: false,
-      exitCode: EXIT_CODES.policyBlock,
-      error: `FROZEN CANDIDATE MISSING: artifact ${candidate.artifactPath} is gone; the approval cannot be honored`
-    };
-  }
-  const digest = `sha256:${hex}`;
-  if (digest !== candidate.digest) {
-    return {
-      ok: false,
-      exitCode: EXIT_CODES.policyBlock,
-      error: `FROZEN CANDIDATE TAMPERED: re-hashed ${digest} differs from the frozen digest ${candidate.digest}; approval invalid`
-    };
-  }
-  return { ok: true, digest };
-}
-
-export function verifyCandidateAgainstApproval(
-  candidate: FrozenCandidate,
-  approvalDigest: string,
-  fs: FsBoundary
-): CandidateVerification {
-  if (containsSecret(approvalDigest)) {
-    return {
-      ok: false,
-      exitCode: EXIT_CODES.policyBlock,
-      error: 'APPROVAL BLOCKED: field=approvalDigest contains a secret sentinel [REDACTED]'
-    };
-  }
-  const rehash = verifyFrozenCandidate(candidate, fs);
-  if (!rehash.ok) return rehash;
-  if (candidate.digest !== approvalDigest) {
-    return {
-      ok: false,
-      exitCode: EXIT_CODES.policyBlock,
-      error: `APPROVAL BLOCKED: approval binds digest ${approvalDigest} but the frozen candidate is ${candidate.digest}; regeneration or substitution is prohibited`
-    };
-  }
-  return rehash;
-}
-
-export function assertCandidateClean(candidate: FrozenCandidate): CandidateVerification {
-  if (candidate.clean) return { ok: true, digest: candidate.digest };
-  const codes = candidate.contentExclusions.map((item) => item.code).join(', ');
-  return {
-    ok: false,
-    exitCode: EXIT_CODES.policyBlock,
-    error: `CANDIDATE UNSAFE: frozen tarball contains excluded content (${codes}); publish blocked before any remote write`
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Version-specific publish-path evidence gate (FR-16)
-// ---------------------------------------------------------------------------
-
-export type PublishPath = 'stage' | 'direct';
-
-export interface PublishPathEvidence {
-  npmVersion: string;
-  registryKind: string;
-  noRepackProven: boolean;
-  registryReadBackProven: boolean;
-  /** Versioned official npm reference, e.g. `(npm 11.19.1 docs) https://docs.npmjs.com/...`. */
-  evidenceSource: string;
-  /** Actual recorded test evidence for this exact version, never fabricated. */
-  testRecord: string;
-}
-
-/** Default evidence state: everything unproven, every publish path blocked. */
-export const UNPROVEN_PUBLISH_PATH_EVIDENCE: readonly PublishPathEvidence[] = Object.freeze([]);
-
-export type PublishPathGateResult =
-  | { ok: true; evidence: PublishPathEvidence }
-  | { ok: false; exitCode: number; error: string };
-
-const OFFICIAL_SOURCE_PATTERN = /https:\/\/docs\.npmjs\.com\/\S+/;
-// `(npm 11.19.1 docs)`-style versioned official ref: the parenthesized npm version is required.
-const VERSIONED_REF_PATTERN = /\(npm \d+\.\d+\.\d+[\s)]/;
-
-export function evaluatePublishPathEvidence(
-  evidence: readonly PublishPathEvidence[] | undefined,
-  path: PublishPath,
-  targetNpmVersion?: string
-): PublishPathGateResult {
-  const blocked = (reason: string): PublishPathGateResult => ({
-    ok: false,
-    exitCode: EXIT_CODES.policyBlock,
-    error: redact(
-      `EVIDENCE GATE BLOCKED: ${path} publish path stays unsupported before any remote write; ${reason}`
-    )
-  });
-
-  const list = evidence ?? [];
-  if (list.length === 0) {
-    return blocked(
-      'no version-specific PublishPathEvidence exists; stage/direct are unproven by default and real evidence collection is T-13/real gates'
-    );
-  }
-
-  for (const [index, raw] of list.entries()) {
-    const item = raw as Partial<PublishPathEvidence> | undefined;
-    if (
-      item === undefined
-      || typeof item !== 'object'
-      || typeof item.npmVersion !== 'string'
-      || typeof item.registryKind !== 'string'
-      || typeof item.evidenceSource !== 'string'
-      || typeof item.testRecord !== 'string'
-      || typeof item.noRepackProven !== 'boolean'
-      || typeof item.registryReadBackProven !== 'boolean'
-    ) {
-      return blocked(`evidence[${index}] is malformed`);
-    }
-    for (const field of [item.npmVersion, item.registryKind, item.evidenceSource, item.testRecord]) {
-      if (containsSecret(field)) {
-        return blocked(`evidence[${index}] contains a secret sentinel [REDACTED]`);
-      }
-    }
-    if (targetNpmVersion !== undefined && item.npmVersion !== targetNpmVersion) continue;
-    if (item.npmVersion.length === 0) return blocked(`evidence[${index}].npmVersion is empty`);
-    if (item.registryKind.length === 0) return blocked(`evidence[${index}].registryKind is empty`);
-    if (!OFFICIAL_SOURCE_PATTERN.test(item.evidenceSource) || !VERSIONED_REF_PATTERN.test(item.evidenceSource)) {
-      return blocked(`evidence[${index}].evidenceSource is not a versioned official npm reference`);
-    }
-    if (item.testRecord.length === 0) return blocked(`evidence[${index}].testRecord is empty`);
-    if (item.noRepackProven !== true) {
-      return blocked(`evidence[${index}] does not prove the target npm version consumes the exact frozen .tgz without repacking (no-repack)`);
-    }
-    if (path === 'direct' && item.registryReadBackProven !== true) {
-      return blocked(`evidence[${index}] does not prove target-Registry read-back of the published tarball for post-write digest comparison (read-back)`);
-    }
-    return { ok: true, evidence: raw as PublishPathEvidence };
-  }
-
-  return blocked(`no evidence record matches the target npm version ${targetNpmVersion ?? 'unspecified'}`);
 }

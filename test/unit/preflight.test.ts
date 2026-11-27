@@ -580,3 +580,58 @@ test('evidence gate rejects evidence whose source is not a versioned official np
   const blocked3 = evaluatePublishPathEvidence([noRecord], 'stage');
   assert.equal(blocked3.ok, false);
 });
+
+test('Minor-2: artifact-inside-package guard is case-insensitive on Windows-style paths', () => {
+  const fs = createStrictFsBoundary();
+  const pack = createStrictPackBoundary({ fsToSeed: fs, packFiles: { 'c:/pkg/artifacts/x-1.2.3.tgz': 'b' } });
+  const ledger = createCandidateLedger();
+  const result = ledger.freeze({
+    runId: 'run-case',
+    packageDir: 'c:\\pkg',
+    packageName: PACKAGE_NAME,
+    packageVersion: PACKAGE_VERSION,
+    artifactDir: 'C:\\PKG\\artifacts',
+    boundaries: { pack, fs, inspect: createStrictTarballInspectBoundary({}) },
+    clock: new FakePreflightClock()
+  });
+  assert.equal(result.ok, false);
+  if (result.ok) return;
+  assert.equal(result.exitCode, EXIT_CODES.usageError);
+  assert.equal(pack.calls.filter((call) => call.kind === 'pack').length, 0);
+});
+
+test('Minor-2: ".." traversal is rejected in the package dir as well as the artifact dir', () => {
+  const fs = createStrictFsBoundary();
+  const pack = createStrictPackBoundary({ fsToSeed: fs, packFiles: {} });
+  const ledger = createCandidateLedger();
+  const result = ledger.freeze({
+    runId: 'run-dotdot-pkg',
+    packageDir: 'c:\\pkg\\..\\escape',
+    packageName: PACKAGE_NAME,
+    packageVersion: PACKAGE_VERSION,
+    artifactDir: ARTIFACT_DIR,
+    boundaries: { pack, fs, inspect: createStrictTarballInspectBoundary({}) },
+    clock: new FakePreflightClock()
+  });
+  assert.equal(result.ok, false);
+  if (result.ok) return;
+  assert.equal(result.exitCode, EXIT_CODES.usageError);
+  assert.equal(pack.calls.filter((call) => call.kind === 'pack').length, 0);
+});
+
+test('Minor-4: repository comparison lowercases scheme/host but preserves path case', () => {
+  const sameHostDifferentCase = fixture({
+    packageJson: cleanPackageJson({ repository: { url: 'https://Git.Example.COM/example-pkg' } })
+  });
+  const r1 = runPackagePreflight(preflightRequest(sameHostDifferentCase));
+  assert.equal(r1.ok, true);
+  if (!r1.ok) return;
+  assert.equal(r1.report.repoComparison.status, 'match');
+
+  const differentPathCase = fixture({
+    packageJson: cleanPackageJson({ repository: { url: 'https://git.example.com/Example-PKG' } })
+  });
+  const r2 = runPackagePreflight(preflightRequest(differentPathCase));
+  assert.equal(r2.ok, false);
+  assert.equal(r2.report?.repoComparison.status, 'mismatch');
+});

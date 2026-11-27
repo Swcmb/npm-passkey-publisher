@@ -43,23 +43,53 @@ function buildAllowlistedChildEnv(): Record<string, string> {
   return env;
 }
 
-interface SpawnOutcome {
+export interface SpawnOutcome {
   ok: boolean;
   stdout: string;
   stderr: string;
 }
 
-function spawnNpm(npmExecutable: string, args: readonly string[], cwd: string, env: Record<string, string>): SpawnOutcome {
+/**
+ * Injectable spawn seam: production passes the real spawnSync below; tests
+ * inject a recording fake (Important-1 negative tests assert ZERO spawns for
+ * rejected paths without touching a real child process).
+ */
+export type NpmSpawnFunction = (
+  npmExecutable: string,
+  args: readonly string[],
+  cwd: string,
+  env: Record<string, string>
+) => SpawnOutcome;
+
+function defaultNpmSpawn(npmExecutable: string, args: readonly string[], cwd: string, env: Record<string, string>): SpawnOutcome {
+  const usesShell = process.platform === 'win32';
   const result = spawnSync(npmExecutable, [...args], {
     cwd,
     env,
     encoding: 'utf8',
-    shell: process.platform === 'win32',
+    shell: usesShell,
     windowsHide: true
   });
   const stdout = typeof result.stdout === 'string' ? result.stdout : '';
   const stderr = typeof result.stderr === 'string' ? result.stderr : '';
   return { ok: result.status === 0, stdout, stderr };
+}
+
+/**
+ * Important-1 shell-injection guard: with `shell: true` (required on win32 to
+ * reach npm.cmd) Node joins args with spaces into a cmd.exe command line, so
+ * any shell metacharacter in a caller-controlled path would be interpreted.
+ * Paths are validated shell-clean BEFORE quoting; quotes alone are NOT enough.
+ */
+const SHELL_METACHAR_PATTERN = /[&|<>^"%!\0]/;
+
+export function isShellSafePath(value: string): boolean {
+  return value.length > 0 && !SHELL_METACHAR_PATTERN.test(value);
+}
+
+function quoteForShell(value: string): string {
+  // Validation already removed quotes; wrapping handles paths with spaces.
+  return `"${value.replace(/"/g, '')}"`;
 }
 
 function parsePackJson(stdout: string): Array<{ filename?: string; files?: Array<{ path?: string }> }> {
@@ -79,22 +109,43 @@ export interface NativePackExecutorOptions {
   npmExecutable?: string;
   /** Registry env overrides are never forwarded; this flag exists only to make that explicit in tests. */
   allowRegistryEnvForwarding?: false;
+  /** Injectable spawn seam for tests; defaults to the real managed spawnSync. */
+  spawnImpl?: NpmSpawnFunction;
 }
 
 /**
  * REAL native npm pack executor (T-6 managed-exec pattern).
  * `dryRun` runs `npm pack --dry-run --json`; `pack` runs
  * `npm pack --pack-destination <artifactDir> --json` with cwd = packageDir.
- * Automated fake-driven tests never call this; clearly-labeled local-fixture
- * contract tests exercise it against a local fixture package only.
+ * Automated fake-driven tests never call this against a real npm; the
+ * local-fixture contract tests exercise it against a local fixture package
+ * only, and unit tests may inject `spawnImpl` to prove the shell-safety guard.
  */
 export function createNativePackExecutor(options: NativePackExecutorOptions = {}): PackBoundary {
   const npmExecutable = options.npmExecutable ?? 'npm';
+  const spawn: NpmSpawnFunction = options.spawnImpl ?? defaultNpmSpawn;
   const env = buildAllowlistedChildEnv();
+  const usesShell = process.platform === 'win32';
+
+  const assertShellSafe = (field: string, value: string): void => {
+    if (!isShellSafePath(value)) {
+      throw new NativePackError(
+        `SHELL-UNSAFE PATH: field=${field} contains shell metacharacters or is empty [REDACTED]; no child process was started`
+      );
+    }
+    if (containsSecret(value)) {
+      throw new NativePackError(`SHELL-UNSAFE PATH: field=${field} contains a secret sentinel [REDACTED]; no child process was started`);
+    }
+  };
+
+  const prepareArgs = (args: readonly string[]): string[] => (
+    usesShell ? args.map((arg) => (arg.includes(' ') ? quoteForShell(arg) : arg)) : [...args]
+  );
 
   return {
     dryRun(packageDir: string): PackDryRunResult {
-      const outcome = spawnNpm(npmExecutable, ['pack', '--dry-run', '--json'], packageDir, env);
+      assertShellSafe('packageDir', packageDir);
+      const outcome = spawn(npmExecutable, prepareArgs(['pack', '--dry-run', '--json']), packageDir, env);
       if (!outcome.ok) {
         throw new NativePackError(`npm pack --dry-run failed (${redact(outcome.stderr || outcome.stdout).trim().slice(0, 400)})`);
       }
@@ -104,9 +155,12 @@ export function createNativePackExecutor(options: NativePackExecutorOptions = {}
       return { fileList, ...(tarballName === undefined ? {} : { tarballName }) };
     },
     pack(packageDir: string, artifactDir: string, artifactName: string): PackCreationResult {
-      const outcome = spawnNpm(
+      assertShellSafe('packageDir', packageDir);
+      assertShellSafe('artifactDir', artifactDir);
+      assertShellSafe('artifactName', artifactName);
+      const outcome = spawn(
         npmExecutable,
-        ['pack', '--pack-destination', artifactDir, '--json'],
+        prepareArgs(['pack', '--pack-destination', artifactDir, '--json']),
         packageDir,
         env
       );
