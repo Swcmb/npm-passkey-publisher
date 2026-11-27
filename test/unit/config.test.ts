@@ -136,3 +136,53 @@ test('nested secret-bearing keys are policy blocks with redacted errors', () => 
     assert.match(result.error, /\[REDACTED\]/);
   }
 });
+
+test('secret sentinel in malformed JSON is a redacted policy block', () => {
+  const sentinel = 'ghp_abcdefghijklmnopqrstuvwxyz';
+  const result = parse(`{"schemaVersion":1,"entryReference":"${sentinel}",`);
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.equal(result.exitCode, EXIT_CODES.policyBlock);
+    assert.match(result.error, /\[REDACTED\]/);
+    assert.ok(!result.error.includes(sentinel));
+  }
+});
+
+test('secret sentinel wins over an unknown schemaVersion', () => {
+  const sentinel = 'github_pat_abcdefghijklmnopqrstuvwxyz';
+  const result = parse(JSON.stringify({ ...VALID_CONFIG, schemaVersion: 2, entryReference: sentinel }));
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.equal(result.exitCode, EXIT_CODES.policyBlock);
+    assert.match(result.error, /\[REDACTED\]/);
+    assert.ok(!result.error.includes(sentinel));
+  }
+});
+
+test('secret sentinel wins over an unknown field', () => {
+  const sentinel = 'AKIAIOSFODNN7EXAMPLE';
+  const result = parse(JSON.stringify({ ...VALID_CONFIG, unexpectedField: sentinel }));
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.equal(result.exitCode, EXIT_CODES.policyBlock);
+    assert.match(result.error, /\[REDACTED\]/);
+    assert.ok(!result.error.includes(sentinel));
+  }
+});
+
+test('omitted trustPermission and writeConcurrency use safe defaults', () => {
+  const config = { ...VALID_CONFIG } as Partial<typeof VALID_CONFIG>;
+  delete config.trustPermission;
+  delete config.writeConcurrency;
+  const result = parse(JSON.stringify(config));
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.config.trustPermission, 'stage-only');
+    assert.equal(result.config.writeConcurrency, 1);
+  }
+});
+
+test('explicit invalid trustPermission and writeConcurrency remain rejected', () => {
+  invalid(JSON.stringify({ ...VALID_CONFIG, trustPermission: 'allow-publish' }), 'trustPermission', EXIT_CODES.usageError);
+  invalid(JSON.stringify({ ...VALID_CONFIG, writeConcurrency: 2 }), 'writeConcurrency', EXIT_CODES.usageError);
+});

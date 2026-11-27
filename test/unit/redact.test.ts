@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { redact } from '../../src/redact.js';
+import { containsSecret, redact } from '../../src/redact.js';
 
 test('redact removes each high-signal secret sentinel from emitted text', () => {
   const input = [
@@ -37,6 +37,23 @@ test('redact removes each high-signal secret sentinel from emitted text', () => 
     '[REDACTED]',
     '[REDACTED]'
   ].join('|'));
+});
+
+test('containsSecret detects the shared high-signal sentinels', () => {
+  const sentinels = [
+    'sk-ant-abc123',
+    'ghp_abc123',
+    'github_pat_abc123',
+    'AIzaSyD-abc123',
+    'AKIAIOSFODNN7EXAMPLE',
+    'xoxb-123-456',
+    'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature'
+  ];
+
+  for (const sentinel of sentinels) {
+    assert.equal(containsSecret(sentinel), true, sentinel);
+  }
+  assert.equal(containsSecret('npm-passkey-publisher/config.json'), false);
 });
 
 test('redact removes bare secret prefixes', () => {

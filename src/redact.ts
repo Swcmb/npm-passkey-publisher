@@ -12,6 +12,15 @@ const SECRET_PATTERNS: RegExp[] = [
   /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g
 ];
 
+function testPattern(pattern: RegExp, value: string): boolean {
+  pattern.lastIndex = 0;
+  return pattern.test(value);
+}
+
+export function containsSecret(value: string): boolean {
+  return SECRET_PATTERNS.some((pattern) => testPattern(pattern, value));
+}
+
 export function redact(value: string): string {
   return SECRET_PATTERNS.reduce(
     (current, pattern) => current.replace(pattern, REDACTION),

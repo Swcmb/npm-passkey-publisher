@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { validateConfigText } from './config.js';
+import { effectiveConfigPath, validateConfigText } from './config.js';
 import { EXIT_CODES } from './exit-codes.js';
 import { redact } from './redact.js';
 
@@ -27,6 +27,9 @@ export interface RouteContext {
   remoteWrites?: number;
   configText?: string;
   configRead?: (path: string) => string | undefined;
+  effectiveConfigPath?: string;
+  spawn?: (...args: unknown[]) => never;
+  registry?: { publish?: (...args: unknown[]) => never; write?: (...args: unknown[]) => never };
 }
 
 export const NO_SIDE_EFFECTS: RouteContext = Object.freeze({
@@ -125,11 +128,15 @@ function renderUsageError(message: string): string {
 }
 
 function routeConfigValidation(context: RouteContext): RouteResult {
-  const validation = validateConfigText(context.configText ?? '', context.configRead ?? (() => undefined));
+  const configPath = context.effectiveConfigPath ?? effectiveConfigPath();
+  const validation = validateConfigText(
+    context.configText ?? '',
+    context.configRead ?? (() => undefined)
+  );
   if (validation.ok) {
     return {
       exitCode: EXIT_CODES.success,
-      stdout: `CONFIG VALID: schemaVersion ${validation.config.schemaVersion}; effective path ${validation.effectiveConfigPath}\n`,
+      stdout: `CONFIG VALID: schemaVersion ${validation.config.schemaVersion}; effective path ${redact(configPath)}\n`,
       stderr: ''
     };
   }

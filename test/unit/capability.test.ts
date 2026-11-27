@@ -76,3 +76,24 @@ test('secret-bearing capability data is rejected with redaction', () => {
     assert.match(result.error, /\[REDACTED\]/);
   }
 });
+
+test('identical sentinel binding fields are rejected even when request and capability match', () => {
+  const sentinel = 'ghp_abcdefghijklmnopqrstuvwxyz';
+  const result = validateCapability({
+    manifestHash: sentinel,
+    operations: ['publish:stage'],
+    candidateArtifactDigest: sentinel,
+    expiresAt: '2099-01-01T00:00:00.000Z'
+  }, {
+    manifestHash: sentinel,
+    operation: 'publish:stage',
+    candidateArtifactDigest: sentinel,
+    now: new Date('2026-01-01T00:00:00.000Z')
+  });
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.equal(result.exitCode, EXIT_CODES.policyBlock);
+    assert.ok(!result.error.includes(sentinel));
+    assert.match(result.error, /\[REDACTED\]/);
+  }
+});

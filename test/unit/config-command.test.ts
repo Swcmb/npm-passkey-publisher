@@ -68,3 +68,38 @@ test('config validate reports missing config as a usage error', () => {
   assert.equal(result.exitCode, EXIT_CODES.usageError);
   assert.match(result.stderr, /CONFIG NOT FOUND/);
 });
+
+test('config validate reads the effective default path when no config is injected', () => {
+  let readPath = '';
+  const result = routeCommand(['config', 'validate'], {
+    configRead: (path) => {
+      readPath = path;
+      return undefined;
+    }
+  });
+  assert.equal(result.exitCode, EXIT_CODES.usageError);
+  assert.match(readPath, /[\\/]npm-passkey-publisher[\\/]config\.json$/);
+  assert.match(result.stderr, /CONFIG NOT FOUND/);
+  assert.match(result.stderr, /npm-passkey-publisher[\\/]config\.json/);
+});
+
+test('config validate reports success from the default config path', () => {
+  const configText = JSON.stringify({
+    schemaVersion: 1,
+    registryUrl: 'https://registry.npmjs.org/',
+    keepassCliPath: '/usr/bin/keepassxc-cli',
+    databasePath: '/home/dev/passwords.kdbx',
+    entryReference: 'npm/publisher',
+    browserEngine: 'chromium',
+    profilePolicy: 'isolated',
+    providerPreference: 'passkey',
+    publishMode: 'stage',
+    trustPermission: 'stage-only',
+    writeConcurrency: 1
+  });
+  const result = routeCommand(['config', 'validate'], {
+    configRead: () => configText
+  });
+  assert.equal(result.exitCode, EXIT_CODES.success);
+  assert.match(result.stdout, /CONFIG VALID/);
+});
