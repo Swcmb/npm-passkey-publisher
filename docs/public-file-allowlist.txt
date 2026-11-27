@@ -1,4 +1,6 @@
 .gitignore
+devnotes/DEVNOTES.md
+docs/phase-gates.md
 docs/public-file-allowlist.txt
 docs/source-notice-template.txt
 eslint.config.mjs
