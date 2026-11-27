@@ -14,10 +14,13 @@ src/cli.ts
 src/commands.ts
 src/config.ts
 src/exit-codes.ts
+src/keepass-adapter.ts
 src/redact.ts
 test/contract/cli-help.test.ts
+test/contract/keepass-adapter.test.ts
 test/contract/placeholder.test.ts
 test/security/config-security.test.ts
+test/security/keepass-adapter-security.test.ts
 test/unit/capability.test.ts
 test/unit/check-license.test.ts
 test/unit/check-public-hygiene.test.ts

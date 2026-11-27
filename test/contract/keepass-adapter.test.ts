@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  createKeepassAdapter,
+  KPEX_PASSKEY_ATTRIBUTE_NAMES,
+  type KeepassCliCall,
+  type KeepassCliRunResult,
+  type KeepassRequest
+} from '../../src/keepass-adapter.js';
+
+const ROOT = {
+  cliPath: '/usr/bin/keepassxc-cli',
+  databasePath: '/home/dev/passwords.kdbx',
+  entryReference: 'npm/publisher'
+};
+
+const VERIFIED = Object.freeze({
+  version: true,
+  'entry-metadata': true,
+  totp: true,
+  'protected-attribute': true
+});
+
+function fakeCli(result: KeepassCliRunResult = {}) {
+  const calls: KeepassCliCall[] = [];
+  return {
+    calls,
+    run: (call: KeepassCliCall) => {
+      calls.push(call);
+      return result;
+    }
+  };
+}
+
+function baseRequest(overrides: Partial<KeepassRequest> = {}): KeepassRequest {
+  return {
+    root: ROOT,
+    operation: 'entry-metadata',
+    argv: [],
+    env: {},
+    cli: fakeCli().run,
+    securePrompt: () => 'sk-contract-unlock-secret123',
+    ...overrides
+  };
+}
+
+test('secret-bearing argv and environment flags are rejected before any CLI call', () => {
+  for (const argv of ['--password=sk-contract-secret123', '--password-file', '--pw'] as const) {
+    const cli = fakeCli();
+    const adapter = createKeepassAdapter();
+    const result = adapter.inspectEntry(baseRequest({ argv: [argv], cli: cli.run }));
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.exitCode, 3);
+      assert.match(result.error, /\[REDACTED\]/);
+      assert.ok(!result.error.includes('sk-contract-secret123'));
+    }
+    assert.deepEqual(cli.calls, []);
+  }
+
+  for (const envName of ['KEEPASSXC_PASSWORD', 'KEEPASSXC_PW', 'KPEX_UNLOCK_SECRET'] as const) {
+    const cli = fakeCli();
+    const adapter = createKeepassAdapter();
+    const result = adapter.inspectEntry(baseRequest({
+      env: { [envName]: 'ghp_contractsecret123' },
+      cli: cli.run
+    }));
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.exitCode, 3);
+    assert.deepEqual(cli.calls, []);
+  }
+});
+
+test('adapter returns NEEDS_USER_ACTION when no secure prompt is available', () => {
+  const adapter = createKeepassAdapter();
+  const result = adapter.inspectEntry(baseRequest({ securePrompt: undefined }));
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.exitCode, 4);
+});
+
+test('detection and entry metadata use only read-only argv and record no secret channels', () => {
+  const cli = fakeCli({ stdout: 'KeePassXC 2.7.7\nTitle: npm/publisher\n' });
+  const adapter = createKeepassAdapter();
+  const result = adapter.inspectEntry(baseRequest({ cli: cli.run }));
+
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.operation, 'entry-metadata');
+    assert.equal(result.verification, 'fake-cli-contract');
+    assert.equal(result.manualGate, 'PENDING');
+    assert.deepEqual(result.stdout, ['KeePassXC 2.7.7', 'Title: npm/publisher']);
+    assert.ok(!Object.values(result).some((value) => typeof value === 'string' && value.includes('sk-contract-unlock-secret123')));
+  }
+  assert.equal(cli.calls.length, 2);
+  assert.deepEqual(cli.calls[0]?.argv, ['--version']);
+  assert.deepEqual(cli.calls[0]?.env, {});
+  assert.equal(cli.calls[0]?.stdin, undefined);
+  assert.deepEqual(cli.calls[1]?.argv, ['show', '--no-interactive', ROOT.databasePath, ROOT.entryReference]);
+  assert.deepEqual(cli.calls[1]?.env, {});
+  assert.equal(cli.calls[1]?.stdin, undefined);
+});
+
+test('TOTP and protected-attribute reads require verified fake-CLI behavior', () => {
+  const cli = fakeCli({ stdout: '123456' });
+  const adapter = createKeepassAdapter({ verifiedOperations: VERIFIED });
+  const result = adapter.inspectEntry(baseRequest({
+    operation: 'totp',
+    attribute: 'Totp',
+    cli: cli.run
+  }));
+
+  assert.equal(result.ok, true);
+  if (result.ok) assert.equal(result.operation, 'totp');
+  assert.equal(cli.calls.length, 2);
+  assert.deepEqual(cli.calls[1]?.argv, [
+    'show', '--no-interactive', '--attributes', 'Totp', ROOT.databasePath, ROOT.entryReference
+  ]);
+});
+
+test('passkey attribute reads are disabled unless the unverified experiment is explicitly on', () => {
+  const cli = fakeCli({ stdout: 'value' });
+  const adapter = createKeepassAdapter();
+  for (const attribute of KPEX_PASSKEY_ATTRIBUTE_NAMES) {
+    const result = adapter.inspectEntry(baseRequest({
+      operation: 'protected-attribute',
+      attribute,
+      cli: cli.run
+    }));
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.exitCode, 3);
+      assert.match(result.error, /unverified/i);
+    }
+  }
+
+  const enabled = createKeepassAdapter({
+    verifiedOperations: VERIFIED,
+    unverifiedReadonlyExperiment: true
+  });
+  const experiment = enabled.inspectEntry(baseRequest({
+    operation: 'protected-attribute',
+    attribute: KPEX_PASSKEY_ATTRIBUTE_NAMES[0],
+    cli: cli.run
+  }));
+  assert.equal(experiment.ok, true);
+  if (experiment.ok) {
+    assert.equal(experiment.readOnly, true);
+    assert.equal(experiment.passkeyUse, 'disabled');
+    assert.equal(experiment.manualGate, 'PENDING');
+  }
+});
+
+test('version verification failure is operational and leaves no secret in result text', () => {
+  const cli = fakeCli({ stdout: '' });
+  const adapter = createKeepassAdapter();
+  const result = adapter.inspectEntry(baseRequest({ cli: cli.run }));
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.equal(result.exitCode, 1);
+    assert.ok(!result.error.includes('sk-contract-unlock-secret123'));
+  }
+  assert.equal(cli.calls.length, 1);
+});
+
+test('runner failures are redacted operational failures', () => {
+  const cli = {
+    calls: [] as KeepassCliCall[],
+    run: (call: KeepassCliCall) => {
+      cli.calls.push(call);
+      return { stdout: '', stderr: 'spawn failed with sk-contract-secret123', exitCode: 1 };
+    }
+  };
+  const adapter = createKeepassAdapter();
+  const result = adapter.inspectEntry(baseRequest({ cli: cli.run }));
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.equal(result.exitCode, 1);
+    assert.match(result.error, /\[REDACTED\]/);
+    assert.ok(!result.error.includes('sk-contract-secret123'));
+  }
+});
+
+test('request-level experiment opt-in remains read-only and unverified', () => {
+  const cli = fakeCli({ stdout: 'experiment-value' });
+  const adapter = createKeepassAdapter({ verifiedOperations: VERIFIED });
+  const result = adapter.inspectEntry(baseRequest({
+    operation: 'protected-attribute',
+    attribute: KPEX_PASSKEY_ATTRIBUTE_NAMES[1],
+    unverifiedReadonlyExperiment: true,
+    cli: cli.run
+  }));
+
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.equal(result.unverified, true);
+    assert.equal(result.readOnly, true);
+    assert.equal(result.passkeyUse, 'disabled');
+  }
+  assert.equal(cli.calls.length, 2);
+});
