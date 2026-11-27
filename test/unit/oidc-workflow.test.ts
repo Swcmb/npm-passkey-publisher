@@ -20,12 +20,12 @@ import { TEST_SENTINELS } from '../fakes/strict-keepass-cli.js';
  */
 
 // Reviewed full-SHA table supplied by the caller (40-hex commit SHAs).
-export const REVIEWED_ACTIONS: readonly ReviewedActionSha[] = Object.freeze([
+const REVIEWED_ACTIONS: readonly ReviewedActionSha[] = Object.freeze([
   { action: 'actions/checkout', sha: 'aaaaaaaaaabbbbbbbbbbccccccccccdddddddddd' },
   { action: 'actions/setup-node', sha: '0123456789abcdef0123456789abcdef01234567' }
 ]);
 
-export const VALID_INPUT: OidcWorkflowInput = Object.freeze({
+const VALID_INPUT: OidcWorkflowInput = Object.freeze({
   packageName: 'example-pkg',
   trigger: { event: 'push' as const, branch: 'main' },
   reviewedActions: REVIEWED_ACTIONS,
@@ -56,7 +56,7 @@ test('generation is deterministic for identical input', () => {
   const first = mustGenerate(VALID_INPUT);
   const second = mustGenerate(VALID_INPUT);
   assert.equal(first.yaml, second.yaml);
-  assert.deepEqual(first.metadata.reviewedActions, second.metadata.reviewedActions);
+  assert.deepEqual(first.metadata, second.metadata);
 });
 
 test('yaml pins a GitHub-hosted runner and never self-hosted', () => {
@@ -140,25 +140,25 @@ test('malformed packageName fails closed naming the field', () => {
   assert.equal((result as { field: string }).field, 'packageName');
 });
 
-test('push trigger without branch fails closed naming the field', () => {
+test('push trigger without branch fails closed naming trigger.branch', () => {
   const result = generateOidcWorkflow({ ...VALID_ACTIONS_ONLY, trigger: { event: 'push' } });
   assert.equal(result.ok, false);
-  assert.equal((result as { field: string }).field, 'trigger');
+  assert.equal((result as { field: string }).field, 'trigger.branch');
 });
 
-test('unknown trigger event fails closed naming the field', () => {
+test('unknown trigger event fails closed naming trigger.event', () => {
   const result = generateOidcWorkflow({
     ...VALID_ACTIONS_ONLY,
     trigger: { event: 'schedule' }
   } as unknown as OidcWorkflowInput);
   assert.equal(result.ok, false);
-  assert.equal((result as { field: string }).field, 'trigger');
+  assert.equal((result as { field: string }).field, 'trigger.event');
 });
 
-test('branch with unsafe characters fails closed naming the field', () => {
+test('branch with unsafe characters fails closed naming trigger.branch', () => {
   const result = generateOidcWorkflow({ ...VALID_ACTIONS_ONLY, trigger: { event: 'push', branch: 'main; rm -rf' } });
   assert.equal(result.ok, false);
-  assert.equal((result as { field: string }).field, 'trigger');
+  assert.equal((result as { field: string }).field, 'trigger.branch');
 });
 
 test('empty reviewed-SHA table fails closed naming the field', () => {

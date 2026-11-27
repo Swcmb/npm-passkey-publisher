@@ -94,6 +94,24 @@ test('REJECTS an extra permission scope', () => {
   expectFail(yaml, 'permissions');
 });
 
+test('REJECTS a comment line injected inside the permissions block followed by an extra scope', () => {
+  const yaml = generatedYaml().replace(
+    '      id-token: write',
+    '      id-token: write\n      # sneaky comment\n      packages: write'
+  );
+  expectFail(yaml, 'permissions');
+});
+
+test('REJECTS a second permissions block granting write-all', () => {
+  const yaml = `${generatedYaml()}  second-job:\n    permissions: write-all\n`;
+  expectFail(yaml, 'permissions');
+});
+
+test('REJECTS multi-document YAML input', () => {
+  const yaml = `${generatedYaml()}---\nname: second-doc\n`;
+  expectFail(yaml, 'yamlText');
+});
+
 test('REJECTS write-all permission', () => {
   const yaml = generatedYaml().replace(
     /permissions:\s*\n\s+contents:\s*read\s*\n\s+id-token:\s*write/,

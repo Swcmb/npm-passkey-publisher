@@ -143,21 +143,21 @@ function validateTrigger(trigger: unknown): Rejection | undefined {
   }
   const config = trigger as Partial<StageTriggerConfig>;
   if (config.event !== 'push' && config.event !== 'workflow_dispatch') {
-    return reject('trigger', EXIT_CODES.usageError, "event must be 'push' or 'workflow_dispatch'");
+    return reject('trigger.event', EXIT_CODES.usageError, "event must be 'push' or 'workflow_dispatch'");
   }
   if (config.event === 'push') {
-    const branchShape = checkPlainString(config.branch, 'trigger', false);
+    const branchShape = checkPlainString(config.branch, 'trigger.branch', false);
     if (branchShape) {
       return branchShape.error.includes('non-empty string')
-        ? reject('trigger', EXIT_CODES.usageError, "branch is required when event is 'push'")
+        ? reject('trigger.branch', EXIT_CODES.usageError, "branch is required when event is 'push'")
         : branchShape;
     }
     const branch = config.branch as string;
     if (containsSecret(branch)) {
-      return reject('trigger', EXIT_CODES.policyBlock, 'branch contains a secret sentinel [REDACTED]');
+      return reject('trigger.branch', EXIT_CODES.policyBlock, 'branch contains a secret sentinel [REDACTED]');
     }
     if (!SAFE_BRANCH_PATTERN.test(branch)) {
-      return reject('trigger', EXIT_CODES.usageError, 'branch contains characters outside a safe git branch name');
+      return reject('trigger.branch', EXIT_CODES.usageError, 'branch contains characters outside a safe git branch name');
     }
   }
   return undefined;
@@ -319,6 +319,16 @@ function checkRunner(text: string): PolicyCheckItem | { field: string; detail: s
   return { id: 'runner', field: 'runsOn', status: 'pass' };
 }
 
+function checkStructure(text: string): PolicyCheckItem | { field: string; detail: string } {
+  if (lineMatches(text, /^---\s*$/gm).length > 0) {
+    return { field: 'yamlText', detail: 'field=yamlText: multi-document YAML is rejected; exactly one workflow document is accepted' };
+  }
+  if (lineMatches(text, /^[ ]*permissions:/gm).length > 1) {
+    return { field: 'permissions', detail: 'field=permissions: multiple permissions blocks are forbidden; exactly one least-privilege block is accepted' };
+  }
+  return { id: 'structure', field: 'yamlText', status: 'pass' };
+}
+
 function checkPermissions(text: string): PolicyCheckItem | { field: string; detail: string } {
   const match = text.match(/^([ ]*)permissions:[ ]*(.*)$/m);
   if (!match) {
@@ -338,7 +348,13 @@ function checkPermissions(text: string): PolicyCheckItem | { field: string; deta
     if (rest.trim().length === 0) continue;
     if (indent <= baseIndent) break;
     const entry = rest.match(/^([A-Za-z0-9_-]+):\s*(.+?)\s*$/);
-    if (!entry) break;
+    if (!entry) {
+      // PARSE-STRICT (fail-closed): an unparseable non-empty deeper-indented
+      // line inside the block (comment, sequence item, anything) rejects the
+      // whole template — silently skipping it would let content after it
+      // (e.g. an extra scope) escape the exact-set check.
+      return { field: 'permissions', detail: `field=permissions: unparseable content inside the permissions block is rejected (${rest.trim()}); the block must contain exactly scope: value entries` };
+    }
     entries.set(entry[1] as string, entry[2] as string);
   }
   const expected: Readonly<Record<string, string>> = { contents: 'read', 'id-token': 'write' };
@@ -474,6 +490,8 @@ export function checkGeneratedWorkflow(
   };
 
   const sentinelCheck: PolicyCheckItem = { id: 'sentinel', field: 'yamlText', status: 'pass' };
+  const structure = runCheck(checkStructure(yamlText));
+  if (!structure.ok) return structure;
   const runner = runCheck(checkRunner(yamlText));
   if (!runner.ok) return runner;
   const permissions = runCheck(checkPermissions(yamlText));
