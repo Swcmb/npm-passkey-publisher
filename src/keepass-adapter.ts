@@ -15,7 +15,10 @@ export type KeepassOperation =
   | 'totp'
   | 'protected-attribute';
 
-export type KeepassVerification = 'fake-cli-contract' | 'user-authorized-manual-gate';
+export type KeepassVerification =
+  | 'fake-cli-contract'
+  | 'mock-or-contract-only'
+  | 'user-authorized-manual-gate';
 
 export interface KeepassRoot {
   cliPath: string;
@@ -27,7 +30,6 @@ export interface KeepassCliCall {
   cliPath: string;
   argv: readonly string[];
   env: Readonly<Record<string, string>>;
-  stdin?: string;
 }
 
 export interface KeepassCliRunResult {
@@ -76,11 +78,14 @@ export type KeepassResultUnion = KeepassResult | KeepassFailure;
 export interface KeepassAdapterOptions {
   verifiedOperations?: Partial<Record<KeepassOperation, boolean>>;
   unverifiedReadonlyExperiment?: boolean;
+  verification?: KeepassVerification;
 }
 
 export interface KeepassAdapter {
   inspectEntry(request: KeepassRequest): KeepassResultUnion;
 }
+
+const REDACTED = '[REDACTED]';
 
 const SECRET_ARG_NAMES = new Set([
   'password', 'password-file', 'passwd', 'pw', 'passphrase', 'secret', 'token', 'otp', 'credential'
@@ -110,8 +115,8 @@ function failure(operation: KeepassOperation, exitCode: number, error: string): 
 }
 
 function safeDetail(value: string): string {
-  if (containsSecret(value)) return '[REDACTED]';
-  return /^[A-Za-z0-9._/\\:-]+$/.test(value) ? value : '[REDACTED]';
+  if (containsSecret(value)) return REDACTED;
+  return /^[A-Za-z0-9._/\\:-]+$/.test(value) ? value : REDACTED;
 }
 
 function isPasskeyAttribute(attribute: string | undefined): attribute is KpexPasskeyAttributeName {
@@ -119,7 +124,10 @@ function isPasskeyAttribute(attribute: string | undefined): attribute is KpexPas
 }
 
 function stdoutLines(stdout: string | undefined): string[] {
-  return (stdout ?? '').split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0);
+  return (stdout ?? '')
+    .split(/\r?\n/)
+    .map((line) => redact(line.trim()))
+    .filter((line) => line.length > 0);
 }
 
 /**
@@ -127,11 +135,14 @@ function stdoutLines(stdout: string | undefined): string[] {
  *
  * Secure unlock input is obtained only from the injected `securePrompt()` callback and
  * lives for one operation. It is never copied into argv, child env, stdin, config,
- * logs, persistent state, or the returned result. The CLI boundary receives only
- * `cliPath`, read-only argv, and an empty env object.
+ * logs, persistent state, or the returned result. The CLI boundary type has no stdin
+ * field; CLI calls receive only `cliPath`, adapter-constructed read-only argv, and an
+ * empty env object. Callers must inject an approved TTY/readPassword-style prompt;
+ * live KeePassXC verification remains PENDING behind a user-authorized manual gate.
  */
 export function createKeepassAdapter(options: KeepassAdapterOptions = {}): KeepassAdapter {
   const verified = { ...DEFAULT_VERIFIED, ...options.verifiedOperations };
+  const verification = options.verification ?? 'mock-or-contract-only';
 
   return {
     inspectEntry(request: KeepassRequest): KeepassResultUnion {
@@ -145,25 +156,23 @@ export function createKeepassAdapter(options: KeepassAdapterOptions = {}): Keepa
         return failure(
           operation,
           EXIT_CODES.policyBlock,
-          `KEEPASS REJECTED: secret-bearing argv value=${redact('sk-')} is prohibited before CLI creation`
+          `KEEPASS REJECTED: secret-bearing argv value=${REDACTED} is prohibited before CLI creation`
         );
       }
       if (Object.entries(env).some(([name, value]) => SECRET_ENV_PATTERN.test(name) || containsSecret(value))) {
         return failure(
           operation,
           EXIT_CODES.policyBlock,
-          `KEEPASS REJECTED: secret-bearing child environment value=${redact('ghp_')} is prohibited before CLI creation`
+          `KEEPASS REJECTED: secret-bearing child environment value=${REDACTED} is prohibited before CLI creation`
         );
       }
-      if (operation !== 'version') {
-        const forbidden = argv.find((arg) => !ALLOWED_ARGV.has(arg));
-        if (forbidden !== undefined) {
-          return failure(
-            operation,
-            EXIT_CODES.policyBlock,
-            `KEEPASS REJECTED: unsupported read-only argument=${safeDetail(forbidden)}`
-          );
-        }
+      const forbidden = argv.find((arg) => !ALLOWED_ARGV.has(arg));
+      if (forbidden !== undefined) {
+        return failure(
+          operation,
+          EXIT_CODES.policyBlock,
+          `KEEPASS REJECTED: unsupported read-only argument=${safeDetail(forbidden)}`
+        );
       }
 
       if (isPasskeyAttribute(request.attribute) && !experimentEnabled) {
@@ -174,7 +183,7 @@ export function createKeepassAdapter(options: KeepassAdapterOptions = {}): Keepa
         );
       }
 
-      if (!request.securePrompt) {
+      if (operation !== 'version' && !request.securePrompt) {
         return failure(
           operation,
           EXIT_CODES.userActionRequired,
@@ -182,17 +191,8 @@ export function createKeepassAdapter(options: KeepassAdapterOptions = {}): Keepa
         );
       }
 
-      const unlockSecret = request.securePrompt();
-      let secret: string | undefined = unlockSecret;
+      let secret: string | undefined;
       try {
-        if (!secret) {
-          return failure(
-            operation,
-            EXIT_CODES.userActionRequired,
-            'KEEPASS NEEDS_USER_ACTION: secure interactive prompt did not return an unlock secret'
-          );
-        }
-
         const version = request.cli({
           cliPath: request.root.cliPath,
           argv: ['--version'],
@@ -215,7 +215,7 @@ export function createKeepassAdapter(options: KeepassAdapterOptions = {}): Keepa
             stdout: versionLines,
             readOnly: true,
             passkeyUse: 'disabled',
-            verification: 'fake-cli-contract',
+            verification,
             manualGate: 'PENDING',
             unverified: false,
             note: 'Detection only; no database was opened.'
@@ -234,6 +234,15 @@ export function createKeepassAdapter(options: KeepassAdapterOptions = {}): Keepa
             operation,
             EXIT_CODES.operationalFailure,
             'KEEPASS UNVERIFIED: protected-attribute read requires explicit verified fake-CLI behavior'
+          );
+        }
+
+        secret = request.securePrompt?.();
+        if (!secret) {
+          return failure(
+            operation,
+            EXIT_CODES.userActionRequired,
+            'KEEPASS NEEDS_USER_ACTION: secure interactive prompt did not return an unlock secret'
           );
         }
 
@@ -264,7 +273,7 @@ export function createKeepassAdapter(options: KeepassAdapterOptions = {}): Keepa
           stdout: stdoutLines(show.stdout),
           readOnly: true,
           passkeyUse: 'disabled',
-          verification: 'fake-cli-contract',
+          verification,
           manualGate: 'PENDING',
           unverified: isPasskeyAttribute(request.attribute),
           note: isPasskeyAttribute(request.attribute)

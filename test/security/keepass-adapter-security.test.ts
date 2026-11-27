@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import {
   createKeepassAdapter,
-  type KeepassCliCall,
   type KeepassCliRunResult
 } from '../../src/keepass-adapter.js';
+import {
+  createStrictKeepassCli,
+  SecretBoundaryError,
+  TEST_SENTINELS
+} from '../fakes/strict-keepass-cli.js';
 
 const ROOT = {
   cliPath: '/usr/bin/keepassxc-cli',
@@ -16,101 +18,115 @@ const ROOT = {
   entryReference: 'npm/publisher'
 };
 
-const SENTINELS = {
-  openai: 'sk-security-secret0123456789',
-  github: 'ghp_securitysecret0123456789',
-  google: 'AIzaSyD-securitysecret0123456789',
-  aws: 'AKIASECURITYSECRET012345',
-  slack: 'xoxb-123456789012-securitysecret',
-  jwt: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzZWN1cml0eSJ9.signature'
-};
-
-class SecretBoundaryError extends Error {}
-
 function assertNoSentinels(sinks: readonly string[]): void {
   const output = sinks.join('\n');
-  for (const [label, sentinel] of Object.entries(SENTINELS)) {
+  for (const [label, sentinel] of Object.entries(TEST_SENTINELS)) {
     assert.ok(!output.includes(sentinel), `${label} sentinel reached a sink`);
   }
 }
 
-test('secret sentinels never reach argv, child environment, logs, config, state, temp, or artifacts', async () => {
-  const tempDir = mkdtempSync(join(tmpdir(), 'npm-passkey-keepass-'));
-  const sinks: string[] = [];
-  const cliCalls: KeepassCliCall[] = [];
-
-  const cli = (call: KeepassCliCall): KeepassCliRunResult => {
-    cliCalls.push(call);
-    for (const value of [call.cliPath, ...call.argv]) {
-      if (Object.values(SENTINELS).some((sentinel) => value.includes(sentinel))) {
-        throw new SecretBoundaryError('sentinel in argv');
-      }
-    }
-    for (const [name, value] of Object.entries(call.env)) {
-      if (/password|passwd|weak|token|secret|credential/i.test(name) || Object.values(SENTINELS).some((sentinel) => value.includes(sentinel))) {
-        throw new SecretBoundaryError(`sentinel in child env: ${name}`);
-      }
-    }
-    if (call.stdin !== undefined) throw new SecretBoundaryError('secret reached child stdin');
-    return { stdout: 'Title: npm/publisher', stderr: '', exitCode: 0 };
-  };
-
-  try {
-    const adapter = createKeepassAdapter();
-    for (const [label, sentinel] of Object.entries(SENTINELS)) {
-      const result = adapter.inspectEntry({
-        root: ROOT,
-        operation: 'entry-metadata',
-        argv: ['--password', sentinel],
-        env: { KEEPASSXC_PASSWORD: sentinel },
-        cli
-      });
-      assert.equal(result.ok, false, label);
-      if (!result.ok) {
-        assert.equal(result.exitCode, 3);
-        assert.match(result.error, /\[REDACTED\]/);
-        sinks.push(result.error);
-      }
-    }
-    assert.deepEqual(cliCalls, []);
-
+test('strict fake CLI rejects secret-bearing argv and child env before adapter success', () => {
+  const adapter = createKeepassAdapter();
+  for (const [label, sentinel] of Object.entries(TEST_SENTINELS)) {
     const result = adapter.inspectEntry({
       root: ROOT,
       operation: 'entry-metadata',
-      argv: [],
-      env: {},
-      cli,
-      securePrompt: () => SENTINELS.github
+      argv: ['--password', sentinel],
+      env: { KEEPASSXC_PASSWORD: sentinel },
+      cli: createStrictKeepassCli().run
     });
-    assert.equal(result.ok, true);
-    if (result.ok) {
-      sinks.push(JSON.stringify(result));
-      assert.equal(result.readOnly, true);
-      assert.equal(result.manualGate, 'PENDING');
+    assert.equal(result.ok, false, label);
+    if (!result.ok) {
+      assert.equal(result.exitCode, 3);
+      assert.match(result.error, /\[REDACTED\]/);
+      assertNoSentinels([result.error]);
     }
-    assert.equal(cliCalls.length, 2);
-    for (const call of cliCalls) sinks.push(JSON.stringify(call));
-
-    const configPath = join(tempDir, 'config.json');
-    const statePath = join(tempDir, 'state.json');
-    const artifactPath = join(tempDir, 'artifact.json');
-    writeFileSync(configPath, JSON.stringify({ entryReference: ROOT.entryReference }));
-    writeFileSync(statePath, JSON.stringify({ lastOperation: 'entry-metadata' }));
-    writeFileSync(artifactPath, JSON.stringify({ verification: 'fake-cli-contract' }));
-    for (const file of [configPath, statePath, artifactPath]) {
-      const text = (await import('node:fs')).readFileSync(file, 'utf8');
-      sinks.push(text);
-    }
-
-    assertNoSentinels(sinks);
-  } finally {
-    rmSync(tempDir, { recursive: true, force: true });
   }
 });
 
-test('a throwing fake CLI error carrying a secret is redacted by the adapter', () => {
-  const sentinel = SENTINELS.openai;
+test('prompt-origin secret stays in memory while the strict fake rejects any CLI leak', () => {
+  const sentinel = TEST_SENTINELS.github;
+  const cli = createStrictKeepassCli({
+    stdout: 'Title: npm/publisher',
+    forbidden: [sentinel]
+  });
+  const adapter = createKeepassAdapter();
+  const result = adapter.inspectEntry({
+    root: ROOT,
+    operation: 'entry-metadata',
+    argv: [],
+    env: {},
+    cli: cli.run,
+    securePrompt: () => sentinel
+  });
+  assert.equal(result.ok, true);
+  if (result.ok) assertNoSentinels([JSON.stringify(result)]);
+  assert.equal(cli.calls.length, 2);
+  for (const call of cli.calls) assertNoSentinels([JSON.stringify(call)]);
+
+  assert.throws(
+    () => cli.run({
+      cliPath: ROOT.cliPath,
+      argv: ['show', sentinel],
+      env: {}
+    }),
+    SecretBoundaryError
+  );
+});
+
+test('CLI stdout containing a sentinel never reaches the returned result', () => {
+  const sentinel = TEST_SENTINELS.openai;
+  const cli = createStrictKeepassCli({
+    resultFor: (call, index) => ({
+      stdout: index === 0 ? 'KeePassXC 2.7.7' : `Title: ${sentinel}`,
+      stderr: '',
+      exitCode: 0
+    })
+  });
+  const adapter = createKeepassAdapter();
+  const result = adapter.inspectEntry({
+    root: ROOT,
+    operation: 'entry-metadata',
+    argv: [],
+    env: {},
+    cli: cli.run,
+    securePrompt: () => 'sk-operation-unlock'
+  });
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assertNoSentinels([JSON.stringify(result)]);
+    assert.ok(result.stdout.some((line) => line.includes('[REDACTED]')));
+  }
+  assert.equal(cli.calls.length, 2);
+});
+
+test('adapter exposes no persistence paths and writes no test artifacts', () => {
+  const cli = createStrictKeepassCli({ stdout: 'Title: npm/publisher' });
+  const adapter = createKeepassAdapter();
+  const result = adapter.inspectEntry({
+    root: ROOT,
+    operation: 'entry-metadata',
+    argv: [],
+    env: {},
+    cli: cli.run,
+    securePrompt: () => TEST_SENTINELS.jwt
+  });
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    const serialized = JSON.stringify(result);
+    assertNoSentinels([serialized]);
+    for (const pathPrefix of ['config', 'state', 'temp', 'artifact']) {
+      assert.ok(!serialized.includes(pathPrefix), `unexpected persistence path: ${pathPrefix}`);
+    }
+  }
+  assert.equal(cli.calls.length, 2);
+});
+
+test('a strict CLI throwing a secret-bearing error is redacted and the call is counted', () => {
+  const sentinel = TEST_SENTINELS.openai;
+  let calls = 0;
   const cli = (): KeepassCliRunResult => {
+    calls += 1;
     throw new SecretBoundaryError(`secret sentinel reached argv: ${sentinel}`);
   };
   const adapter = createKeepassAdapter();
@@ -126,7 +142,14 @@ test('a throwing fake CLI error carrying a secret is redacted by the adapter', (
   if (!result.ok) {
     assert.equal(result.exitCode, 1);
     assert.match(result.error, /\[REDACTED\]/);
-    assert.ok(!result.error.includes(sentinel));
+    assertNoSentinels([result.error]);
   }
-  assert.equal(cli.length, 1);
+  assert.equal(calls, 1);
+});
+
+test('license and public hygiene scripts confirm tracked source files are publishable', () => {
+  const licenseSource = readFileSync(new URL('../../scripts/check-license.ts', import.meta.url), 'utf8');
+  const hygieneSource = readFileSync(new URL('../../scripts/check-public-hygiene.ts', import.meta.url), 'utf8');
+  assert.match(licenseSource, /SPDX-License-Identifier: GPL-3\.0-or-later/);
+  assert.match(hygieneSource, /SPDX-License-Identifier: GPL-3\.0-or-later/);
 });

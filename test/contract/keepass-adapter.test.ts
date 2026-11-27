@@ -8,6 +8,7 @@ import {
   type KeepassCliRunResult,
   type KeepassRequest
 } from '../../src/keepass-adapter.js';
+import { createStrictKeepassCli, TEST_SENTINELS } from '../fakes/strict-keepass-cli.js';
 
 const ROOT = {
   cliPath: '/usr/bin/keepassxc-cli',
@@ -47,7 +48,7 @@ function baseRequest(overrides: Partial<KeepassRequest> = {}): KeepassRequest {
 
 test('secret-bearing argv and environment flags are rejected before any CLI call', () => {
   for (const argv of ['--password=sk-contract-secret123', '--password-file', '--pw'] as const) {
-    const cli = fakeCli();
+    const cli = createStrictKeepassCli();
     const adapter = createKeepassAdapter();
     const result = adapter.inspectEntry(baseRequest({ argv: [argv], cli: cli.run }));
     assert.equal(result.ok, false);
@@ -60,7 +61,7 @@ test('secret-bearing argv and environment flags are rejected before any CLI call
   }
 
   for (const envName of ['KEEPASSXC_PASSWORD', 'KEEPASSXC_PW', 'KPEX_UNLOCK_SECRET'] as const) {
-    const cli = fakeCli();
+    const cli = createStrictKeepassCli();
     const adapter = createKeepassAdapter();
     const result = adapter.inspectEntry(baseRequest({
       env: { [envName]: 'ghp_contractsecret123' },
@@ -72,6 +73,33 @@ test('secret-bearing argv and environment flags are rejected before any CLI call
   }
 });
 
+test('version detection does not require a secure prompt', () => {
+  const cli = createStrictKeepassCli({ stdout: 'KeePassXC 2.7.7' });
+  const adapter = createKeepassAdapter();
+  const result = adapter.inspectEntry(baseRequest({
+    operation: 'version',
+    securePrompt: undefined,
+    cli: cli.run
+  }));
+  assert.equal(result.ok, true);
+  assert.equal(cli.calls.length, 1);
+});
+
+test('caller argv is rejected for every operation including version', () => {
+  const adapter = createKeepassAdapter();
+  for (const operation of ['version', 'entry-metadata', 'totp', 'protected-attribute'] as const) {
+    const cli = createStrictKeepassCli({ stdout: 'KeePassXC 2.7.7' });
+    const result = adapter.inspectEntry(baseRequest({
+      operation,
+      argv: ['--password-file'],
+      cli: cli.run
+    }));
+    assert.equal(result.ok, false, operation);
+    if (!result.ok) assert.equal(result.exitCode, 3);
+    assert.deepEqual(cli.calls, [], operation);
+  }
+});
+
 test('adapter returns NEEDS_USER_ACTION when no secure prompt is available', () => {
   const adapter = createKeepassAdapter();
   const result = adapter.inspectEntry(baseRequest({ securePrompt: undefined }));
@@ -80,7 +108,7 @@ test('adapter returns NEEDS_USER_ACTION when no secure prompt is available', () 
 });
 
 test('detection and entry metadata use only read-only argv and record no secret channels', () => {
-  const cli = fakeCli({ stdout: 'KeePassXC 2.7.7\nTitle: npm/publisher\n' });
+  const cli = createStrictKeepassCli({ stdout: 'KeePassXC 2.7.7\nTitle: npm/publisher\n' });
   const adapter = createKeepassAdapter();
   const result = adapter.inspectEntry(baseRequest({ cli: cli.run }));
 
@@ -88,7 +116,7 @@ test('detection and entry metadata use only read-only argv and record no secret 
   if (result.ok) {
     assert.equal(result.exitCode, 0);
     assert.equal(result.operation, 'entry-metadata');
-    assert.equal(result.verification, 'fake-cli-contract');
+    assert.equal(result.verification, 'mock-or-contract-only');
     assert.equal(result.manualGate, 'PENDING');
     assert.deepEqual(result.stdout, ['KeePassXC 2.7.7', 'Title: npm/publisher']);
     assert.ok(!Object.values(result).some((value) => typeof value === 'string' && value.includes('sk-contract-unlock-secret123')));
@@ -96,14 +124,14 @@ test('detection and entry metadata use only read-only argv and record no secret 
   assert.equal(cli.calls.length, 2);
   assert.deepEqual(cli.calls[0]?.argv, ['--version']);
   assert.deepEqual(cli.calls[0]?.env, {});
-  assert.equal(cli.calls[0]?.stdin, undefined);
+  assert.ok(!('stdin' in (cli.calls[0] as unknown as Record<string, unknown>)));
   assert.deepEqual(cli.calls[1]?.argv, ['show', '--no-interactive', ROOT.databasePath, ROOT.entryReference]);
   assert.deepEqual(cli.calls[1]?.env, {});
-  assert.equal(cli.calls[1]?.stdin, undefined);
+  assert.ok(!('stdin' in (cli.calls[1] as unknown as Record<string, unknown>)));
 });
 
 test('TOTP and protected-attribute reads require verified fake-CLI behavior', () => {
-  const cli = fakeCli({ stdout: '123456' });
+  const cli = createStrictKeepassCli({ stdout: '123456' });
   const adapter = createKeepassAdapter({ verifiedOperations: VERIFIED });
   const result = adapter.inspectEntry(baseRequest({
     operation: 'totp',
@@ -120,7 +148,7 @@ test('TOTP and protected-attribute reads require verified fake-CLI behavior', ()
 });
 
 test('passkey attribute reads are disabled unless the unverified experiment is explicitly on', () => {
-  const cli = fakeCli({ stdout: 'value' });
+  const cli = createStrictKeepassCli({ stdout: 'value' });
   const adapter = createKeepassAdapter();
   for (const attribute of KPEX_PASSKEY_ATTRIBUTE_NAMES) {
     const result = adapter.inspectEntry(baseRequest({
@@ -153,7 +181,7 @@ test('passkey attribute reads are disabled unless the unverified experiment is e
 });
 
 test('version verification failure is operational and leaves no secret in result text', () => {
-  const cli = fakeCli({ stdout: '' });
+  const cli = createStrictKeepassCli({ stdout: '' });
   const adapter = createKeepassAdapter();
   const result = adapter.inspectEntry(baseRequest({ cli: cli.run }));
   assert.equal(result.ok, false);
@@ -183,7 +211,7 @@ test('runner failures are redacted operational failures', () => {
 });
 
 test('request-level experiment opt-in remains read-only and unverified', () => {
-  const cli = fakeCli({ stdout: 'experiment-value' });
+  const cli = createStrictKeepassCli({ stdout: 'experiment-value' });
   const adapter = createKeepassAdapter({ verifiedOperations: VERIFIED });
   const result = adapter.inspectEntry(baseRequest({
     operation: 'protected-attribute',
@@ -199,4 +227,21 @@ test('request-level experiment opt-in remains read-only and unverified', () => {
     assert.equal(result.passkeyUse, 'disabled');
   }
   assert.equal(cli.calls.length, 2);
+});
+
+test('CLI stdout sentinel is redacted in the returned result', () => {
+  const cli = createStrictKeepassCli({
+    resultFor: (_call, index) => ({
+      stdout: index === 0 ? 'KeePassXC 2.7.7' : `Title: ${TEST_SENTINELS.github}`,
+      stderr: '',
+      exitCode: 0
+    })
+  });
+  const adapter = createKeepassAdapter();
+  const result = adapter.inspectEntry(baseRequest({ cli: cli.run }));
+  assert.equal(result.ok, true);
+  if (result.ok) {
+    assert.ok(!JSON.stringify(result).includes(TEST_SENTINELS.github));
+    assert.ok(result.stdout.some((line) => line.includes('[REDACTED]')));
+  }
 });

@@ -11,10 +11,11 @@ KeePassXC, and publishing behavior are deliberately out of scope until later tas
 
 `src/keepass-adapter.ts` is a pure, injectable read-only adapter for later authentication
 tasks; it is not a CLI command and does not probe a live database. Callers inject a
-`KeePassCliRunner` that records argv/environment/stdin, and unlock input is obtained only
-from an injected `securePrompt()` callback that must use a masked, explicitly documented
-interactive terminal prompt. The secret is held in memory for the operation only and is
-never written to argv, child environment, stdin, config, manifests, logs, temp files,
+`KeePassCliRunner` that records argv/environment, and unlock input is obtained only
+from an injected `securePrompt()` callback. Callers MUST inject an approved TTY
+`readPassword`-style mechanism that is masked and explicitly documented; no such
+implementation is provided by this scaffold. The secret is held in memory for the
+operation only and is never written to argv, child environment, stdin, config, manifests, logs, temp files,
 state, or the returned result. Secret-bearing argv/env flags are rejected before the CLI
 runner is called (exit 3); without a secure prompt the adapter returns
 `NEEDS_USER_ACTION` (exit 4). TOTP and protected-attribute reads are disabled unless the

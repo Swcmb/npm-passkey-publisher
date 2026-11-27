@@ -19,6 +19,7 @@ src/redact.ts
 test/contract/cli-help.test.ts
 test/contract/keepass-adapter.test.ts
 test/contract/placeholder.test.ts
+test/fakes/strict-keepass-cli.ts
 test/security/config-security.test.ts
 test/security/keepass-adapter-security.test.ts
 test/unit/capability.test.ts
