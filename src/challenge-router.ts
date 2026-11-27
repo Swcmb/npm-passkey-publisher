@@ -144,6 +144,7 @@ const SECRET_ENV_PATTERN = /(?:PASSWORD|PASSWD|PASSPHRASE|SECRET|TOKEN|OTP|CREDE
 
 const SECRET_FLAG_PATTERN = /^(?:password|password-file|passwd|pw|passphrase|secret|token|otp|credential|auth(?:|-type|-token)|api[-_]?key|bearer|cookie|userconfig|proxy|registry|cache|ca|cert|key|https-key|sso|scope)$/i;
 
+// Contract-only WebAuthn expectations; real origin/RP ID/freshness validation is a T-8 manual gate.
 const WEBAUTHN_EXPECTED = Object.freeze({
   origin: 'https://www.npmjs.com',
   rpId: 'npmjs.com',
@@ -232,6 +233,18 @@ function secretInputFailure(deps: RouteDependencies, providerScope: ProviderScop
     );
   }
   return undefined;
+}
+
+function needsUserAction(error: string, providerScope: ProviderScope): RouteResult {
+  return Object.freeze({
+    ok: false,
+    decision: 'needs-user-action',
+    exitCode: EXIT_CODES.userActionRequired,
+    error: redact(error),
+    writes: 0,
+    manualGate: 'PENDING',
+    providerScope
+  });
 }
 
 function stop(error: string, providerScope: ProviderScope, exitCode = EXIT_CODES.policyBlock): RouteResult {
@@ -354,13 +367,14 @@ export function routeChallenge(
         return stop('NPM ROUTE REJECTED: TOTP provider is not permitted by policy', scoped.scope);
       }
       if (deps.securePrompt === undefined) {
-        return stop('NPM ROUTE REJECTED: a secure interactive prompt is required before TOTP provider action', scoped.scope);
+        return needsUserAction('NPM ROUTE NEEDS_USER_ACTION: a secure interactive prompt is required before TOTP provider action', scoped.scope);
       }
+      // T-7 prompt is capability-only; real secret consumption belongs to a later provider task.
       const prompted = deps.securePrompt();
       const secret = { value: prompted ?? '' };
       if (secret.value.trim().length === 0) {
         secret.value = '';
-        return stop('NPM ROUTE REJECTED: secure prompt did not capture a TOTP secret', scoped.scope);
+        return needsUserAction('NPM ROUTE NEEDS_USER_ACTION: secure prompt did not capture a TOTP secret', scoped.scope);
       }
       let totp: { ok: boolean; reason?: string };
       try {
@@ -397,7 +411,7 @@ export function routeChallenge(
         return stop('NPM ROUTE REJECTED: password provider is not permitted by policy', scoped.scope);
       }
       if (deps.securePrompt === undefined) {
-        return stop('NPM ROUTE REJECTED: a secure interactive prompt is required before password provider action', scoped.scope);
+        return needsUserAction('NPM ROUTE NEEDS_USER_ACTION: a secure interactive prompt is required before password provider action', scoped.scope);
       }
       return Object.freeze({
         ok: false,

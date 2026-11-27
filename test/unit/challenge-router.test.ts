@@ -164,8 +164,8 @@ test('routeChallenge selects TOTP only for a TOTP challenge and rejects token ar
 test('routeChallenge requires securePrompt for a TOTP secret and stops without one', () => {
   const deps = dependencies();
   const withoutPrompt = routeChallenge(routed(), policy(), deps);
-  assert.equal(withoutPrompt.decision, 'stop');
-  assert.equal(withoutPrompt.exitCode, 3);
+  assert.equal(withoutPrompt.decision, 'needs-user-action');
+  assert.equal(withoutPrompt.exitCode, 4);
   assert.deepEqual(deps.calls, []);
 
   const promptCalls: string[] = [];
@@ -195,8 +195,8 @@ test('TOTP securePrompt returning empty stops before readTotp or use-totp', () =
     }
   });
 
-  assert.equal(result.decision, 'stop');
-  assert.equal(result.exitCode, 3);
+  assert.equal(result.decision, 'needs-user-action');
+  assert.equal(result.exitCode, 4);
   assert.deepEqual(calls, ['prompt']);
 });
 
@@ -315,8 +315,8 @@ test('password routing requires explicit permission, secure prompt, and no secre
   assert.equal(disabled.exitCode, 3);
 
   const noPrompt = routeChallenge(routed({ kind: 'password' }), policy({ allowPassword: true }), dependencies());
-  assert.equal(noPrompt.decision, 'stop');
-  assert.equal(noPrompt.exitCode, 3);
+  assert.equal(noPrompt.decision, 'needs-user-action');
+  assert.equal(noPrompt.exitCode, 4);
   assert.match(noPrompt.error ?? '', /secure interactive/i);
 
   const allowed = routeChallenge(routed({ kind: 'password' }), policy({ allowPassword: true }), {
