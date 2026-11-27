@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { validateConfigText } from './config.js';
 import { EXIT_CODES } from './exit-codes.js';
 import { redact } from './redact.js';
 
@@ -24,6 +25,8 @@ export interface RouteContext {
   browserLaunchesStarted?: number;
   credentialAccesses?: number;
   remoteWrites?: number;
+  configText?: string;
+  configRead?: (path: string) => string | undefined;
 }
 
 export const NO_SIDE_EFFECTS: RouteContext = Object.freeze({
@@ -35,6 +38,7 @@ export const NO_SIDE_EFFECTS: RouteContext = Object.freeze({
 
 export const COMMANDS: readonly CommandSpec[] = Object.freeze([
   { name: 'setup', status: 'planned', inputs: 'configuration flags', effects: 'none in this task; future local config write', confirmations: 'future explicit setup confirmation', pattern: ['setup'] },
+  { name: 'config validate', status: 'available', inputs: 'injected or default config text', effects: 'none; pure read-only validation', confirmations: 'none for read-only validation', pattern: ['config', 'validate'] },
   { name: 'doctor', status: 'planned', inputs: 'none', effects: 'none in this task; future read-only diagnostics', confirmations: 'none for read-only inspection', pattern: ['doctor'] },
   { name: 'status', status: 'planned', inputs: 'run id or package reference', effects: 'none in this task; future read-only status', confirmations: 'none for read-only inspection', pattern: ['status'] },
   { name: 'auth test', status: 'planned', inputs: 'account reference', effects: 'none in this task; future authentication probe', confirmations: 'future explicit auth confirmation', pattern: ['auth', 'test'] },
@@ -120,6 +124,22 @@ function renderUsageError(message: string): string {
   return `${redact(message)}\nUse --help for command shapes.\n`;
 }
 
+function routeConfigValidation(context: RouteContext): RouteResult {
+  const validation = validateConfigText(context.configText ?? '', context.configRead ?? (() => undefined));
+  if (validation.ok) {
+    return {
+      exitCode: EXIT_CODES.success,
+      stdout: `CONFIG VALID: schemaVersion ${validation.config.schemaVersion}; effective path ${validation.effectiveConfigPath}\n`,
+      stderr: ''
+    };
+  }
+  return {
+    exitCode: validation.exitCode,
+    stdout: '',
+    stderr: `${validation.error}\n`
+  };
+}
+
 function findCommand(args: readonly string[]): CommandSpec | undefined {
   return COMMANDS.find((command) => matchPattern(command.pattern, args));
 }
@@ -161,6 +181,9 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
 
   const matched = findCommand(sanitizedArgs);
   if (matched) {
+    if (matched.name === 'config validate') {
+      return routeConfigValidation(context);
+    }
     return {
       exitCode: EXIT_CODES.userActionRequired,
       stdout: renderUnsupportedCommand(matched.name),
