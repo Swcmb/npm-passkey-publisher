@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { effectiveConfigPath, validateConfigText } from './config.js';
+import { runDoctor, type DoctorProbeInputs } from './doctor.js';
 import { EXIT_CODES } from './exit-codes.js';
 import { redact } from './redact.js';
 
@@ -28,6 +29,7 @@ export interface RouteContext {
   configText?: string;
   configRead?: (path: string) => string | undefined;
   effectiveConfigPath?: string;
+  doctorInputs?: DoctorProbeInputs;
   spawn?: (...args: unknown[]) => never;
   registry?: { publish?: (...args: unknown[]) => never; write?: (...args: unknown[]) => never };
 }
@@ -190,6 +192,9 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
   if (matched) {
     if (matched.name === 'config validate') {
       return routeConfigValidation(context);
+    }
+    if (matched.name === 'doctor' && context.doctorInputs !== undefined) {
+      return runDoctor(context.doctorInputs);
     }
     return {
       exitCode: EXIT_CODES.userActionRequired,
