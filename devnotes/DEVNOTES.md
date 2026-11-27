@@ -1,6 +1,10 @@
 # DEVNOTES: npm-passkey-publisher
 
 > Developer notes. Not part of the published documentation.
+> Language note: this file is written in Chinese while the public repository
+> documentation is English; it is not a published documentation surface.
+> Translation (or rewrite in English) is a maintainer decision, deferred by
+> the T-17 implementer.
 > Snapshot: 2026-11-28 | branch agent/t-1-public-safe-scaffold | base commit 949bf8e | OS Windows 11 (win32 10.0.26100, x64) | runtime Node v24.22.2, npm 11.19.1
 
 ## 1. Local setup

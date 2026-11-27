@@ -1,5 +1,9 @@
 # Phase gates — npm-passkey-publisher
 
+> Provenance: this checklist mirrors the phase definitions in SPEC.md
+> ("Phase order and MVP boundary"); SPEC.md is authoritative. Update both
+> together when a phase contract changes.
+
 Checklist of the seven approved delivery phases (SPEC.md "Phase order and MVP
 boundary"). Each phase records its entry condition, its exit evidence pointer
 (real commits and test suites), and the downstream behavior on failure.
@@ -50,7 +54,7 @@ phase-gates 4, e2e 8 — all green (`npm run test:*`, exit 0).
 | Entry condition | Phase 3 contract boundary passes and supported commands have source evidence. |
 | Exit evidence | `src/npm-exec.ts` (catalog v2), `src/manifest.ts`, `src/capability.ts`, `src/scheduler.ts`, `src/scheduler-state.ts`, `src/scheduler-store.ts`; tests `test/contract/npm-command-catalog.test.ts`, `test/contract/manifest-planner.test.ts`, `test/unit/manifest.test.ts`, `test/security/manifest-security.test.ts`, `test/unit/scheduler*.test.ts`, `test/security/scheduler-security.test.ts`, `test/integration/scheduler-restart.integration.test.ts`. Commits: 23d1bd0 (feat catalog), 61ef2c6 (fix catalog), 7a1d178 (feat planner), 6b3cfdf (fix planner), b6994d7 (feat scheduler), ad8510d (fix scheduler). Evidence labels: `contract`. |
 | Downstream failure | Stop batch writes; preserve unresolved runs as non-retryable until reconciled. |
-| Status | Catalog schema, dry-run semantics, manifest/tarball authorization, serialized writes, durable state, and reconciliation tested. Unsupported entries proven unable to execute through the managed boundary. |
+| Status | Catalog schema, dry-run semantics, manifest/tarball authorization, serialized writes, durable state, and reconciliation tested. Unsupported entries cannot execute automatically; execution is only possible through the explicitly confirmed manual-only pass-through (exact per-action confirmation required; the fail-closed automatic boundary stays intact). |
 
 ## Phase 5 — First Publish + Stage
 

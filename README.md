@@ -164,8 +164,10 @@ that evidence is PENDING (see [Experimental gates](#experimental-gates)).
 
 Catalog entries carry upstream source references to the npm 11.19.1 CLI
 documentation (`https://docs.npmjs.com/cli/v11/commands/...`). Supported
-entries are contract-tested; unsupported entries are proven unable to execute
-through the managed boundary.
+entries are contract-tested. Unsupported entries cannot execute automatically:
+the managed boundary rejects them, and the only way to run such a shape is the
+manual-only pass-through with a valid exact per-action confirmation (which is
+an explicitly user-confirmed decision, not an automated path).
 
 ## Threat model summary
 
@@ -202,8 +204,11 @@ suites; none of them has met a real attacker or real service yet):
   local state; without a connected verification gate the real gate is reported
   PENDING, and success is never stubbed.
 - **Explicit command catalog.** Unlisted or unsupported npm command shapes are
-  rejected by the managed boundary; catalogued-unsupported entries are proven
-  unable to execute.
+  rejected automatically by the managed boundary; unsupported catalogued
+  entries cannot execute automatically. The only path to executing them is the
+  explicitly confirmed manual-only pass-through, which requires an exact
+  per-action confirmation (action, package, account, registry, effect,
+  destructiveness) and performs no broker or provider automation.
 
 ## Experimental gates
 
