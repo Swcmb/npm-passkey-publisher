@@ -508,3 +508,95 @@ test('read-only operations run with bounded concurrency', async () => {
   await scheduler.start(plan);
   assert.equal(maxActive, 2, 'read-only pool respects its bound of 2');
 });
+
+test('a trust op that ends UNKNOWN_OUTCOME records a conservative spacing anchor (FR-13/AC-9)', async () => {
+  const { scheduler, store } = makeHarness({
+    outcomes: { 'trust-1': { outcome: 'unknown' } }
+  });
+  const plan = planTestBatch([{ id: 'trust-1', catalogId: 'test-trust-apply', package: 'demo-pkg' }]);
+  const { runId } = await scheduler.start(plan);
+  assert.equal(store.getOperation(runId, 'trust-1')?.state, 'UNKNOWN_OUTCOME');
+  assert.ok(store.latestTrustAppliedAt('demo-pkg'), 'anchor recorded even though the outcome is unknown');
+
+  const clock2 = new FakeClock();
+  const second = new BatchScheduler({
+    store: new SchedulerStore({ connection: store.connection }),
+    executor: createStrictOperationExecutor().executor,
+    clock: clock2,
+    registry: createStrictRegistryBoundary().boundary,
+    catalog: TEST_SCHEDULER_CATALOG
+  });
+  const secondPlan = planTestBatch(
+    [{ id: 'trust-2', catalogId: 'test-trust-apply', package: 'demo-pkg' }],
+    { overrides: { batchId: 'batch-scheduler-test-2' } }
+  );
+  await second.start(secondPlan);
+  assert.ok(clock2.sleeps.length >= 1 && (clock2.sleeps[0] ?? 0) >= 2000, 'next same-package trust op waits >= 2s');
+});
+
+test('reconciled applied-verified trust write anchors the spacing clock for later batches', async () => {
+  const { scheduler, store } = makeHarness({
+    outcomes: { 'trust-1': { outcome: 'unknown' } }
+  });
+  const plan = planTestBatch([{ id: 'trust-1', catalogId: 'test-trust-apply', package: 'demo-pkg' }]);
+  const { runId } = await scheduler.start(plan);
+
+  const registryVerdict = createStrictRegistryBoundary({
+    verdicts: { 'trust-1': { applied: true, digestMatch: true, observedDigest: 'sha256:ok' } }
+  });
+  const clock2 = new FakeClock();
+  const restarted = new BatchScheduler({
+    store: new SchedulerStore({ connection: store.connection }),
+    executor: createStrictOperationExecutor().executor,
+    clock: clock2,
+    registry: registryVerdict.boundary,
+    catalog: TEST_SCHEDULER_CATALOG
+  });
+  const report = await restarted.resume(runId, { confirmResume: true });
+  assert.equal(report.continued, true);
+  assert.ok(store.latestTrustAppliedAt('demo-pkg'), 'registry-confirmed trust write anchors spacing');
+
+  const clock3 = new FakeClock();
+  const third = new BatchScheduler({
+    store: new SchedulerStore({ connection: store.connection }),
+    executor: createStrictOperationExecutor().executor,
+    clock: clock3,
+    registry: createStrictRegistryBoundary().boundary,
+    catalog: TEST_SCHEDULER_CATALOG
+  });
+  const secondPlan = planTestBatch(
+    [{ id: 'trust-2', catalogId: 'test-trust-apply', package: 'demo-pkg' }],
+    { overrides: { batchId: 'batch-scheduler-test-2' } }
+  );
+  await third.start(secondPlan);
+  assert.ok(clock3.sleeps.length >= 1 && (clock3.sleeps[0] ?? 0) >= 2000, 'same-package trust op waits >= 2s after reconciliation');
+});
+
+test('resume refuses an actively running run with a usage error', async () => {
+  let releaseWrite: ((result: ExecuteResult) => void) | undefined;
+  const writeGate = new Promise<ExecuteResult>((resolve) => {
+    releaseWrite = resolve;
+  });
+  const { scheduler, store } = makeHarness({
+    respond: (request) => (request.operationId === 'write-1' ? writeGate : { outcome: 'succeeded' })
+  });
+  const plan = planTestBatch([{ id: 'write-1', catalogId: 'test-publish', package: 'demo-pkg' }]);
+  const pending = scheduler.start(plan);
+  await settle();
+  const runId = onlyRunId(store);
+  await assert.rejects(() => scheduler.resume(runId), SchedulerUsageError);
+  releaseWrite?.({ outcome: 'succeeded' });
+  await pending;
+  assert.equal(scheduler.status(runId)?.status, 'completed', 'the live run finished undisturbed');
+});
+
+test('cancel refuses a quarantined run instead of masking the quarantine', async () => {
+  const { scheduler } = makeHarness({
+    outcomes: { 'write-1': { outcome: 'succeeded', digest: 'sha256:wrong' } }
+  });
+  const plan = planTestBatch([{ id: 'write-1', catalogId: 'test-publish', package: 'demo-pkg' }]);
+  const { runId } = await scheduler.start(plan, { expectedDigests: { 'write-1': 'sha256:approved' } });
+  assert.equal(scheduler.status(runId)?.status, 'quarantined');
+  await assert.rejects(() => scheduler.cancel(runId), SchedulerUsageError);
+  assert.equal(scheduler.status(runId)?.status, 'quarantined', 'quarantine semantics remain queryable');
+});

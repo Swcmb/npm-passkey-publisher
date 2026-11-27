@@ -55,9 +55,40 @@ test('createRun persists a stable queryable run row', () => {
   assert.equal(run.batchId, 'batch-store-test');
   assert.equal(run.manifestHash, 'sha256:abc123');
   assert.equal(run.account, 'test-account');
-  assert.equal(run.status, 'running');
+  assert.equal(run.status, 'prepared', 'a prepared run has not started executing yet');
   assert.ok(run.createdAt);
   assert.ok(run.updatedAt);
+});
+
+test('environment snapshots store sanitized metadata keyed to the run', () => {
+  const store = memoryStore();
+  store.createRun({
+    runId: 'run-000000000001',
+    batchId: 'batch-store-test',
+    manifestHash: 'sha256:abc123',
+    registryUrl: 'https://registry.npmjs.org',
+    account: 'test-account'
+  });
+  store.recordEnvironmentSnapshot({
+    runId: 'run-000000000001',
+    manifestHash: 'sha256:abc123',
+    detail: JSON.stringify({ batchId: 'batch-store-test', operationCount: 2 })
+  });
+  const snapshots = store.getEnvironmentSnapshots('run-000000000001');
+  assert.equal(snapshots.length, 1);
+  assert.equal(snapshots[0]?.['manifest_hash'], 'sha256:abc123');
+  assert.ok(typeof snapshots[0]?.['captured_at'] === 'string');
+
+  assert.throws(
+    () =>
+      store.recordEnvironmentSnapshot({
+        runId: 'run-000000000001',
+        manifestHash: 'sha256:abc123',
+        detail: `env ${TEST_SENTINELS.aws}`
+      }),
+    SecretStoreBoundaryError
+  );
+  assert.equal(store.getEnvironmentSnapshots('run-000000000001').length, 1, 'rejected snapshot leaves no row');
 });
 
 test('appendOperation persists initial DISCOVERED state with package metadata only', () => {

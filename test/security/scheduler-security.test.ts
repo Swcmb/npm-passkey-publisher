@@ -161,7 +161,7 @@ test('FR-21: a complete durable run contains ONLY ids, timestamps, statuses, has
   ]);
   const { runId } = await scheduler.start(plan);
   const dump: string[] = [];
-  const tables = ['batch_runs', 'operations', 'operation_state_events', 'account_references', 'trust_configs'];
+  const tables = ['batch_runs', 'operations', 'operation_state_events', 'account_references', 'trust_configs', 'environment_snapshots'];
   for (const table of tables) {
     const rows = store.dumpTable(table);
     dump.push(`${table}: ${JSON.stringify(rows)}`);

@@ -11,6 +11,7 @@ import {
 export const STORE_SCHEMA_VERSION = 1;
 
 export type RunStatus =
+  | 'prepared'
   | 'running'
   | 'awaiting-confirmation'
   | 'completed'
@@ -20,6 +21,7 @@ export type RunStatus =
   | 'interrupted';
 
 export const RUN_STATUSES: readonly RunStatus[] = [
+  'prepared',
   'running',
   'awaiting-confirmation',
   'completed',
@@ -175,6 +177,13 @@ export class SchedulerStore {
         first_seen_at TEXT NOT NULL,
         last_run_id TEXT
       );
+      CREATE TABLE IF NOT EXISTS environment_snapshots (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id TEXT NOT NULL REFERENCES batch_runs(run_id),
+        manifest_hash TEXT NOT NULL,
+        detail TEXT,
+        captured_at TEXT NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS trust_configs (
         package_name TEXT PRIMARY KEY,
         repository TEXT,
@@ -225,7 +234,7 @@ export class SchedulerStore {
     this.connection
       .prepare(
         `INSERT INTO batch_runs (run_id, batch_id, manifest_hash, registry_url, account, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'running', ?, ?)`
+         VALUES (?, ?, ?, ?, ?, 'prepared', ?, ?)`
       )
       .run(
         request.runId,
@@ -418,6 +427,23 @@ export class SchedulerStore {
     }));
   }
 
+  public recordEnvironmentSnapshot(request: { runId: string; manifestHash: string; detail?: string }): void {
+    assertNoSecret(request.runId, 'runId');
+    assertNoSecret(request.manifestHash, 'manifestHash');
+    assertNoSecret(request.detail ?? '', 'detail');
+    this.requireRunRow(request.runId);
+    this.connection
+      .prepare('INSERT INTO environment_snapshots (run_id, manifest_hash, detail, captured_at) VALUES (?, ?, ?, ?)')
+      .run(request.runId, request.manifestHash, request.detail ?? null, this.nowIso());
+  }
+
+  public getEnvironmentSnapshots(runId: string): Array<Record<string, unknown>> {
+    assertNoSecret(runId, 'runId');
+    return this.connection
+      .prepare('SELECT * FROM environment_snapshots WHERE run_id = ? ORDER BY seq')
+      .all(runId) as Array<Record<string, unknown>>;
+  }
+
   public recordTrustConfig(request: RecordTrustConfigRequest): void {
     assertNoSecret(request.runId, 'runId');
     assertNoSecret(request.packageName, 'packageName');
@@ -451,7 +477,7 @@ export class SchedulerStore {
   }
 
   public dumpTable(table: string): Array<Record<string, unknown>> {
-    const allowed = ['batch_runs', 'operations', 'operation_state_events', 'account_references', 'trust_configs'];
+    const allowed = ['batch_runs', 'operations', 'operation_state_events', 'account_references', 'trust_configs', 'environment_snapshots'];
     if (!allowed.includes(table)) {
       throw new SchedulerStoreUsageError(`STORE USAGE ERROR: table ${table} is not dumpable`);
     }

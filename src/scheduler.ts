@@ -6,7 +6,8 @@ import { redact } from './redact.js';
 import type { ManifestPlan } from './manifest.js';
 import {
   SchedulerStore,
-  type OperationRecord
+  type OperationRecord,
+  type RunStatus
 } from './scheduler-store.js';
 import {
   isTerminalOpState,
@@ -199,11 +200,23 @@ export class BatchScheduler {
         this.store.setOperationExpectedDigest(runId, operation.id, digest);
       }
     }
+    this.store.recordEnvironmentSnapshot({
+      runId,
+      manifestHash: plan.manifestHash,
+      detail: JSON.stringify({
+        batchId: plan.manifest.batchId,
+        account: plan.manifest.registry.account,
+        registryUrl: plan.manifest.registry.url,
+        operationCount: ordered.length,
+        catalogIds: ordered.map((operation) => operation.catalogId)
+      })
+    });
     return { runId };
   }
 
   public async start(plan: ManifestPlan, options: StartOptions = {}): Promise<StartRunResult> {
     const { runId } = await this.prepare(plan, options);
+    this.store.setRunStatus(runId, 'running');
     await this.drive(runId);
     return { runId };
   }
@@ -234,6 +247,11 @@ export class BatchScheduler {
     if (run === undefined) throw new SchedulerUsageError(`unknown run ${runId}`);
     if (run.status === 'cancelled') {
       throw new SchedulerUsageError(`run ${runId} is cancelled and cannot be resumed`);
+    }
+    if (run.status === 'running') {
+      throw new SchedulerUsageError(
+        `run ${runId} is actively running; resuming it would normalize in-flight operations and corrupt the trajectory`
+      );
     }
     if (run.status === 'quarantined') {
       return {
@@ -333,6 +351,15 @@ export class BatchScheduler {
         'reconciled from UNKNOWN_OUTCOME via registry read-back; no re-execution'
       );
       this.store.setOperationReconcileVerdict(runId, operation.operationId, 'applied-verified');
+      const verifiedEntry = this.catalogById.get(operation.catalogId);
+      if (verifiedEntry?.family === 'trust' && operation.packageName !== undefined) {
+        // The trust write DID land (registry-confirmed); anchor the spacing clock at now.
+        this.store.recordTrustConfig({
+          runId,
+          packageName: operation.packageName,
+          appliedAt: new Date(this.clock.now()).toISOString()
+        });
+      }
       reconciliation.push({
         operationId: operation.operationId,
         reconciled: true,
@@ -376,6 +403,11 @@ export class BatchScheduler {
     if (run.status === 'completed' || run.status === 'cancelled') {
       throw new SchedulerUsageError(`run ${runId} is ${run.status} and cannot be cancelled`);
     }
+    if (run.status === 'quarantined') {
+      throw new SchedulerUsageError(
+        `run ${runId} is quarantined; explicit user-directed remediation is required instead of cancellation`
+      );
+    }
     this.cancelledRuns.add(runId);
     const skipped: string[] = [];
     const untouched: Array<{ operationId: string; state: OpState }> = [];
@@ -403,18 +435,18 @@ export class BatchScheduler {
       .map((operation) => ({ operationId: operation.operationId, state: operation.state }));
   }
 
-  private setRunStatusIfActive(runId: string, status: string): void {
+  private setRunStatusIfActive(runId: string, status: RunStatus): void {
     const run = this.store.getRun(runId);
     if (run === undefined) return;
-    if (['running', 'interrupted', 'awaiting-confirmation', 'failed'].includes(run.status)) {
-      this.store.setRunStatus(runId, status as never);
+    if (['prepared', 'interrupted', 'awaiting-confirmation', 'failed'].includes(run.status)) {
+      this.store.setRunStatus(runId, status);
     }
   }
 
-  private setRunStatusIfRunning(runId: string, status: string): void {
+  private setRunStatusIfRunning(runId: string, status: RunStatus): void {
     const run = this.store.getRun(runId);
     if (run?.status === 'running') {
-      this.store.setRunStatus(runId, status as never);
+      this.store.setRunStatus(runId, status);
     }
   }
 
@@ -524,6 +556,14 @@ export class BatchScheduler {
       // Unexpected executor failure models a killed process: a write MAY have started,
       // so the outcome is unresolved until reconciled.
       const message = error instanceof Error ? error.message : String(error);
+      if (entry?.family === 'trust' && record.packageName !== undefined) {
+        // Conservative spacing anchor: a trust write may have landed; assume it did.
+        this.store.recordTrustConfig({
+          runId,
+          packageName: record.packageName,
+          appliedAt: new Date(this.clock.now()).toISOString()
+        });
+      }
       this.store.transitionOperation(
         runId,
         record.operationId,
@@ -569,6 +609,15 @@ export class BatchScheduler {
         return 'continue';
       }
       case 'unknown':
+        if (entry?.family === 'trust' && record.packageName !== undefined) {
+          // Conservative spacing anchor: the trust write MAY have landed before the
+          // outcome became unavailable; assume it did so future trust ops stay spaced.
+          this.store.recordTrustConfig({
+            runId,
+            packageName: record.packageName,
+            appliedAt: new Date(this.clock.now()).toISOString()
+          });
+        }
         this.store.transitionOperation(
           runId,
           record.operationId,
