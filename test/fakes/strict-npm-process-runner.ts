@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {
+  NPM_CHILD_ENV_ALLOWLIST,
   type NpmProcessCall,
   type NpmProcessResult,
   type NpmProcessRunner
@@ -23,11 +24,7 @@ export interface StrictNpmProcessRunner {
   run: NpmProcessRunner;
 }
 
-const ALLOWED_ENV_NAMES = new Set([
-  'PATH', 'PATHEXT', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA',
-  'TMPDIR', 'TEMP', 'TMP', 'TERM', 'CI', 'GITHUB_ACTIONS', 'RUNNER_TEMP',
-  'SYSTEMROOT', 'COMSPEC'
-]);
+const ALLOWED_ENV_NAMES = new Set<string>(NPM_CHILD_ENV_ALLOWLIST);
 
 const SECRET_ENV_NAME_PATTERN = /(?:PASSWORD|PASSWD|PASSPHRASE|SECRET|TOKEN|OTP|CREDENTIAL|AUTH|API[-_]?KEY|BEARER|COOKIE|ASSERTION|PRIVATE[-_]?KEY|NPM_CONFIG)/i;
 

@@ -5,7 +5,10 @@ import {
   NPM_CHILD_ENV_ALLOWLIST,
   NPM_COMMAND_CATALOG,
   NPM_COMMAND_CATALOG_VERSION,
+  createActionConfirmation,
   runNpmExec,
+  type NpmActionConfirmation,
+  type NpmActionConfirmationFields,
   type NpmExecRequest,
   type NpmProviderScopeFactory,
   type NpmProviderScopeSnapshot
@@ -21,6 +24,17 @@ function request(overrides: Partial<NpmExecRequest> = {}): NpmExecRequest {
     ...overrides
   };
 }
+
+const CONFIRMATION_FIELDS: NpmActionConfirmationFields = {
+  action: 'publish',
+  package: 'npm-passkey-publisher',
+  account: 'open-source-publisher',
+  registry: 'https://registry.npmjs.org/',
+  effect: 'publish package version to public registry',
+  destructiveness: 'destructive'
+};
+
+const DESTRUCTIVE_CONFIRMATION: NpmActionConfirmation = createActionConfirmation(CONFIRMATION_FIELDS);
 
 test('versioned npm catalog exposes per-entry policy metadata', () => {
   assert.equal(NPM_COMMAND_CATALOG_VERSION, 1);
@@ -107,7 +121,7 @@ test('cataloged registry-read shape accepts valid package names and rejects othe
   assert.deepEqual(badRunner.calls, []);
 });
 
-test('manual-only pass-through requires explicit selection and disables broker automation', () => {
+test('manual-only pass-through requires an exact per-action confirmation', () => {
   const runner = createStrictNpmProcessRunner({
     allowedArgv: [['publish', '--dry-run']],
     stdout: 'dry-run ok\n'
@@ -115,6 +129,7 @@ test('manual-only pass-through requires explicit selection and disables broker a
   const result = runNpmExec(request({
     mode: 'manual-only',
     args: ['publish', '--dry-run'],
+    confirmation: DESTRUCTIVE_CONFIRMATION,
     npmProcessRunner: runner.run
   }));
 
@@ -134,36 +149,62 @@ test('manual-only pass-through requires explicit selection and disables broker a
     authAutomation: false
   });
   assert.equal(call.options.providerScope.provider, 'none');
+  assert.ok(!JSON.stringify(call).includes(DESTRUCTIVE_CONFIRMATION.token));
 });
 
-test('manual-only pass-through requires explicit selection and rejects omitted selection', () => {
-  const runner = createStrictNpmProcessRunner({
+test('manual-only pass-through rejects missing or mismatched action confirmation', () => {
+  const missing = createStrictNpmProcessRunner({
     allowedArgv: [['publish', '--dry-run']],
     stdout: 'dry-run ok\n'
   });
-  const result = runNpmExec(request({
-    args: ['publish', '--dry-run'],
-    npmProcessRunner: runner.run
-  }));
-  assert.equal(result.ok, false);
-  if (!result.ok) {
-    assert.equal(result.exitCode, 3);
-    assert.match(result.error, /unlisted command shape/i);
-    assert.ok(!result.error.includes('sk-security-secret0123456789'));
-  }
-  assert.deepEqual(runner.calls, []);
-
-  const manual = createStrictNpmProcessRunner({
-    allowedArgv: [['publish', '--dry-run']],
-    stdout: 'dry-run ok\n'
-  });
-  const explicit = runNpmExec(request({
+  const missingResult = runNpmExec(request({
     mode: 'manual-only',
     args: ['publish', '--dry-run'],
-    npmProcessRunner: manual.run
+    npmProcessRunner: missing.run
   }));
-  assert.equal(explicit.ok, true);
-  assert.equal(manual.calls.length, 1);
+  assert.equal(missingResult.ok, false);
+  if (!missingResult.ok) {
+    assert.ok([3, 4].includes(missingResult.exitCode));
+    assert.match(missingResult.error, /confirmation/i);
+  }
+  assert.deepEqual(missing.calls, []);
+
+  const mismatches: NpmActionConfirmation[] = [
+    { ...DESTRUCTIVE_CONFIRMATION, package: 'other-package' },
+    { ...DESTRUCTIVE_CONFIRMATION, action: 'unpublish' },
+    { ...DESTRUCTIVE_CONFIRMATION, token: 'different-token' },
+    { ...DESTRUCTIVE_CONFIRMATION, registry: 'https://registry.example.invalid/' },
+    { ...DESTRUCTIVE_CONFIRMATION, destructiveness: 'non-destructive' },
+    { ...DESTRUCTIVE_CONFIRMATION, effect: 'delete package version' },
+    { ...DESTRUCTIVE_CONFIRMATION, account: 'other-account' }
+  ];
+  for (const mismatch of mismatches) {
+    const runner = createStrictNpmProcessRunner({
+      allowedArgv: [['publish', '--dry-run']],
+      stdout: 'dry-run ok\n'
+    });
+    const result = runNpmExec(request({
+      mode: 'manual-only',
+      args: ['publish', '--dry-run'],
+      confirmation: mismatch,
+      npmProcessRunner: runner.run
+    }));
+    assert.equal(result.ok, false, mismatch.token);
+    if (!result.ok) assert.ok([3, 4].includes(result.exitCode));
+    assert.deepEqual(runner.calls, [], mismatch.token);
+  }
+
+  const managed = createStrictNpmProcessRunner({
+    allowedArgv: [['--version']],
+    stdout: 'npm 11.19.1\n'
+  });
+  const managedResult = runNpmExec(request({
+    args: ['--version'],
+    confirmation: DESTRUCTIVE_CONFIRMATION,
+    npmProcessRunner: managed.run
+  }));
+  assert.equal(managedResult.ok, true);
+  assert.equal(managed.calls.length, 1);
 });
 
 test('provider selection and challenge input are rejected before any process call', () => {
@@ -182,6 +223,28 @@ test('provider selection and challenge input are rejected before any process cal
     assert.equal(result.ok, false, item.label);
     if (!result.ok) assert.equal(result.exitCode, 3, item.label);
     assert.deepEqual(runner.calls, [], item.label);
+  }
+});
+
+test('none and native-session challenges use documented safe paths', () => {
+  for (const kind of ['none', 'native-session'] as const) {
+    const runner = createStrictNpmProcessRunner({
+      allowedArgv: [['whoami']],
+      stdout: 'npm-user\n'
+    });
+    const result = runNpmExec(request({
+      args: ['whoami'],
+      challenge: { kind },
+      npmProcessRunner: runner.run
+    }));
+    assert.equal(result.ok, true, kind);
+    if (result.ok) assert.equal(result.catalogEntryId, 'npm-whoami', kind);
+    assert.equal(runner.calls.length, 1, kind);
+    const call = runner.calls[0];
+    assert.ok(call);
+    assert.equal(call.options.brokerAutomation.challengeInspection, false, kind);
+    assert.equal(call.options.brokerAutomation.providerSelection, false, kind);
+    assert.equal(call.options.brokerAutomation.authAutomation, false, kind);
   }
 });
 

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import {
+  NPM_CHILD_ENV_ALLOWLIST,
+  createActionConfirmation,
   runNpmExec,
   type NpmProcessRunner,
   type NpmProviderScopeFactory
@@ -10,12 +12,101 @@ import {
 import { createStrictNpmProcessRunner } from '../fakes/strict-npm-process-runner.js';
 import { TEST_SENTINELS } from '../fakes/strict-keepass-cli.js';
 
+const CONFIRMATION = createActionConfirmation({
+  action: 'publish',
+  package: 'npm-passkey-publisher',
+  account: 'open-source-publisher',
+  registry: 'https://registry.npmjs.org/',
+  effect: 'publish package version to public registry',
+  destructiveness: 'destructive'
+});
+
 function assertNoSentinels(sinks: readonly string[]): void {
   const output = sinks.join('\n');
   for (const [label, sentinel] of Object.entries(TEST_SENTINELS)) {
     assert.ok(!output.includes(sentinel), `${label} sentinel reached a sink`);
   }
 }
+
+test('normalized secret-bearing argv forms are rejected before any process call', () => {
+  const secretForms = [
+    ['--password=placeholder', '--version'],
+    ['--Password', '--version'],
+    ['-token', '--version'],
+    ['--auth-type=web', '--version'],
+    ['--userconfig=/home/dev/.npmrc', '--version'],
+    ['--password', 'secret-value', '--version']
+  ];
+  for (const args of secretForms) {
+    const runner = createStrictNpmProcessRunner({ stdout: 'ok\n' });
+    const result = runNpmExec({
+      args,
+      env: { PATH: '/usr/bin' },
+      npmProcessRunner: runner.run
+    });
+    assert.equal(result.ok, false, args.join(' '));
+    if (!result.ok) {
+      assert.equal(result.exitCode, 3, args.join(' '));
+      assert.match(result.error, /\[REDACTED\]|secret-bearing/i, args.join(' '));
+      assertNoSentinels([result.error]);
+    }
+    assert.deepEqual(runner.calls, [], args.join(' '));
+  }
+});
+
+test('benign flags carrying arbitrary sentinel values are rejected with redaction', () => {
+  for (const args of [
+    ['--registry', TEST_SENTINELS.openai],
+    ['--tag=latest', TEST_SENTINELS.github]
+  ]) {
+    const runner = createStrictNpmProcessRunner();
+    const result = runNpmExec({
+      args,
+      env: { PATH: '/usr/bin' },
+      npmProcessRunner: runner.run
+    });
+    assert.equal(result.ok, false, args.join(' '));
+    if (!result.ok) {
+      assert.match(result.error, /\[REDACTED\]/, args.join(' '));
+      assertNoSentinels([result.error]);
+    }
+    assert.deepEqual(runner.calls, [], args.join(' '));
+  }
+});
+
+test('strict fake uses the production child env allowlist as the single source of truth', () => {
+  const source = readFileSync(new URL('../fakes/strict-npm-process-runner.ts', import.meta.url), 'utf8');
+  assert.match(source, /import\s*\{[^}]*NPM_CHILD_ENV_ALLOWLIST[^}]*\}\s*from\s*'..\/..\/src\/npm-exec\.js'/);
+  assert.ok(!/const\s+ALLOWED_ENV_NAMES\s*=\s*new Set\(\[/.test(source));
+  const runner = createStrictNpmProcessRunner({ stdout: 'ok\n' });
+  const result = runNpmExec({
+    args: ['--version'],
+    env: Object.fromEntries(NPM_CHILD_ENV_ALLOWLIST.map((name) => [name, 'value'])),
+    npmProcessRunner: runner.run
+  });
+  assert.equal(result.ok, true);
+  assert.equal(runner.calls.length, 1);
+});
+
+test('child exit codes are normalized into the public result contract', () => {
+  const cases = [
+    { label: 'success', child: 0, ok: true, publicCode: 0 },
+    { label: 'usage', child: 2, ok: false, publicCode: 2 },
+    { label: 'policy', child: 3, ok: false, publicCode: 3 },
+    { label: 'unresolved', child: 4, ok: false, publicCode: 4 },
+    { label: 'operational', child: 9, ok: false, publicCode: 1 }
+  ];
+  for (const item of cases) {
+    const runner: NpmProcessRunner = () => ({ stdout: 'child output', stderr: '', exitCode: item.child });
+    const result = runNpmExec({
+      args: ['--version'],
+      env: { PATH: '/usr/bin' },
+      npmProcessRunner: runner
+    });
+    assert.equal(result.ok, item.ok, item.label);
+    assert.equal(result.exitCode, item.publicCode, item.label);
+  }
+});
 
 test('secret-bearing npm argv is rejected before any process call', () => {
   for (const [label, sentinel] of Object.entries(TEST_SENTINELS)) {
@@ -156,6 +247,7 @@ test('manual-only pass-through rejects secret-bearing argv before spawn', () => 
     mode: 'manual-only',
     args: ['publish', '--otp', TEST_SENTINELS.github],
     env: { PATH: '/usr/bin' },
+    confirmation: CONFIRMATION,
     npmProcessRunner: runner.run
   });
 
@@ -174,6 +266,7 @@ test('manual-only pass-through redacts child stdout and thrown runner errors', (
     mode: 'manual-only',
     args: ['publish', '--dry-run'],
     env: { PATH: '/usr/bin' },
+    confirmation: CONFIRMATION,
     npmProcessRunner: runner
   });
   assert.equal(passed.ok, true);
@@ -189,6 +282,7 @@ test('manual-only pass-through redacts child stdout and thrown runner errors', (
     mode: 'manual-only',
     args: ['publish', '--dry-run'],
     env: { PATH: '/usr/bin' },
+    confirmation: CONFIRMATION,
     npmProcessRunner: thrown
   });
   assert.equal(failed.ok, false);

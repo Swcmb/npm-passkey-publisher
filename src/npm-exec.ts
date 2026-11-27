@@ -130,6 +130,22 @@ export interface NpmChallenge {
   kind: string;
 }
 
+export type NpmActionDestructiveness = 'non-destructive' | 'destructive';
+
+export interface NpmActionConfirmationFields {
+  action: string;
+  package: string;
+  account: string;
+  registry: string;
+  effect: string;
+  destructiveness: NpmActionDestructiveness;
+}
+
+export interface NpmActionConfirmation extends NpmActionConfirmationFields {
+  token: string;
+  fingerprint: string;
+}
+
 export interface NpmExecRequest {
   args: readonly string[];
   env: Readonly<Record<string, string>>;
@@ -137,6 +153,7 @@ export interface NpmExecRequest {
   mode?: 'managed' | 'manual-only';
   provider?: 'none' | 'passkey' | 'external';
   challenge?: NpmChallenge;
+  confirmation?: NpmActionConfirmation;
   providerScopeFactory?: NpmProviderScopeFactory;
 }
 
@@ -163,16 +180,17 @@ export type NpmExecResult = NpmExecSuccess | NpmExecFailure;
 
 const REDACTED = '[REDACTED]';
 
-const SECRET_ARG_NAMES = new Set([
-  'password', 'password-file', 'passwd', 'pw', 'passphrase', 'secret',
-  'token', 'otp', 'credential', 'auth', 'api-key', 'apikey', 'bearer', 'cookie'
-]);
+const SECRET_FLAG_PATTERN = /^(?:password|password-file|passwd|pw|passphrase|secret|token|otp|credential|auth(?:|-type|-token)|api[-_]?key|bearer|cookie|userconfig|proxy|registry|cache|ca|cert|key|https-key|sso|scope|otp)$/i;
 
 const SECRET_ENV_NAME_PATTERN = /(?:PASSWORD|PASSWD|PASSPHRASE|SECRET|TOKEN|OTP|CREDENTIAL|AUTH|API[-_]?KEY|BEARER|COOKIE|ASSERTION|PRIVATE[-_]?KEY|NPM_CONFIG)/i;
 
 const ALLOWLISTED_ENV_NAMES = new Set<string>(NPM_CHILD_ENV_ALLOWLIST);
 
-const KNOWN_CHALLENGE_KINDS = new Set(['none', 'native-session', 'passkey', 'external']);
+const SAFE_CHALLENGE_KINDS = new Set(['none', 'native-session']);
+
+const UNSUPPORTED_CHALLENGE_KINDS = new Set(['passkey', 'external']);
+
+const ACTION_CONFIRMATION_TOKEN = 'action-confirmation-token';
 
 function failure(
   exitCode: number,
@@ -197,9 +215,63 @@ function emptyScope(): NpmProviderScope {
   };
 }
 
+function confirmationFingerprint(fields: NpmActionConfirmationFields): string {
+  return [
+    fields.action,
+    fields.package,
+    fields.account,
+    fields.registry,
+    fields.effect,
+    fields.destructiveness
+  ].join('|');
+}
+
+export function createActionConfirmation(fields: NpmActionConfirmationFields): NpmActionConfirmation {
+  return Object.freeze({
+    ...fields,
+    token: ACTION_CONFIRMATION_TOKEN,
+    fingerprint: confirmationFingerprint(fields)
+  });
+}
+
+function actionForArgs(args: readonly string[]): string {
+  return args.find((arg) => !arg.startsWith('-')) ?? args[0] ?? '';
+}
+
+function isActionConfirmationValid(
+  confirmation: NpmActionConfirmation | undefined,
+  args: readonly string[]
+): boolean {
+  if (confirmation === undefined) return false;
+  const fields: NpmActionConfirmationFields = {
+    action: confirmation.action,
+    package: confirmation.package,
+    account: confirmation.account,
+    registry: confirmation.registry,
+    effect: confirmation.effect,
+    destructiveness: confirmation.destructiveness
+  };
+  const required = [fields.action, fields.package, fields.account, fields.registry, fields.effect];
+  if (required.some((value) => typeof value !== 'string' || value.trim().length === 0)) return false;
+  if (!/^https:\/\/[^\s/]+(:\d+)?(\/.*)?$/.test(fields.registry)) return false;
+  if (fields.destructiveness !== 'destructive' && fields.destructiveness !== 'non-destructive') return false;
+  if (confirmation.token !== ACTION_CONFIRMATION_TOKEN) return false;
+  if (confirmation.fingerprint !== confirmationFingerprint(fields)) return false;
+  return confirmation.action === actionForArgs(args);
+}
+
 function hasSecretArg(value: string): boolean {
-  const flag = value.replace(/^--/, '').split('=', 1)[0]?.toLowerCase() ?? '';
-  return SECRET_ARG_NAMES.has(flag);
+  if (containsSecret(value)) return true;
+  const flag = value
+    .replace(/^-{1,2}/, '')
+    .split('=', 1)[0]
+    ?.toLowerCase()
+    .replace(/_/g, '-') ?? '';
+  if (SECRET_FLAG_PATTERN.test(flag)) return true;
+  if (flag.length === 1 || /^[a-z]{2,4}$/.test(flag)) {
+    return flag.includes('p') || flag.includes('t') || flag.includes('a') || flag.includes('k');
+  }
+  return false;
 }
 
 function safeDetail(value: string): string {
@@ -222,15 +294,19 @@ function findCatalogEntry(args: readonly string[]): NpmCommandCatalogEntry | und
   return NPM_COMMAND_CATALOG.find((entry) => entry.shapes.some((shape) => sameShape(args, shape)));
 }
 
-function isManualOnly(request: NpmExecRequest): boolean {
-  return request.mode === 'manual-only';
-}
-
 function outputLines(value: string | undefined): string[] {
   return (value ?? '')
     .split(/\r?\n/)
     .map((line) => redact(line.trim()))
     .filter((line) => line.length > 0);
+}
+
+function publicExitCode(childExitCode: number): number {
+  if (childExitCode === EXIT_CODES.success) return EXIT_CODES.success;
+  if (childExitCode === EXIT_CODES.usageError) return EXIT_CODES.usageError;
+  if (childExitCode === EXIT_CODES.policyBlock) return EXIT_CODES.policyBlock;
+  if (childExitCode === EXIT_CODES.userActionRequired) return EXIT_CODES.userActionRequired;
+  return EXIT_CODES.operationalFailure;
 }
 
 /**
@@ -285,7 +361,7 @@ export function runNpmExec(request: NpmExecRequest): NpmExecResult {
       }
     }
 
-    const manualOnly = isManualOnly(request);
+    const manualOnly = request.mode === 'manual-only';
     if (request.provider !== undefined && request.provider !== 'none') {
       return failure(
         EXIT_CODES.policyBlock,
@@ -294,25 +370,36 @@ export function runNpmExec(request: NpmExecRequest): NpmExecResult {
       );
     }
     if (request.challenge !== undefined) {
-      if (!KNOWN_CHALLENGE_KINDS.has(request.challenge.kind)) {
+      if (SAFE_CHALLENGE_KINDS.has(request.challenge.kind)) {
+        // Documented safe interactive path: no broker challenge inspection or provider automation.
+      } else if (UNSUPPORTED_CHALLENGE_KINDS.has(request.challenge.kind)) {
+        return failure(
+          EXIT_CODES.policyBlock,
+          'NPM EXEC REJECTED: challenge requires broker automation and is disabled; no manual fallback is attempted',
+          scope.snapshot
+        );
+      } else {
         return failure(
           EXIT_CODES.policyBlock,
           'NPM EXEC REJECTED: unknown challenge fails closed; no manual fallback is attempted',
           scope.snapshot
         );
       }
-      return failure(
-        EXIT_CODES.policyBlock,
-        'NPM EXEC REJECTED: challenge input is disabled; manual-only mode never invokes broker automation',
-        scope.snapshot
-      );
     }
 
     const catalogEntry = findCatalogEntry(request.args);
-    if (!manualOnly && catalogEntry === undefined) {
+    if (!manualOnly) {
+      if (catalogEntry === undefined) {
+        return failure(
+          EXIT_CODES.policyBlock,
+          `NPM EXEC REJECTED: unlisted command shape=${safeDetail(request.args.join(' '))} is not in npm command catalog version ${NPM_COMMAND_CATALOG_VERSION}`,
+          scope.snapshot
+        );
+      }
+    } else if (!isActionConfirmationValid(request.confirmation, request.args)) {
       return failure(
-        EXIT_CODES.policyBlock,
-        `NPM EXEC REJECTED: unlisted command shape=${safeDetail(request.args.join(' '))} is not in npm command catalog version ${NPM_COMMAND_CATALOG_VERSION}`,
+        EXIT_CODES.userActionRequired,
+        'NPM EXEC NEEDS_USER_ACTION: exact per-action confirmation is required before manual-only pass-through',
         scope.snapshot
       );
     }
@@ -345,11 +432,13 @@ export function runNpmExec(request: NpmExecRequest): NpmExecResult {
       );
     }
 
-    if ((result.exitCode ?? 0) !== 0) {
+    const childExitCode = result.exitCode ?? 0;
+    const exitCode = publicExitCode(childExitCode);
+    if (exitCode !== EXIT_CODES.success) {
       const detail = redact(result.stderr || result.stdout || 'npm child process failed');
       return failure(
-        EXIT_CODES.operationalFailure,
-        `NPM EXEC OPERATIONAL FAILURE: ${detail}`,
+        exitCode,
+        `NPM EXEC CHILD EXIT ${childExitCode}: ${detail}`,
         scope.snapshot
       );
     }
@@ -363,7 +452,7 @@ export function runNpmExec(request: NpmExecRequest): NpmExecResult {
       verification: 'mock-or-contract-only',
       manualGate: 'PENDING',
       note: manualOnly
-        ? 'Manual-only pass-through: user-owned npm config behavior is retained as a disclosed risk; no broker/provider automation was invoked.'
+        ? 'Manual-only pass-through: exact per-action confirmation accepted; user-owned npm config behavior is retained as a disclosed risk; no broker/provider automation was invoked.'
         : 'Mock/contract result only; no real npm process, registry write, or authenticated challenge was executed.',
       providerScope: scope.snapshot
     };
