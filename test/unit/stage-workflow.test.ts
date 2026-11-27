@@ -3,12 +3,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   runStageApproveWorkflow,
+  runStageInspectWorkflow,
+  runStageListWorkflow,
   runStagePublishWorkflow,
   runStageRejectWorkflow,
   type StageApproveWorkflowRequest,
+  type StageInspectWorkflowRequest,
+  type StageListWorkflowRequest,
   type StagePublishWorkflowRequest,
   type StageRejectWorkflowRequest
 } from '../../src/stage-workflow.js';
+import { evaluatePlaceholderEvidence } from '../../src/placeholder-evidence.js';
 import { EXIT_CODES } from '../../src/exit-codes.js';
 import {
   createStrictRegistryBoundary,
@@ -37,6 +42,8 @@ interface Harness {
   publish(request: Partial<StagePublishWorkflowRequest>): ReturnType<typeof runStagePublishWorkflow>;
   approve(request: Partial<StageApproveWorkflowRequest>): ReturnType<typeof runStageApproveWorkflow>;
   reject(request: Partial<StageRejectWorkflowRequest>): ReturnType<typeof runStageRejectWorkflow>;
+  list(request: Partial<StageListWorkflowRequest>): ReturnType<typeof runStageListWorkflow>;
+  inspect(request: Partial<StageInspectWorkflowRequest>): ReturnType<typeof runStageInspectWorkflow>;
 }
 
 function buildHarness(options: {
@@ -108,6 +115,20 @@ function buildHarness(options: {
       return runStageRejectWorkflow({
         stageId: 'stage-0001-fake',
         confirmations: { rejectDestructive: true },
+        boundaries: { stage, clock },
+        ...request
+      });
+    },
+    list(request: Partial<StageListWorkflowRequest> = {}) {
+      return runStageListWorkflow({
+        listRequest: {},
+        boundaries: { stage, clock },
+        ...request
+      });
+    },
+    inspect(request: Partial<StageInspectWorkflowRequest> = {}) {
+      return runStageInspectWorkflow({
+        stageId: 'stage-0001-fake',
         boundaries: { stage, clock },
         ...request
       });
@@ -433,3 +454,140 @@ test('reject outcome unavailable becomes UNKNOWN_OUTCOME', () => {
   assert.equal(result.state, 'UNKNOWN_OUTCOME');
   assert.equal(result.exitCode, EXIT_CODES.userActionRequired);
 });
+
+// ---------------------------------------------------------------------------
+// List / inspect (FR-18, read-only)
+// ---------------------------------------------------------------------------
+
+test('list executes the injected boundary and returns verified Stage records', () => {
+  const h = buildHarness();
+  const result = h.list({});
+  assert.equal(result.state, 'LISTED');
+  assert.equal(result.exitCode, EXIT_CODES.success);
+  assert.equal(h.stage.calls.list.length, 1);
+  assert.ok(result.records && result.records.length >= 1);
+  for (const record of result.records) {
+    assert.equal(typeof record.stageId, 'string');
+    assert.ok(record.stageId.length > 0);
+    assert.ok(record.packageName.length > 0);
+    assert.ok(record.packageVersion.length > 0);
+  }
+});
+
+test('list rejects sentinel-bearing fields before the boundary call', () => {
+  const h = buildHarness();
+  const result = h.list({ listRequest: { account: `acct-${SENTINEL_PLACEHOLDER()}` } });
+  assert.equal(result.state, 'BLOCKED_BY_POLICY');
+  assert.equal(result.exitCode, EXIT_CODES.policyBlock);
+  assert.equal(h.stage.calls.list.length, 0);
+});
+
+test('list maps a boundary failure to FAILED exit 1 (read-only, no unresolved-outcome semantics)', () => {
+  const h = buildHarness({ stageConfig: { listError: new Error('native list refused') } });
+  const result = h.list({});
+  assert.equal(result.state, 'FAILED');
+  assert.equal(result.exitCode, EXIT_CODES.operationalFailure);
+});
+
+test('list maps a malformed boundary record set to FAILED exit 1', () => {
+  const h = buildHarness({
+    stageConfig: { listRespond: () => [{ stageId: '', packageName: 'p', packageVersion: 'v' }] }
+  });
+  const result = h.list({});
+  assert.equal(result.state, 'FAILED');
+  assert.equal(result.exitCode, EXIT_CODES.operationalFailure);
+});
+
+test('inspect executes the injected boundary and returns the verified record', () => {
+  const h = buildHarness();
+  const result = h.inspect({});
+  assert.equal(result.state, 'INSPECTED');
+  assert.equal(result.exitCode, EXIT_CODES.success);
+  assert.equal(h.stage.calls.inspect.length, 1);
+  assert.ok(result.records && result.records[0]);
+  assert.equal(result.records[0].stageId, 'stage-0001-fake');
+});
+
+test('inspect rejects a sentinel-bearing Stage ID before the boundary call', () => {
+  const h = buildHarness();
+  const result = h.inspect({ stageId: `stage-${SENTINEL_PLACEHOLDER()}` });
+  assert.equal(result.state, 'BLOCKED_BY_POLICY');
+  assert.equal(result.exitCode, EXIT_CODES.policyBlock);
+  assert.equal(h.stage.calls.inspect.length, 0);
+});
+
+test('inspect maps an unknown Stage ID (boundary contract violation) to FAILED exit 1', () => {
+  const h = buildHarness();
+  const result = h.inspect({ stageId: 'stage-does-not-exist' });
+  assert.equal(result.state, 'FAILED');
+  assert.equal(result.exitCode, EXIT_CODES.operationalFailure);
+});
+
+test('inspect maps a malformed boundary record to FAILED exit 1', () => {
+  const h = buildHarness({
+    stageConfig: { inspectRespond: () => ({ stageId: 'stage-0001-fake', packageName: '', packageVersion: '' }) }
+  });
+  const result = h.inspect({});
+  assert.equal(result.state, 'FAILED');
+  assert.equal(result.exitCode, EXIT_CODES.operationalFailure);
+});
+
+// ---------------------------------------------------------------------------
+// Approve/reject result verification branches
+// ---------------------------------------------------------------------------
+
+test('approve result that does not echo the Stage ID becomes UNKNOWN_OUTCOME', () => {
+  const h = buildHarness({
+    stageConfig: { approveRespond: () => ({ stageId: 'stage-other' }) }
+  });
+  const result = h.approve({});
+  assert.equal(result.state, 'UNKNOWN_OUTCOME');
+  assert.equal(result.exitCode, EXIT_CODES.userActionRequired);
+});
+
+test('approve confirmed failure maps to FAILED exit 1', () => {
+  const h = buildHarness({ stageConfig: { approveFailed: ['stage-0001-fake'] } });
+  const result = h.approve({});
+  assert.equal(result.state, 'FAILED');
+  assert.equal(result.exitCode, EXIT_CODES.operationalFailure);
+});
+
+test('reject confirmed failure maps to FAILED exit 1', () => {
+  const h = buildHarness({ stageConfig: { rejectFailed: ['stage-0001-fake'] } });
+  const result = h.reject({});
+  assert.equal(result.state, 'FAILED');
+  assert.equal(result.exitCode, EXIT_CODES.operationalFailure);
+});
+
+test('reject result that does not echo the Stage ID becomes UNKNOWN_OUTCOME', () => {
+  const h = buildHarness({
+    stageConfig: { rejectRespond: () => ({ stageId: 'stage-other' }) }
+  });
+  const result = h.reject({});
+  assert.equal(result.state, 'UNKNOWN_OUTCOME');
+  assert.equal(result.exitCode, EXIT_CODES.userActionRequired);
+});
+
+// ---------------------------------------------------------------------------
+// Placeholder gate hardening (review minors)
+// ---------------------------------------------------------------------------
+
+test('placeholder gate requires a target npm version and fails closed without one', () => {
+  const result = evaluatePlaceholderEvidence(
+    [{ npmVersion: '1.0.0', evidenceSource: 'x', testRecord: 'y', consequence: 'z', publicPlaceholderObserved: false }],
+    undefined as unknown as string
+  );
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.equal(result.exitCode, EXIT_CODES.userActionRequired);
+    assert.match(result.error, /targetNpmVersion/);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function SENTINEL_PLACEHOLDER(): string {
+  return 'sk-security-secret0123456789';
+}

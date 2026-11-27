@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { renderHelp } from '../../src/commands.js';
 import { EXIT_CODES } from '../../src/exit-codes.js';
-import { BULK_APPROVAL_STATUS, runStagePublishWorkflow, runStageApproveWorkflow } from '../../src/stage-workflow.js';
+import { BULK_APPROVAL_STATUS, runStagePublishWorkflow, runStageApproveWorkflow, runStageInspectWorkflow, runStageListWorkflow } from '../../src/stage-workflow.js';
 import { IllegalStageUseError } from '../../src/stage-boundaries.js';
 import {
   createStrictRegistryBoundary,
@@ -187,4 +187,39 @@ test('contract: help text and workflow messages never assert the placeholder cla
     confirmations: { placeholderConsequence: true }
   });
   assert.ok(!confirmed.message.includes('0.0.0-stage'));
+});
+
+// FR-18: Stage-ID-specific list/inspect are real workflows driving the injected
+// boundary, with result verification — not just boundary seams.
+test('contract: stage list drives the injected boundary and verifies the returned records', () => {
+  const fixture = freezeCandidate();
+  const stage = createStrictStageBoundary({
+    seedPublishedStageIds: ['stage-0001-fake'],
+    defaultReadDigest: fixture.candidate.digest
+  });
+  const result = runStageListWorkflow({
+    listRequest: {},
+    boundaries: { stage, clock: new FakeStageClock() }
+  });
+  assert.equal(result.state, 'LISTED');
+  assert.equal(result.exitCode, EXIT_CODES.success);
+  assert.equal(stage.calls.list.length, 1);
+  assert.ok(result.records && result.records.some((record) => record.stageId === 'stage-0001-fake'));
+});
+
+test('contract: stage inspect drives the injected boundary and verifies the echoed Stage ID', () => {
+  const fixture = freezeCandidate();
+  const stage = createStrictStageBoundary({
+    seedPublishedStageIds: ['stage-0001-fake'],
+    defaultReadDigest: fixture.candidate.digest
+  });
+  const result = runStageInspectWorkflow({
+    stageId: 'stage-0001-fake',
+    boundaries: { stage, clock: new FakeStageClock() }
+  });
+  assert.equal(result.state, 'INSPECTED');
+  assert.equal(result.exitCode, EXIT_CODES.success);
+  assert.equal(stage.calls.inspect.length, 1);
+  assert.equal(stage.calls.inspect[0], 'stage-0001-fake');
+  assert.ok(result.records && result.records[0] && result.records[0].stageId === 'stage-0001-fake');
 });

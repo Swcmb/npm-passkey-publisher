@@ -69,6 +69,14 @@ export interface StrictStageBoundaryConfig {
   publishDirectRespond?: (request: DirectPublishRequest) => DirectPublishResult | StageFakeOutcome;
   publishDirectUnavailable?: boolean;
   publishDirectFailedMessage?: string;
+  /** Simulate a read-only list failure (native command refused). */
+  listError?: Error;
+  /** Full-control list hook: return the records for the request. */
+  listRespond?: (request: StageListRequest) => readonly StageRecord[];
+  /** Simulate a read-only inspect failure (native command refused). */
+  inspectError?: Error;
+  /** Full-control inspect hook: return the record for the Stage ID. */
+  inspectRespond?: (stageId: string) => StageRecord;
 }
 
 export interface RecordedPublishCall {
@@ -167,6 +175,8 @@ export function createStrictStageBoundary(config: StrictStageBoundaryConfig = {}
     list(request: StageListRequest): readonly StageRecord[] {
       assertArgsClean([request], 'list');
       calls.list.push(request);
+      if (config.listError) throw config.listError;
+      if (config.listRespond) return config.listRespond(request);
       return [...publishedStageIds].map((stageId) => ({
         stageId,
         packageName: 'unknown',
@@ -179,6 +189,8 @@ export function createStrictStageBoundary(config: StrictStageBoundaryConfig = {}
       if (!publishedStageIds.has(stageId)) {
         throw new IllegalStageUseError(`STRICT STAGE FAKE: unknown Stage ID ${stageId}`);
       }
+      if (config.inspectError) throw config.inspectError;
+      if (config.inspectRespond) return config.inspectRespond(stageId);
       return { stageId, packageName: 'unknown', packageVersion: 'unknown' };
     },
     readArtifactDigest(stageId: string): string {

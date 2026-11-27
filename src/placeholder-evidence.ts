@@ -35,7 +35,7 @@ const VERSIONED_REF_PATTERN = /\(npm \d+\.\d+\.\d+[\s)]/;
 
 export function evaluatePlaceholderEvidence(
   evidence: readonly PlaceholderConsequenceEvidence[] | undefined,
-  targetNpmVersion?: string
+  targetNpmVersion: string
 ): PlaceholderGateResult {
   const unverified = (reason: string): PlaceholderGateResult => ({
     ok: false,
@@ -44,6 +44,12 @@ export function evaluatePlaceholderEvidence(
       `PLACEHOLDER GATE UNVERIFIED: the actual public side effect of a first Stage publish is UNVERIFIED for npm ${targetNpmVersion ?? 'unspecified'}; no Stage write was performed and none will be until version-specific evidence verifies the consequence; ${reason}`
     )
   });
+
+  // Fail closed WITHOUT a concrete target version: evidence is version-specific,
+  // so a call without one can never verify anything.
+  if (typeof targetNpmVersion !== 'string' || targetNpmVersion.length === 0) {
+    return unverified('field=targetNpmVersion must be a non-empty version string; version-specific evidence is mandatory');
+  }
 
   const list = evidence ?? [];
   if (list.length === 0) {
@@ -73,15 +79,19 @@ export function evaluatePlaceholderEvidence(
         };
       }
     }
-    if (targetNpmVersion !== undefined && item.npmVersion !== targetNpmVersion) continue;
+    if (item.npmVersion !== targetNpmVersion) continue;
     if (item.npmVersion.length === 0) return unverified(`evidence[${index}].npmVersion is empty`);
+    // NOTE (deliberately stricter than the FR-17 "or" wording, fail-closed):
+    // this gate requires BOTH a versioned official npm docs reference AND a
+    // non-empty authorized isolated-test record before any evidence record
+    // verifies the consequence.
     if (!OFFICIAL_SOURCE_PATTERN.test(item.evidenceSource) || !VERSIONED_REF_PATTERN.test(item.evidenceSource)) {
-      return unverified(`evidence[${index}].evidenceSource is not a versioned official npm reference`);
+      return unverified(`evidence[${index}].evidenceSource must be a versioned official npm docs reference AND evidence[${index}].testRecord must be a non-empty authorized isolated-test record (this gate is deliberately stricter than the FR-17 "or" wording and fails closed)`);
     }
     if (item.testRecord.length === 0) return unverified(`evidence[${index}].testRecord is empty`);
     if (item.consequence.length === 0) return unverified(`evidence[${index}].consequence is empty`);
     return { ok: true, evidence: raw as PlaceholderConsequenceEvidence };
   }
 
-  return unverified(`no evidence record matches the target npm version ${targetNpmVersion ?? 'unspecified'}`);
+  return unverified(`no evidence record matches the target npm version ${targetNpmVersion}`);
 }

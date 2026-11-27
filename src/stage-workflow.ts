@@ -12,6 +12,8 @@ import {
   type RegistryBoundary,
   type StageApprovalRecord,
   type StageBoundary,
+  type StageListRequest,
+  type StageRecord,
   type StageWorkflowClock
 } from './stage-boundaries.js';
 
@@ -39,6 +41,8 @@ export const STAGE_WORKFLOW_RESULT_STATES = Object.freeze([
   'AWAITING_APPROVAL',
   'REJECTED',
   'SUCCEEDED',
+  'LISTED',
+  'INSPECTED',
   'FAILED',
   'NEEDS_USER_ACTION',
   'BLOCKED_BY_POLICY',
@@ -53,6 +57,8 @@ const EXIT_FOR_STATE: Readonly<Record<StageWorkflowResultState, number>> = Objec
   AWAITING_APPROVAL: EXIT_CODES.userActionRequired,
   REJECTED: EXIT_CODES.success,
   SUCCEEDED: EXIT_CODES.success,
+  LISTED: EXIT_CODES.success,
+  INSPECTED: EXIT_CODES.success,
   FAILED: EXIT_CODES.operationalFailure,
   NEEDS_USER_ACTION: EXIT_CODES.userActionRequired,
   BLOCKED_BY_POLICY: EXIT_CODES.policyBlock,
@@ -75,6 +81,8 @@ export interface StageWorkflowResult {
   message: string;
   stageId?: string;
   approvalRecord?: StageApprovalRecord;
+  /** Verified Stage records (list/inspect results). */
+  records?: readonly StageRecord[];
   audit: readonly StageWorkflowStep[];
 }
 
@@ -181,6 +189,11 @@ function verifyFrozenCandidateBound(context: StageWorkflowContext): GateFailure 
   if (context.candidate === undefined || typeof context.candidate !== 'object') {
     return { state: 'USAGE_REJECTED', message: 'STAGE WORKFLOW REJECTED: field=candidate must be the frozen candidate handle' };
   }
+  // INVARIANT (Minor-5 review note): candidate.artifactPath needs no separate
+  // sentinel/field gate here — the T-12 frozen-candidate handle guarantees it
+  // (candidate.ts validates and redacts every field at freeze time, and
+  // verifyCandidateAgainstApproval below re-hashes the artifact bytes), so the
+  // package-spec handed to the boundary is always the verified frozen artifact.
   const binding = verifyCandidateAgainstApproval(context.candidate, context.approvedDigest, context.boundaries.fs);
   if (!binding.ok) return { state: 'BLOCKED_BY_POLICY', message: binding.error };
   const clean = assertCandidateClean(context.candidate);
@@ -323,7 +336,7 @@ function buildResult(
   state: StageWorkflowResultState,
   message: string,
   audit: readonly StageWorkflowStep[],
-  extra: { stageId?: string; approvalRecord?: StageApprovalRecord } = {}
+  extra: { stageId?: string; approvalRecord?: StageApprovalRecord; records?: readonly StageRecord[] } = {}
 ): StageWorkflowResult {
   return {
     state,
@@ -331,7 +344,8 @@ function buildResult(
     message: redact(message),
     audit,
     ...(extra.stageId === undefined ? {} : { stageId: extra.stageId }),
-    ...(extra.approvalRecord === undefined ? {} : { approvalRecord: extra.approvalRecord })
+    ...(extra.approvalRecord === undefined ? {} : { approvalRecord: extra.approvalRecord }),
+    ...(extra.records === undefined ? {} : { records: extra.records })
   };
 }
 
@@ -399,7 +413,7 @@ export function runStagePublishWorkflow(request: StagePublishWorkflowRequest): S
     if (request.confirmations?.placeholderConsequence !== true) {
       return stop(
         'NEEDS_USER_ACTION',
-        `PLACEHOLDER CONSEQUENCE CONFIRMATION REQUIRED: the verified consequence from ${placeholder.evidence.evidenceSource} is: ${placeholder.evidence.consequence}. Confirm explicitly (confirmations.placeholderConsequence=true) to proceed with the first Stage write; no write was performed`
+        `PLACEHOLDER CONSEQUENCE CONFIRMATION REQUIRED: the verified consequence from ${placeholder.evidence.evidenceSource} is: ${placeholder.evidence.consequence}. Verified public placeholder observed per the evidence record: ${placeholder.evidence.publicPlaceholderObserved}. Confirm explicitly (confirmations.placeholderConsequence=true) to proceed with the first Stage write; no write was performed`
       );
     }
     step(
@@ -465,6 +479,11 @@ export function runStagePublishWorkflow(request: StagePublishWorkflowRequest): S
   );
 
   if (request.path === 'direct-first') {
+    // NOTE (Minor-4 review note): direct-first intentionally pins the
+    // conventional npm default dist-tag `latest` (native `npm publish` has no
+    // separate staged tag to override); the approve workflow additionally
+    // accepts an explicit expectedDistTag override. The asymmetry is recorded
+    // in task-13-report.md as well.
     const post = verifyRegistryPostconditions(
       request.boundaries.registry,
       request.packageName,
@@ -669,5 +688,116 @@ export function runStageRejectWorkflow(request: StageRejectWorkflowRequest): Sta
     `STAGE REJECTED: Stage ID ${stageId} was rejected through its own destructive confirmation and the result was verified`,
     audit,
     { stageId }
+  );
+}
+
+export interface StageListWorkflowRequest {
+  /** Optional native filters; only provided fields are validated. */
+  listRequest?: StageListRequest;
+  boundaries: {
+    stage: StageBoundary;
+    clock: StageWorkflowClock;
+  };
+}
+
+export interface StageInspectWorkflowRequest {
+  stageId: string;
+  boundaries: {
+    stage: StageBoundary;
+    clock: StageWorkflowClock;
+  };
+}
+
+function verifyStageRecordShape(record: unknown): boolean {
+  if (record === undefined || typeof record !== 'object') return false;
+  const candidate = record as Partial<StageRecord>;
+  return (
+    typeof candidate.stageId === 'string' && candidate.stageId.length > 0
+    && typeof candidate.packageName === 'string' && candidate.packageName.length > 0
+    && typeof candidate.packageVersion === 'string' && candidate.packageVersion.length > 0
+  );
+}
+
+/**
+ * FR-18 Stage-ID-specific listing: read-only native `npm stage ls` through the
+ * injected boundary with sentinel gating and result verification. Read-only:
+ * a boundary failure maps to FAILED (exit 1); there is no unresolved-write
+ * semantics to represent.
+ */
+export function runStageListWorkflow(request: StageListWorkflowRequest): StageWorkflowResult {
+  const audit: StageWorkflowStep[] = [];
+  const stop = (state: StageWorkflowResultState, message: string): StageWorkflowResult => (
+    buildResult(state, message, audit)
+  );
+
+  const filters = request.listRequest ?? {};
+  const provided: Record<string, unknown> = {};
+  if (filters.packageName !== undefined) provided.packageName = filters.packageName;
+  if (filters.account !== undefined) provided.account = filters.account;
+  const fieldFailure = validateStringFields(provided);
+  if (fieldFailure) return stop(fieldFailure.state, fieldFailure.message);
+
+  let records: readonly StageRecord[];
+  try {
+    records = request.boundaries.stage.list(filters);
+  } catch (error) {
+    return stop(
+      'FAILED',
+      `STAGE LIST FAILED: the native Stage listing failed (${redact(error instanceof Error ? error.message : String(error))}); read-only command, nothing was written`
+    );
+  }
+  if (!Array.isArray(records)) {
+    return stop('FAILED', 'STAGE LIST FAILED: the boundary returned a non-array record set; the result could not be verified');
+  }
+  for (const record of records) {
+    if (!verifyStageRecordShape(record)) {
+      return stop('FAILED', 'STAGE LIST FAILED: the boundary returned a malformed Stage record; the result could not be verified');
+    }
+  }
+  audit.push({ step: 'STAGE_LISTED', detail: `${records.length} Stage record(s) verified` });
+  return buildResult(
+    'LISTED',
+    `STAGE LISTED: ${records.length} Stage record(s) returned by the native listing and verified`,
+    audit,
+    { records }
+  );
+}
+
+/**
+ * FR-18 Stage-ID-specific inspect: read-only native inspect for exactly ONE
+ * Stage ID through the injected boundary with sentinel gating and result
+ * verification. Read-only: failures map to FAILED (exit 1).
+ */
+export function runStageInspectWorkflow(request: StageInspectWorkflowRequest): StageWorkflowResult {
+  const audit: StageWorkflowStep[] = [];
+  const stop = (state: StageWorkflowResultState, message: string): StageWorkflowResult => (
+    buildResult(state, message, audit)
+  );
+
+  const stageIdFailure = requireSingleStageId(request.stageId);
+  if (stageIdFailure) return stop(stageIdFailure.state, stageIdFailure.message);
+  const stageId = request.stageId;
+
+  let record: StageRecord;
+  try {
+    record = request.boundaries.stage.inspect(stageId);
+  } catch (error) {
+    return stop(
+      'FAILED',
+      `STAGE INSPECT FAILED: the native Stage inspect for Stage ID ${stageId} failed (${redact(error instanceof Error ? error.message : String(error))}); read-only command, nothing was written`
+    );
+  }
+  if (!verifyStageRecordShape(record) || record.stageId !== stageId) {
+    return stop(
+      'FAILED',
+      `STAGE INSPECT FAILED: the boundary returned a malformed record or one that does not echo Stage ID ${stageId}; the result could not be verified`
+    );
+  }
+  audit.push({ step: 'STAGE_INSPECTED', detail: `Stage ID ${stageId} inspected and verified` });
+  return buildResult(
+    'INSPECTED',
+    `STAGE INSPECTED: Stage ID ${stageId} was inspected through the native command and the result was verified`,
+    audit,
+    { stageId, records: [record] }
   );
 }
