@@ -1,0 +1,16 @@
+.gitignore
+LICENSE
+README.md
+docs/public-file-allowlist.txt
+docs/source-notice-template.txt
+eslint.config.mjs
+package-lock.json
+package.json
+scripts/benchmark-doctor.ts
+scripts/check-license.ts
+scripts/check-public-hygiene.ts
+src/cli.ts
+test/contract/placeholder.test.ts
+test/unit/check-license.test.ts
+test/unit/check-public-hygiene.test.ts
+tsconfig.json
