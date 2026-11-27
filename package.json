@@ -14,7 +14,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test:unit": "tsx --test test/unit/*.test.ts",
-    "test:contract": "tsx --test test/contract/placeholder.test.ts",
+    "test:contract": "tsx --test test/contract/*.test.ts",
     "test:integration": "tsx --test \"test/integration/**/*.test.ts\"",
     "test:security": "tsx --test \"test/security/**/*.test.ts\"",
     "test:webauthn:contract": "tsx --test \"test/webauthn-contract/**/*.test.ts\"",

@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { NO_SIDE_EFFECTS, routeCommand } from '../../src/commands.js';
+import { EXIT_CODES } from '../../src/exit-codes.js';
+
+const HELP_ARGS = [[], ['--help'], ['-h'], ['help']];
+
+for (const args of HELP_ARGS) {
+  test(`routeCommand returns success for ${JSON.stringify(args)}`, () => {
+    const result = routeCommand(args);
+    assert.equal(result.exitCode, EXIT_CODES.success);
+    assert.match(result.stdout, /Inputs:/);
+    assert.match(result.stdout, /Effects:/);
+    assert.match(result.stdout, /Confirmations:/);
+    assert.equal(result.stderr, '');
+  });
+}
+
+test('unknown command is a usage error with an actionable sanitized message', () => {
+  const result = routeCommand(['frobnicate']);
+  assert.equal(result.exitCode, EXIT_CODES.usageError);
+  assert.match(result.stderr, /UNKNOWN COMMAND/);
+  assert.match(result.stderr, /--help/);
+});
+
+test('known unsupported command exits 4 with a visible UNSUPPORTED message', () => {
+  const result = routeCommand(['setup']);
+  assert.equal(result.exitCode, EXIT_CODES.userActionRequired);
+  assert.match(result.stdout, /UNSUPPORTED: setup is planned but not implemented/);
+  assert.equal(result.stderr, '');
+});
+
+test('missing required argument is a usage error', () => {
+  const result = routeCommand(['scan']);
+  assert.equal(result.exitCode, EXIT_CODES.usageError);
+  assert.match(result.stderr, /MISSING ARGUMENT/);
+  assert.match(result.stderr, /scan <dir>/);
+});
+
+test('unexpected positional argument is a usage error', () => {
+  const result = routeCommand(['status', 'extra']);
+  assert.equal(result.exitCode, EXIT_CODES.usageError);
+  assert.match(result.stderr, /UNEXPECTED ARGUMENT/);
+});
+
+test('policy block maps to exit code 3', () => {
+  assert.equal(EXIT_CODES.policyBlock, 3);
+});
+
+test('operational failure maps to exit code 1', () => {
+  assert.equal(EXIT_CODES.operationalFailure, 1);
+});
+
+test('a reported side effect maps to operational failure', () => {
+  const result = routeCommand(['setup'], { ...NO_SIDE_EFFECTS, remoteWrites: 1 });
+  assert.equal(result.exitCode, EXIT_CODES.operationalFailure);
+  assert.match(result.stderr, /OPERATIONAL FAILURE/);
+});
+
+test('secret sentinel in argv is redacted from emitted error text', () => {
+  const sentinel = 'ghp_abc123SECRETVALUE';
+  const result = routeCommand([sentinel]);
+  assert.equal(result.exitCode, EXIT_CODES.usageError);
+  assert.ok(!result.stdout.includes(sentinel));
+  assert.ok(!result.stderr.includes(sentinel));
+  assert.match(result.stderr, /\[REDACTED\]/);
+});

@@ -10,7 +10,17 @@ scripts/benchmark-doctor.ts
 scripts/check-license.ts
 scripts/check-public-hygiene.ts
 src/cli.ts
+src/commands.ts
+src/exit-codes.ts
+src/redact.ts
+test/contract/cli-help.test.ts
 test/contract/placeholder.test.ts
 test/unit/check-license.test.ts
 test/unit/check-public-hygiene.test.ts
+test/unit/cli.test.ts
+test/unit/exit-code-classification.test.ts
+test/unit/exit-codes.test.ts
+test/unit/help.test.ts
+test/unit/redact.test.ts
+test/unit/route.test.ts
 tsconfig.json
