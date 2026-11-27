@@ -2,14 +2,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { runCli } from '../../src/cli.js';
+import { STATUS_STATE_FILE_ENV } from '../../src/commands.js';
 import { SchedulerStore } from '../../src/scheduler-store.js';
-import { STATUS_DEBUG_ENV, STATUS_STATE_FILE_ENV } from '../../src/status-edge.js';
+import { STATUS_DEBUG_ENV } from '../../src/status-edge.js';
 import { TEST_SENTINELS } from '../fakes/strict-keepass-cli.js';
 
 // E2E: full CLI-process flows over INJECTED temp-file state.
@@ -85,17 +86,28 @@ function state(): TempState {
   return seeded;
 }
 
+test('e2e status with a state-file path that does not exist exits 2 and creates no file (read-only edge)', () => {
+  const missingPath = join(tmpdir(), `npm-passkey-e2e-missing-${Date.now()}.sqlite`);
+  const { status, stdout, stderr } = spawnCli(['status', 'run-anything'], { [STATUS_STATE_FILE_ENV]: missingPath });
+  assert.equal(status, 2);
+  assert.equal(stdout, '');
+  assert.match(stderr, /state file does not exist/);
+  assert.ok(!existsSync(missingPath), 'read-only status edge must not create a state database');
+});
+
+test('e2e verify with a state-file path that does not exist exits 2 and creates no file (read-only edge)', () => {
+  const missingPath = join(tmpdir(), `npm-passkey-e2e-missing-verify-${Date.now()}.sqlite`);
+  const { status, stdout, stderr } = spawnCli(['verify', 'run-anything'], { [STATUS_STATE_FILE_ENV]: missingPath });
+  assert.equal(status, 2);
+  assert.equal(stdout, '');
+  assert.match(stderr, /state file does not exist/);
+  assert.ok(!existsSync(missingPath), 'read-only verify edge must not create a state database');
+});
+
 test.after(() => {
-  // Best-effort cleanup: the in-process runCli flow keeps the SQLite
-  // connection open, so on Windows the rm can EPERM. The OS temp dir
-  // reclaims the leftover state either way.
-  if (seeded !== undefined) {
-    try {
-      rmSync(seeded.dir, { recursive: true, force: true });
-    } catch {
-      // left for OS temp-dir cleanup
-    }
-  }
+  // Strict cleanup: the read-only edge now closes its SQLite handle after each
+  // route result, so the temp state must be removable.
+  if (seeded !== undefined) rmSync(seeded.dir, { recursive: true, force: true });
 });
 
 test('e2e status over a spawned CLI reports run identity, local evidence, and provenance (exit 0)', () => {

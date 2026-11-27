@@ -9,9 +9,11 @@ import {
   verifyRun,
   type StatusReadModel
 } from './status-workflow.js';
-import { STATUS_STATE_FILE_ENV } from './status-edge.js';
 
 export type CommandStatus = 'available' | 'planned' | 'unsupported';
+
+/** Env var naming the scheduler state database for read-only status/verify routes. */
+export const STATUS_STATE_FILE_ENV = 'NPM_PASSKEY_STATE_FILE';
 
 export interface CommandSpec {
   name: string;
@@ -42,6 +44,8 @@ export interface RouteContext {
   statusBackend?: StatusReadModel;
   statusBackendError?: string;
   statusDebug?: boolean;
+  /** Releases the read-only state handle once the route result is produced. */
+  disposeStatusBackend?: () => void;
 }
 
 export const NO_SIDE_EFFECTS: RouteContext = Object.freeze({

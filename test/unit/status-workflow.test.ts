@@ -165,6 +165,8 @@ test('verifyRun labels a confirmed digest match VERIFIED with the declared gate 
   assert.equal(check.check, 'VERIFIED');
   assert.equal(check.evidenceSource, 'mock');
   assert.equal(check.observedDigest, 'sha256:' + 'b'.repeat(64));
+  assert.equal(check.observedDigestProvenance, 'approved-fallback');
+  assert.equal(check.approvedDigest, 'sha256:' + 'b'.repeat(64));
   assert.equal(calls.length, 1);
   const gateCall = calls[0];
   assert.ok(gateCall !== undefined);
@@ -188,6 +190,8 @@ test('verifyRun reports a confirmed digest mismatch as POSTCONDITION_MISMATCH wi
   const mismatchCheck = result.report.checks[0];
   assert.ok(mismatchCheck !== undefined);
   assert.match(mismatchCheck.message, /user-directed remediation/);
+  assert.equal(mismatchCheck.observedDigestProvenance, 'gate-observed');
+  assert.equal(mismatchCheck.approvedDigest, 'sha256:' + 'b'.repeat(64));
   assert.match(result.output, /overall=POSTCONDITION_MISMATCH/);
   assert.match(result.output, /quarantined=true/);
 });

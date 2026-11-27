@@ -40,9 +40,15 @@ export function runCli(args: readonly string[], sinks: CliSinks = defaultSinks()
         ? { doctorInputs: createLocalDoctorInputs() }
         : undefined;
   const result: RouteResult = routeCommand(args, context);
-  if (result.stdout) sinks.writeStdout(result.stdout);
-  if (result.stderr) sinks.writeStderr(result.stderr);
-  return result.exitCode;
+  try {
+    if (result.stdout) sinks.writeStdout(result.stdout);
+    if (result.stderr) sinks.writeStderr(result.stderr);
+    return result.exitCode;
+  } finally {
+    // Read-only status/verify edge: release the SQLite handle as soon as the
+    // route has produced its result.
+    context?.disposeStatusBackend?.();
+  }
 }
 
 const invokedDirectly = process.argv[1]?.endsWith('cli.ts') ?? false;

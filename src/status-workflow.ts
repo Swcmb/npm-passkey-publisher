@@ -170,6 +170,14 @@ export interface VerifyCheck {
   evidenceSource: EvidenceSource;
   at: string;
   observedDigest?: string;
+  /**
+   * Where observedDigest came from: 'gate-observed' when the gate returned the
+   * digest it actually read back, 'approved-fallback' when the gate only
+   * declared a match without returning an observed digest (the reported value
+   * is then the approved digest, kept in approvedDigest, not a read-back).
+   */
+  observedDigestProvenance?: 'gate-observed' | 'approved-fallback';
+  approvedDigest?: string;
   message: string;
 }
 
@@ -341,6 +349,9 @@ export function runStatus(runId: string, options: StatusWorkflowOptions): Status
     return { ok: true, report, output, exitCode: EXIT_CODES.success };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    // Intent: an unreadable/misconfigured status source is a usage/configura-
+    // tion error (exit 2), not an operational failure — the CLI cannot know
+    // which run ids exist at all when its state source cannot be read.
     return {
       ok: false,
       error: redact(`status read failed: ${message}`),
@@ -349,6 +360,12 @@ export function runStatus(runId: string, options: StatusWorkflowOptions): Status
   }
 }
 
+/**
+ * States whose writes never completed a verified publish — including FAILED
+ * and NEEDS_USER_ACTION — so no digest check applies and the check label is
+ * NOT_REQUIRED; the run-level FAILED verdict is still derived from the
+ * operation state below (overall FAILED, exit 1).
+ */
 const NOT_REQUIRED_STATES: readonly string[] = [
   'SKIPPED',
   'BLOCKED_BY_POLICY',
@@ -376,12 +393,17 @@ function buildVerifyCheck(
     state: operation.state
   };
   if (operation.riskClass === 'read-only' || NOT_REQUIRED_STATES.includes(operation.state)) {
+    const message = operation.state === 'FAILED'
+      ? `operation ${operation.operationId} FAILED: the write did not complete a verified publish, so no digest check applies (check NOT_REQUIRED)`
+      : operation.state === 'NEEDS_USER_ACTION'
+        ? `operation ${operation.operationId} NEEDS_USER_ACTION: the write did not complete a verified publish, so no digest check applies (check NOT_REQUIRED)`
+        : `no remote postcondition to verify for ${operation.operationId} (${operation.riskClass}, ${operation.state})`;
     return {
       ...base,
       check: 'NOT_REQUIRED',
       evidenceSource: 'local',
       at: operation.updatedAt,
-      message: `no remote postcondition to verify for ${operation.operationId} (${operation.riskClass}, ${operation.state})`
+      message
     };
   }
   if (operation.state === 'POSTCONDITION_MISMATCH') {
@@ -411,7 +433,10 @@ function buildVerifyCheck(
       message: 'operation has not written yet; nothing to verify; real gate remains PENDING'
     };
   }
-  // Remaining reachable state: SUCCEEDED.
+  // After the guards above, the only remaining reachable OP_STATES value is
+  // SUCCEEDED (read-only/SKIPPED/BLOCKED_BY_POLICY/FAILED/NEEDS_USER_ACTION,
+  // POSTCONDITION_MISMATCH, UNKNOWN_OUTCOME/EXECUTING/VERIFYING and the four
+  // pre-write states are all handled) — verify the remote postcondition now.
   if (operation.expectedDigest === undefined) {
     return {
       ...base,
@@ -460,16 +485,18 @@ function buildVerifyCheck(
     };
   }
   if (verdict.digestMatch) {
+    const gateObserved = verdict.observedDigest !== undefined;
     return {
       ...base,
       check: 'VERIFIED',
       evidenceSource: gate.evidenceSource,
       at: clock.now().toISOString(),
       observedDigest: verdict.observedDigest ?? operation.expectedDigest,
-      message:
-        verdict.observedDigest === undefined
-          ? 'registry read-back confirms the tarball digest matches the approved digest'
-          : 'registry read-back: tarball digest matches the approved digest'
+      observedDigestProvenance: gateObserved ? 'gate-observed' : 'approved-fallback',
+      approvedDigest: operation.expectedDigest,
+      message: gateObserved
+        ? 'registry read-back: tarball digest matches the approved digest'
+        : 'gate declared the tarball digest matches the approved digest without returning an observed digest'
     };
   }
   return {
@@ -478,6 +505,8 @@ function buildVerifyCheck(
     evidenceSource: gate.evidenceSource,
     at: clock.now().toISOString(),
     observedDigest: verdict.observedDigest,
+    observedDigestProvenance: 'gate-observed',
+    approvedDigest: operation.expectedDigest,
     message: MISMATCH_MESSAGE
   };
 }
@@ -491,8 +520,10 @@ function renderVerifyOutput(report: VerifyRunReport): string {
   ];
   for (const check of report.checks) {
     const digest = check.observedDigest === undefined ? '' : ` observedDigest=${check.observedDigest}`;
+    const provenance = check.observedDigestProvenance === undefined ? '' : ` observedDigestSource=${check.observedDigestProvenance}`;
+    const approved = check.approvedDigest === undefined ? '' : ` approvedDigest=${check.approvedDigest}`;
     lines.push(
-      `check ${check.operationId} check=${check.check} evidence=${check.evidenceSource}@${check.at}${digest}`
+      `check ${check.operationId} check=${check.check} evidence=${check.evidenceSource}@${check.at}${digest}${provenance}${approved}`
     );
     lines.push(`message: ${check.message}`);
   }
@@ -524,6 +555,10 @@ export function verifyRun(runId: string, options: VerifyRunOptions): VerifyRunRe
     let overall: VerifyOverall;
     let exitCode: number;
     if (hasMismatch) {
+      // AC-21 mapping note: POSTCONDITION_MISMATCH shares exit code 3 (policy/
+      // security block) with pre-write BLOCKED_BY_POLICY refusals by design —
+      // the 4-code exit budget has no dedicated mismatch code, so the distinct
+      // state label + quarantine flag carry the differing semantics.
       overall = 'POSTCONDITION_MISMATCH';
       exitCode = EXIT_CODES.policyBlock;
     } else if (hasFailed) {
@@ -559,6 +594,9 @@ export function verifyRun(runId: string, options: VerifyRunOptions): VerifyRunRe
     return { ok: true, report, output, exitCode };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    // Same intent as runStatus: unreadable state source = usage/config error
+    // (exit 2); gate read-back failures are handled per-check as
+    // UNKNOWN_OUTCOME above and never reach this catch.
     return {
       ok: false,
       error: redact(`verify read failed: ${message}`),
