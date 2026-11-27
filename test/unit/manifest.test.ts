@@ -146,7 +146,7 @@ test('semantically equal manifest text with different key order and whitespace h
   assert.equal(left, third);
 });
 
-test('operation and mode changes alter the canonical hash', () => {
+test('operation, package, review, and mode changes each alter the canonical hash', () => {
   const base = canonicalManifestHash(fixture());
   const changedOperation = canonicalManifestHash(fixture({
     operations: [
@@ -155,8 +155,85 @@ test('operation and mode changes alter the canonical hash', () => {
     ]
   }));
   const changedMode = canonicalManifestHash(fixture({ modes: { interactive: false, publishMode: 'direct' } }));
+  const changedPath = canonicalManifestHash(fixture({
+    packages: [{ path: './packages/other', identity: { name: '@scope/core', version: '1.2.3' } }]
+  }));
+  const changedVersion = canonicalManifestHash(fixture({
+    packages: [{ path: './packages/core', identity: { name: '@scope/core', version: '1.2.4' } }]
+  }));
+  const changedSummary = canonicalManifestHash(fixture({
+    review: {
+      requestedBy: 'release-engineer',
+      reviewedBy: 'reviewer',
+      summary: 'Direct publish candidate',
+      confirmedAt: '2026-01-01T00:00:00.000Z'
+    }
+  }));
   assert.notEqual(base, changedOperation);
   assert.notEqual(base, changedMode);
+  assert.notEqual(base, changedPath);
+  assert.notEqual(base, changedVersion);
+  assert.notEqual(base, changedSummary);
+});
+
+test('dependency cycles are rejected with the involved operation ids', () => {
+  const cyclic = fixture({
+    operations: [
+      { id: 'op-1', catalogId: 'npm-version', dependsOn: ['op-2'] },
+      { id: 'op-2', catalogId: 'npm-version', dependsOn: ['op-1'] }
+    ]
+  });
+  const result = planManifest({ manifest: cyclic, catalog: NPM_COMMAND_CATALOG, now: NOW });
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.equal(result.exitCode, EXIT_CODES.usageError);
+    assert.match(result.error, /operations\[0\]\.dependsOn/);
+    assert.match(result.error, /op-1/);
+    assert.match(result.error, /op-2/);
+  }
+});
+
+test('duplicate catalog ids are rejected before validation or authorization can disagree', () => {
+  const safe = NPM_COMMAND_CATALOG.find((entry) => entry.id === 'npm-version');
+  const destructive = NPM_COMMAND_CATALOG.find((entry) => entry.id === 'npm-publish');
+  assert.ok(safe && destructive);
+  const catalog = [
+    safe,
+    { ...safe, upstreamSourceRef: `${safe.upstreamSourceRef} duplicate` },
+    destructive
+  ];
+  const manifest = fixture({ operations: [{ id: 'op-1', catalogId: 'npm-version' }] });
+  const validation = validateManifestText(JSON.stringify(manifest), { catalog, now: NOW });
+  assert.equal(validation.ok, false);
+  if (!validation.ok) assert.match(validation.error, /catalog/);
+
+  const plan = planManifest({ manifest, catalog, now: NOW });
+  assert.equal(plan.ok, false);
+  if (!plan.ok) assert.equal(plan.exitCode, EXIT_CODES.usageError);
+});
+
+test('destructive confirmation tracks catalog risk classes exactly', () => {
+  const destructiveIds = NPM_COMMAND_CATALOG
+    .filter((entry) => entry.riskClass === 'destructive')
+    .map((entry) => entry.id);
+  const plan = planManifest({
+    manifest: fixture({
+      operations: destructiveIds.map((catalogId, index) => ({
+        id: `op-${index + 1}`,
+        catalogId,
+        status: 'planned'
+      }))
+    }),
+    catalog: NPM_COMMAND_CATALOG,
+    now: NOW
+  });
+  assert.equal(plan.ok, true);
+  if (plan.ok) {
+    assert.deepEqual(
+      plan.operations.filter((operation) => operation.requiresSeparateConfirmation).map((operation) => operation.catalogId),
+      destructiveIds
+    );
+  }
 });
 
 test('planner rejects malformed JSON, unknown version, unexpected fields, invalid paths, and unknown operations', () => {

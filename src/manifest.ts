@@ -114,6 +114,7 @@ export interface AuthorizeWriteRequest extends ManifestDependencies {
   capability: unknown;
   plan?: ManifestPlan;
   destructiveActionConfirmed?: boolean;
+  destructiveCatalogIds?: readonly string[];
 }
 
 const TOP_LEVEL_KEYS = new Set([
@@ -134,18 +135,44 @@ const MODE_KEYS = new Set(['interactive', 'publishMode']);
 const REVIEW_KEYS = new Set(['requestedBy', 'reviewedBy', 'summary', 'confirmedAt', 'note']);
 
 const SECRET_KEY_PATTERN = /(?:password|passwd|passphrase|secret|token|otp|credential|apikey|accesstoken|refreshtoken|bearer|cookie|assertion|privatekey)/i;
-const DESTRUCTIVE_CATALOG_IDS = new Set([
-  'npm-publish',
-  'npm-unpublish',
-  'npm-stage-reject',
-  'npm-trust-revoke'
-]);
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function validationFailure(field: string, reason: string, value?: string): ManifestValidationResult {
+type CatalogIndexResult =
+  | { ok: true; byId: Map<string, NpmCommandCatalogEntry> }
+  | { ok: false; exitCode: number; error: string };
+
+function catalogIndex(catalog: readonly NpmCommandCatalogEntry[]): CatalogIndexResult {
+  const byId = new Map<string, NpmCommandCatalogEntry>();
+  for (const entry of catalog) {
+    if (byId.has(entry.id)) {
+      return {
+        ok: false,
+        exitCode: EXIT_CODES.usageError,
+        error: redact(`MANIFEST INVALID: field=catalog duplicate catalog id=${entry.id}`)
+      };
+    }
+    byId.set(entry.id, entry);
+  }
+  return { ok: true, byId };
+}
+
+function isDestructive(entry: NpmCommandCatalogEntry | undefined): boolean {
+  return entry?.riskClass === 'destructive';
+}
+
+class DependencyCycleError extends Error {
+  public readonly cycle: readonly string[];
+
+  public constructor(cycle: readonly string[]) {
+    super(`operation dependency cycle: ${cycle.join(' -> ')}`);
+    this.cycle = cycle;
+  }
+}
+
+function validationFailure(field: string, reason: string, value?: string): ManifestFailure {
   const detail = value === undefined ? '' : `; value=${redact(value)}`;
   return {
     ok: false,
@@ -212,7 +239,11 @@ function isTimestamp(value: string): boolean {
   return !Number.isNaN(Date.parse(value));
 }
 
-function validateManifestObject(value: unknown, catalog: readonly NpmCommandCatalogEntry[]): ManifestValidationResult {
+function validateManifestObject(
+  value: unknown,
+  catalog: readonly NpmCommandCatalogEntry[],
+  catalogById: Map<string, NpmCommandCatalogEntry>
+): ManifestValidationResult {
   const secretField = findSecretTree(value, '');
   if (secretField !== undefined) {
     return policyFailure(secretField, 'contains a secret sentinel', secretField);
@@ -283,7 +314,7 @@ function validateManifestObject(value: unknown, catalog: readonly NpmCommandCata
       return validationFailure(`${field}.id`, 'must be unique');
     }
     ids.add(operation.id);
-    if (typeof operation.catalogId !== 'string' || catalog.every((item) => item.id !== operation.catalogId)) {
+    if (typeof operation.catalogId !== 'string' || !catalogById.has(operation.catalogId)) {
       return validationFailure(`${field}.catalogId`, 'must resolve to a catalog entry');
     }
     if (operation.package !== undefined && (typeof operation.package !== 'string' || !isPackageName(operation.package))) {
@@ -294,7 +325,7 @@ function validateManifestObject(value: unknown, catalog: readonly NpmCommandCata
         return validationFailure(`${field}.dependsOn`, 'must be an array of operation ids');
       }
     }
-    const catalogEntry = catalog.find((item) => item.id === operation.catalogId);
+    const catalogEntry = catalogById.get(operation.catalogId as string);
     if (catalogEntry?.status === 'unsupported' && operation.status !== 'planned') {
       return validationFailure(`${field}.status`, 'must be "planned" for an unsupported catalog operation');
     }
@@ -352,7 +383,10 @@ export function validateManifestText(
   } catch {
     return validationFailure('manifest', 'is not valid JSON');
   }
-  return validateManifestObject(parsed, options.catalog ?? NPM_COMMAND_CATALOG);
+  const catalog = options.catalog ?? NPM_COMMAND_CATALOG;
+  const indexed = catalogIndex(catalog);
+  if (!indexed.ok) return indexed;
+  return validateManifestObject(parsed, catalog, indexed.byId);
 }
 
 function canonicalize(value: unknown): unknown {
@@ -373,18 +407,24 @@ export function canonicalManifestHash(manifest: Manifest): string {
 function resolveOrder(operations: readonly ManifestOperation[]): Map<string, number> {
   const byId = new Map(operations.map((operation) => [operation.id, operation]));
   const order = new Map<string, number>();
+  const stack: string[] = [];
   const visiting = new Set<string>();
 
   const visit = (id: string): number => {
     const existing = order.get(id);
     if (existing !== undefined) return existing;
-    if (visiting.has(id)) return Number.MAX_SAFE_INTEGER;
+    if (visiting.has(id)) {
+      const start = stack.indexOf(id);
+      throw new DependencyCycleError([...stack.slice(start), id]);
+    }
     visiting.add(id);
+    stack.push(id);
     const operation = byId.get(id);
     let position = 0;
     for (const dependency of operation?.dependsOn ?? []) {
       position = Math.max(position, visit(dependency) + 1);
     }
+    stack.pop();
     visiting.delete(id);
     const resolved = position;
     order.set(id, resolved);
@@ -396,17 +436,39 @@ function resolveOrder(operations: readonly ManifestOperation[]): Map<string, num
 }
 
 export function planManifest(request: PlanManifestRequest): ManifestPlanResult {
-  const validation = validateManifestObject(request.manifest, request.catalog ?? NPM_COMMAND_CATALOG);
-  if (!validation.ok) return validation;
-  const manifest = validation.manifest;
   const catalog = request.catalog ?? NPM_COMMAND_CATALOG;
-  const order = resolveOrder(manifest.operations);
+  const indexed = catalogIndex(catalog);
+  if (!indexed.ok) return indexed;
+  const catalogById = indexed.byId;
+  const validation = validateManifestObject(request.manifest, catalog, catalogById);
+  if (validation.ok === false) return validation;
+  if (validation.ok !== true) {
+    return {
+      ok: false,
+      exitCode: EXIT_CODES.usageError,
+      error: 'MANIFEST INVALID: field=manifest validation did not converge'
+    };
+  }
+  const manifest: Manifest = validation.manifest;
+  let order: Map<string, number>;
+  try {
+    order = resolveOrder(manifest.operations);
+  } catch (error) {
+    if (error instanceof DependencyCycleError) {
+      return validationFailure(
+        'operations[0].dependsOn',
+        `contains a dependency cycle ${error.cycle.join(' -> ')}`
+      );
+    }
+    throw error;
+  }
   const manifestHash = canonicalManifestHash(manifest);
   const operations: ManifestOperationPlan[] = manifest.operations.map((operation) => {
-    const entry = catalog.find((item) => item.id === operation.catalogId);
+    const entry = catalogById.get(operation.catalogId);
     const status = entry?.status ?? 'unsupported';
     const riskClass = entry?.riskClass ?? 'state-changing';
     const executable = status === 'supported';
+    const destructive = isDestructive(entry);
     return {
       id: operation.id,
       catalogId: operation.catalogId,
@@ -415,10 +477,10 @@ export function planManifest(request: PlanManifestRequest): ManifestPlanResult {
       resolvedOrder: order.get(operation.id) ?? 0,
       supportStatus: status,
       riskClass,
-      requiresSeparateConfirmation: DESTRUCTIVE_CATALOG_IDS.has(operation.catalogId),
+      requiresSeparateConfirmation: destructive,
       executable,
       plannedOnly: !executable,
-      authorizable: executable && !DESTRUCTIVE_CATALOG_IDS.has(operation.catalogId)
+      authorizable: executable && !destructive
     };
   });
 
@@ -478,12 +540,17 @@ export function authorizeWrite(request: AuthorizeWriteRequest): WriteGateResult 
         error: 'APPROVAL BLOCKED: field=destructiveActionConfirmed a separate per-action confirmation is required'
       };
     }
-  } else if (DESTRUCTIVE_CATALOG_IDS.has(request.operation) && request.destructiveActionConfirmed !== true) {
-    return {
-      ok: false,
-      exitCode: EXIT_CODES.userActionRequired,
-      error: 'APPROVAL BLOCKED: field=destructiveActionConfirmed a separate per-action confirmation is required'
-    };
+  } else {
+    const destructiveCatalogIds = request.destructiveCatalogIds ?? (request.catalog ?? NPM_COMMAND_CATALOG)
+      .filter((entry) => isDestructive(entry))
+      .map((entry) => entry.id);
+    if (destructiveCatalogIds.includes(request.operation) && request.destructiveActionConfirmed !== true) {
+      return {
+        ok: false,
+        exitCode: EXIT_CODES.userActionRequired,
+        error: 'APPROVAL BLOCKED: field=destructiveActionConfirmed a separate per-action confirmation is required'
+      };
+    }
   }
 
   const validation = validateCapability(request.capability as ApprovalCapability, {

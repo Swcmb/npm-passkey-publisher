@@ -134,5 +134,23 @@ test('contract: write gate reuses capability binding and zero-call boundaries', 
     registry: boundary.registry
   });
   assert.equal(rejected.ok, false);
+
+  const destructiveAccepted = authorizeWrite({
+    manifestHash: plan.manifestHash,
+    operation: 'npm-publish',
+    candidateArtifactDigest,
+    capability: {
+      manifestHash: plan.manifestHash,
+      operations: ['npm-publish'],
+      candidateArtifactDigest,
+      expiresAt: '2026-01-01T00:10:00.000Z'
+    },
+    catalog: NPM_COMMAND_CATALOG,
+    destructiveActionConfirmed: true,
+    now: NOW,
+    spawn: boundary.spawn,
+    registry: boundary.registry
+  });
+  assert.deepEqual(destructiveAccepted, { ok: true });
   assert.deepEqual(boundary.calls, []);
 });
