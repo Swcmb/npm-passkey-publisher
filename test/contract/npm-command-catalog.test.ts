@@ -5,8 +5,11 @@ import { readFileSync } from 'node:fs';
 import {
   NPM_COMMAND_CATALOG,
   NPM_COMMAND_CATALOG_VERSION,
+  createActionConfirmation,
   findManagedNpmCommand,
-  validateNpmCommandCatalog
+  runNpmExec,
+  validateNpmCommandCatalog,
+  type NpmActionConfirmation
 } from '../../src/npm-exec.js';
 import { createStrictNpmProcessRunner } from '../fakes/strict-npm-process-runner.js';
 
@@ -29,6 +32,40 @@ const REQUIRED_STATUS_VALUES = ['supported', 'unsupported'] as const;
 
 function catalogSource(): string {
   return readFileSync(new URL('../../src/npm-exec.ts', import.meta.url), 'utf8');
+}
+
+function concreteArgs(shape: readonly string[]): string[] {
+  return shape.map((part) => {
+    if (part === '<package>') return 'pkg';
+    if (part === '<package>@<version>') return 'pkg@1.0.0';
+    if (part === '<field>') return 'description';
+    if (part === '<tag>') return 'latest';
+    if (part === '<message>') return 'deprecated';
+    if (part === '<value>') return 'description';
+    if (part === '<stage-id>') return 'stage-123';
+    if (part === '<team>') return 'publishers';
+    if (part === '<org>') return 'npm-passkey';
+    if (part === '<repository>') return 'owner-repo';
+    if (part === '<workflow>') return 'publish-yml';
+    return part;
+  });
+}
+
+function assertManagedExecRejected(args: readonly string[], label: string): void {
+  const runner = createStrictNpmProcessRunner({ stdout: 'ok\n' });
+  const result = runNpmExec({
+    mode: 'managed',
+    args,
+    env: { PATH: '/usr/bin' },
+    npmProcessRunner: runner.run
+  });
+
+  assert.equal(result.ok, false, label);
+  if (!result.ok) {
+    assert.equal(result.exitCode, 3, label);
+    assert.match(result.error, /NPM EXEC REJECTED/, label);
+  }
+  assert.deepEqual(runner.calls, [], label);
 }
 
 test('versioned catalog declares every required npm command family', () => {
@@ -71,9 +108,6 @@ test('every catalog entry carries valid required metadata and a versioned source
     if (typeof entry.batchable !== 'boolean' || typeof entry.oidcEligible !== 'boolean') {
       problems.push(`bad batch/oidc flags: ${entry.id}`);
     }
-    if (!/^npm CLI .+\(npm \d+\.\d+\.\d+ docs\)$/.test(entry.upstreamSourceRef)) {
-      problems.push(`bad upstreamSourceRef: ${entry.id}`);
-    }
     if (!['contract-tested', 'not-applicable-unsupported'].includes(entry.contractTestStatus)) {
       problems.push(`bad contractTestStatus: ${entry.id}`);
     }
@@ -88,6 +122,13 @@ test('every catalog entry carries valid required metadata and a versioned source
   assert.deepEqual(problems, []);
   assert.deepEqual(validateNpmCommandCatalog(), []);
   assert.deepEqual(validateNpmCommandCatalog(NPM_COMMAND_CATALOG), []);
+  for (const entry of NPM_COMMAND_CATALOG) {
+    assert.match(
+      entry.upstreamSourceRef,
+      / \(npm 11\.19\.1 docs\) https:\/\/docs\.npmjs\.com\/cli\/v11\/commands\/[a-z0-9-]+$/,
+      `bad upstreamSourceRef: ${entry.id}`
+    );
+  }
 });
 
 test('catalog exposes the original three supported read-only entries', () => {
@@ -103,7 +144,7 @@ test('catalog exposes the original three supported read-only entries', () => {
     assert.equal(entry.riskClass, 'read-only');
     assert.equal(entry.contractTestStatus, 'contract-tested');
     assert.ok(entry.shapes.some((candidate) => candidate.join(' ') === shape.join(' ')));
-    assert.equal(findManagedNpmCommand(shape.map((part) => part === '<package>' ? 'pkg' : part))?.id, id);
+    assert.equal(findManagedNpmCommand(concreteArgs(shape))?.id, id);
   }
 });
 
@@ -121,6 +162,10 @@ test('unimplemented command families are declared and cannot resolve for managed
     ['stage', 'approve', '<stage-id>'],
     ['stage', 'reject', '<stage-id>'],
     ['stage', 'download', '<stage-id>'],
+    ['trust', 'apply', '<package>', '<repository>', '<workflow>'],
+    ['trust', 'list'],
+    ['trust', 'verify', '<package>'],
+    ['trust', 'revoke', '<package>'],
     ['team', 'create', '<team>'],
     ['org', 'members', 'ls', '<org>'],
     ['token', 'list'],
@@ -130,28 +175,32 @@ test('unimplemented command families are declared and cannot resolve for managed
 
   const unsupportedIds = new Set<string>();
   for (const shape of unsupportedShapes) {
+    const args = concreteArgs(shape);
     const entry = NPM_COMMAND_CATALOG.find((item) => item.shapes.some((candidate) => candidate.join(' ') === shape.join(' ')));
     assert.ok(entry, `missing declared command: ${shape.join(' ')}`);
     assert.equal(entry.status, 'unsupported', shape.join(' '));
     assert.equal(entry.contractTestStatus, 'not-applicable-unsupported', shape.join(' '));
     unsupportedIds.add(entry.id);
-    assert.equal(findManagedNpmCommand(shape), undefined, shape.join(' '));
+    assert.equal(findManagedNpmCommand(args), undefined, shape.join(' '));
+    assertManagedExecRejected(args, shape.join(' '));
   }
-  assert.ok(unsupportedIds.size >= 17);
+  assert.ok(unsupportedIds.size >= 21);
 });
 
-test('managed execution resolves only supported catalog entries', () => {
-  const runner = createStrictNpmProcessRunner({ stdout: 'ok\n' });
+test('managed execution rejects every unsupported catalog entry before runner creation', () => {
   const unsupported = NPM_COMMAND_CATALOG.filter((entry) => entry.status === 'unsupported');
-  assert.ok(unsupported.length > 0);
-
+  assert.equal(unsupported.length, 21);
   for (const entry of unsupported) {
     const shape = entry.shapes[0];
-    assert.ok(shape);
-    const args = shape.map((part) => part.startsWith('<') && part.endsWith('>') ? 'pkg' : part);
-    assert.equal(findManagedNpmCommand(args), undefined, entry.id);
+    assert.ok(shape, entry.id);
+    assertManagedExecRejected(concreteArgs(shape), entry.id);
   }
-  assert.deepEqual(runner.calls, []);
+});
+
+test('named unsupported boundaries remain blocked in managed mode', () => {
+  assertManagedExecRejected(['publish'], 'npm-publish');
+  assertManagedExecRejected(['trust', 'apply', 'pkg', 'owner/repo', '.github/workflows/publish.yml'], 'npm-trust-apply');
+  assertManagedExecRejected(['trust', 'revoke', 'pkg'], 'npm-trust-revoke');
 });
 
 test('catalog makes no universal coverage claim', () => {
@@ -161,12 +210,48 @@ test('catalog makes no universal coverage claim', () => {
   assert.match(source, /no universal-coverage claim/i);
 });
 
-test('manual-only pass-through remains a separate gate, not an auto-executing catalog entry', () => {
+test('manual-only pass-through is a separate confirmed gate, not an auto-executing catalog entry', () => {
   const entryIds = new Set<string>(NPM_COMMAND_CATALOG.map((entry) => entry.id));
   assert.ok(!entryIds.has('manual-only'));
   assert.equal(NPM_COMMAND_CATALOG.find((entry) => entry.id === 'npm-publish')?.status, 'unsupported');
 
-  const runner = createStrictNpmProcessRunner({ stdout: 'ok\n' });
-  assert.equal(findManagedNpmCommand(['publish', 'pkg@1.0.0']), undefined);
-  assert.deepEqual(runner.calls, []);
+  const confirmation: NpmActionConfirmation = createActionConfirmation({
+    action: 'publish',
+    package: 'pkg',
+    account: 'publisher',
+    registry: 'https://registry.npmjs.org/',
+    effect: 'publish package version to registry',
+    destructiveness: 'destructive'
+  });
+
+  const managedRunner = createStrictNpmProcessRunner({ stdout: 'ok\n' });
+  const managed = runNpmExec({
+    mode: 'managed',
+    args: ['publish', 'pkg@1.0.0'],
+    env: { PATH: '/usr/bin' },
+    npmProcessRunner: managedRunner.run
+  });
+  assert.equal(managed.ok, false);
+  if (!managed.ok) assert.equal(managed.exitCode, 3);
+  assert.deepEqual(managedRunner.calls, []);
+
+  const manualRunner = createStrictNpmProcessRunner({ stdout: 'manual ok\n' });
+  const manual = runNpmExec({
+    mode: 'manual-only',
+    args: ['publish', 'pkg@1.0.0'],
+    env: { PATH: '/usr/bin' },
+    confirmation,
+    npmProcessRunner: manualRunner.run
+  });
+  assert.equal(manual.ok, true);
+  if (manual.ok) assert.equal(manual.catalogEntryId, undefined);
+  assert.equal(manualRunner.calls.length, 1);
+  const call = manualRunner.calls[0];
+  assert.ok(call);
+  assert.equal(call.options.manualOnly, true);
+  assert.deepEqual(call.options.brokerAutomation, {
+    challengeInspection: false,
+    providerSelection: false,
+    authAutomation: false
+  });
 });

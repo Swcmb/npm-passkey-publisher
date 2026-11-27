@@ -48,7 +48,7 @@ test('versioned npm catalog exposes per-entry policy metadata', () => {
     assert.equal(typeof entry.batchable, 'boolean');
     assert.equal(typeof entry.oidcEligible, 'boolean');
     assert.match(entry.upstreamSourceRef, /npm CLI/);
-    assert.match(entry.upstreamSourceRef, /\(npm \d+\.\d+\.\d+ docs\)/);
+    assert.match(entry.upstreamSourceRef, /\(npm 11\.19\.1 docs\) https:\/\/docs\.npmjs\.com\/cli\/v11\/commands\/[a-z0-9-]+$/);
     assert.ok(['supported', 'unsupported'].includes(entry.status));
     assert.ok(['contract-tested', 'not-applicable-unsupported'].includes(entry.contractTestStatus));
     if (entry.status === 'supported') {

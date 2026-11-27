@@ -51,6 +51,7 @@ function entry(
   riskClass: NpmCommandRiskClass,
   batchable: boolean,
   oidcEligible: boolean,
+  docsPage: string,
   commandRef: string,
   contractTestStatus: NpmCommandContractTestStatus = status === 'supported' ? 'contract-tested' : 'not-applicable-unsupported'
 ): NpmCommandCatalogEntry {
@@ -63,37 +64,37 @@ function entry(
     riskClass,
     batchable,
     oidcEligible,
-    upstreamSourceRef: `npm CLI ${commandRef} ${NPM_CLI_DOCS_REF}`,
+    upstreamSourceRef: `npm CLI ${commandRef} ${NPM_CLI_DOCS_REF} https://docs.npmjs.com/cli/v11/commands/${docsPage}`,
     contractTestStatus
   });
 }
 
 export const NPM_COMMAND_CATALOG: readonly NpmCommandCatalogEntry[] = Object.freeze([
-  entry('npm-version', 'metadata', 'supported', [['--version']], 'none', 'read-only', true, false, '--version'),
-  entry('npm-view-version', 'registry-reads', 'supported', [['view', '<package>', 'version']], 'none', 'read-only', true, false, 'view <package> version'),
-  entry('npm-whoami', 'identity', 'supported', [['whoami']], 'native-session', 'read-only', false, true, 'whoami'),
+  entry('npm-version', 'metadata', 'supported', [['--version']], 'none', 'read-only', true, false, 'npm', '--version'),
+  entry('npm-view-version', 'registry-reads', 'supported', [['view', '<package>', 'version']], 'none', 'read-only', true, false, 'npm-view', 'view <package> version'),
+  entry('npm-whoami', 'identity', 'supported', [['whoami']], 'native-session', 'read-only', false, true, 'npm-whoami', 'whoami'),
 
-  entry('npm-profile', 'profile', 'unsupported', [['profile', 'set', '<field>', '<value>']], 'native-session', 'state-changing', false, false, 'profile'),
-  entry('npm-2fa', 'two-factor', 'unsupported', [['2fa', 'enable']], 'native-session', 'state-changing', false, false, '2fa'),
-  entry('npm-publish', 'package', 'unsupported', [['publish']], 'native-session', 'destructive', false, true, 'publish'),
-  entry('npm-unpublish', 'package', 'unsupported', [['unpublish', '<package>']], 'native-session', 'destructive', false, false, 'unpublish <package>'),
-  entry('npm-deprecate', 'package', 'unsupported', [['deprecate', '<package>@<version>', '<message>']], 'native-session', 'state-changing', false, false, 'deprecate'),
-  entry('npm-dist-tag', 'package', 'unsupported', [['dist-tag', 'add', '<package>@<version>', '<tag>']], 'native-session', 'state-changing', false, false, 'dist-tag'),
-  entry('npm-access', 'package', 'unsupported', [['access', 'set', 'public', '<package>']], 'native-session', 'state-changing', false, false, 'access'),
-  entry('npm-stage-list', 'stage', 'unsupported', [['stage', 'list']], 'native-session', 'read-only', true, false, 'stage list'),
-  entry('npm-stage-inspect', 'stage', 'unsupported', [['stage', 'inspect', '<stage-id>']], 'native-session', 'read-only', false, false, 'stage inspect'),
-  entry('npm-stage-approve', 'stage', 'unsupported', [['stage', 'approve', '<stage-id>']], 'user', 'state-changing', false, false, 'stage approve'),
-  entry('npm-stage-reject', 'stage', 'unsupported', [['stage', 'reject', '<stage-id>']], 'user', 'destructive', false, false, 'stage reject'),
-  entry('npm-stage-download', 'stage', 'unsupported', [['stage', 'download', '<stage-id>']], 'native-session', 'read-only', false, false, 'stage download'),
-  entry('npm-trust-apply', 'trust', 'unsupported', [['trust', 'apply', '<package>', '<repository>', '<workflow>']], 'native-oidc', 'state-changing', false, false, 'trust apply'),
-  entry('npm-trust-list', 'trust', 'unsupported', [['trust', 'list']], 'native-session', 'read-only', true, false, 'trust list'),
-  entry('npm-trust-verify', 'trust', 'unsupported', [['trust', 'verify', '<package>']], 'native-session', 'read-only', true, false, 'trust verify'),
-  entry('npm-trust-revoke', 'trust', 'unsupported', [['trust', 'revoke', '<package>']], 'user', 'destructive', false, false, 'trust revoke'),
-  entry('npm-token', 'tokens', 'unsupported', [['token', 'list']], 'native-session', 'read-only', false, false, 'token'),
-  entry('npm-owner', 'owners', 'unsupported', [['owner', 'ls', '<package>']], 'native-session', 'read-only', true, false, 'owner'),
-  entry('npm-team', 'teams', 'unsupported', [['team', 'create', '<team>']], 'native-session', 'state-changing', false, false, 'team'),
-  entry('npm-org', 'organizations', 'unsupported', [['org', 'members', 'ls', '<org>']], 'native-session', 'read-only', true, false, 'org'),
-  entry('npm-view-dist-tags', 'registry-reads', 'unsupported', [['view', '<package>', 'dist-tags']], 'none', 'read-only', true, false, 'view <package> dist-tags')
+  entry('npm-profile', 'profile', 'unsupported', [['profile', 'set', '<field>', '<value>']], 'native-session', 'state-changing', false, false, 'npm-profile', 'profile'),
+  entry('npm-2fa', 'two-factor', 'unsupported', [['2fa', 'enable']], 'native-session', 'state-changing', false, false, 'npm-2fa', '2fa'),
+  entry('npm-publish', 'package', 'unsupported', [['publish']], 'native-session', 'destructive', false, true, 'npm-publish', 'publish'),
+  entry('npm-unpublish', 'package', 'unsupported', [['unpublish', '<package>']], 'native-session', 'destructive', false, false, 'npm-unpublish', 'unpublish <package>'),
+  entry('npm-deprecate', 'package', 'unsupported', [['deprecate', '<package>@<version>', '<message>']], 'native-session', 'state-changing', false, false, 'npm-deprecate', 'deprecate'),
+  entry('npm-dist-tag', 'package', 'unsupported', [['dist-tag', 'add', '<package>@<version>', '<tag>']], 'native-session', 'state-changing', false, false, 'npm-dist-tag', 'dist-tag'),
+  entry('npm-access', 'package', 'unsupported', [['access', 'set', 'public', '<package>']], 'native-session', 'state-changing', false, false, 'npm-access', 'access'),
+  entry('npm-stage-list', 'stage', 'unsupported', [['stage', 'list']], 'native-session', 'read-only', true, false, 'npm-stage', 'stage list'),
+  entry('npm-stage-inspect', 'stage', 'unsupported', [['stage', 'inspect', '<stage-id>']], 'native-session', 'read-only', false, false, 'npm-stage', 'stage inspect'),
+  entry('npm-stage-approve', 'stage', 'unsupported', [['stage', 'approve', '<stage-id>']], 'user', 'state-changing', false, false, 'npm-stage', 'stage approve'),
+  entry('npm-stage-reject', 'stage', 'unsupported', [['stage', 'reject', '<stage-id>']], 'user', 'destructive', false, false, 'npm-stage', 'stage reject'),
+  entry('npm-stage-download', 'stage', 'unsupported', [['stage', 'download', '<stage-id>']], 'native-session', 'read-only', false, false, 'npm-stage', 'stage download'),
+  entry('npm-trust-apply', 'trust', 'unsupported', [['trust', 'apply', '<package>', '<repository>', '<workflow>']], 'native-oidc', 'state-changing', false, false, 'npm-trust', 'trust apply'),
+  entry('npm-trust-list', 'trust', 'unsupported', [['trust', 'list']], 'native-session', 'read-only', true, false, 'npm-trust', 'trust list'),
+  entry('npm-trust-verify', 'trust', 'unsupported', [['trust', 'verify', '<package>']], 'native-session', 'read-only', true, false, 'npm-trust', 'trust verify'),
+  entry('npm-trust-revoke', 'trust', 'unsupported', [['trust', 'revoke', '<package>']], 'user', 'destructive', false, false, 'npm-trust', 'trust revoke'),
+  entry('npm-token', 'tokens', 'unsupported', [['token', 'list']], 'native-session', 'read-only', false, false, 'npm-token', 'token'),
+  entry('npm-owner', 'owners', 'unsupported', [['owner', 'ls', '<package>']], 'native-session', 'read-only', true, false, 'npm-owner', 'owner'),
+  entry('npm-team', 'teams', 'unsupported', [['team', 'create', '<team>']], 'native-session', 'state-changing', false, false, 'npm-team', 'team'),
+  entry('npm-org', 'organizations', 'unsupported', [['org', 'members', 'ls', '<org>']], 'native-session', 'read-only', true, false, 'npm-org', 'org'),
+  entry('npm-view-dist-tags', 'registry-reads', 'unsupported', [['view', '<package>', 'dist-tags']], 'none', 'read-only', true, false, 'npm-view', 'view <package> dist-tags')
 ]);
 
 export function validateNpmCommandCatalog(
@@ -121,7 +122,7 @@ export function validateNpmCommandCatalog(
     if (!['none', 'native-session', 'native-oidc', 'user'].includes(item.auth)) problems.push(`invalid auth: ${item.id}`);
     if (!['read-only', 'state-changing', 'destructive'].includes(item.riskClass)) problems.push(`invalid riskClass: ${item.id}`);
     if (typeof item.batchable !== 'boolean' || typeof item.oidcEligible !== 'boolean') problems.push(`invalid batch/oidc flags: ${item.id}`);
-    if (!/^npm CLI .+\(npm \d+\.\d+\.\d+ docs\)$/.test(item.upstreamSourceRef)) problems.push(`invalid upstreamSourceRef: ${item.id}`);
+    if (!/^npm CLI .+ \(npm \d+\.\d+\.\d+ docs\) https:\/\/docs\.npmjs\.com\/cli\/v11\/commands\/[a-z0-9-]+$/.test(item.upstreamSourceRef)) problems.push(`invalid upstreamSourceRef: ${item.id}`);
     if (!['contract-tested', 'not-applicable-unsupported'].includes(item.contractTestStatus)) problems.push(`invalid contractTestStatus: ${item.id}`);
     if (item.status === 'supported' && item.contractTestStatus !== 'contract-tested') problems.push(`supported entry lacks contract test: ${item.id}`);
     if (item.status === 'unsupported' && item.contractTestStatus !== 'not-applicable-unsupported') problems.push(`unsupported entry claims contract test: ${item.id}`);
