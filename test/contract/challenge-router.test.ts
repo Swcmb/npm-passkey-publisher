@@ -17,7 +17,7 @@ const EVIDENCE: ChallengeEvidence = Object.freeze({
 
 function policy(overrides: Partial<ProviderPolicy> = {}): ProviderPolicy {
   return Object.freeze({
-    priority: Object.freeze(['existing-session', 'totp', 'password', 'webauthn-passkey', 'manual', 'ci-oidc']),
+    priority: Object.freeze(['existing-session', 'totp', 'password', 'manual', 'ci-oidc', 'passkey']),
     allowPassword: false,
     allowManual: false,
     ciMode: false,
@@ -47,12 +47,24 @@ test('contract: classify then route each supported challenge kind', () => {
   ] as const;
 
   for (const item of cases) {
+    const promptCalls: string[] = [];
     const challenge = classifyChallenge({ kind: item.kind, evidence: EVIDENCE });
-    const result = routeChallenge(challenge, policy(), deps());
+    const result = routeChallenge(challenge, policy(), deps({
+      securePrompt: () => {
+        promptCalls.push('prompt');
+        return 'entry-password';
+      }
+    }));
     assert.equal(result.decision, item.decision, item.kind);
     assert.equal(result.exitCode, item.code, item.kind);
     assert.equal(result.writes, 0, item.kind);
     assert.equal(result.manualGate, 'PENDING', item.kind);
+    if (item.kind === 'totp') {
+      assert.deepEqual(promptCalls, ['prompt'], item.kind);
+    } else {
+      assert.deepEqual(promptCalls, [], item.kind);
+    }
+    assert.doesNotMatch(JSON.stringify(result), /entry-password/, item.kind);
   }
 });
 

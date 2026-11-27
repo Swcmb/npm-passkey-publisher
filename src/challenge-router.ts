@@ -71,7 +71,6 @@ export interface RouteDependencies {
   argv?: readonly string[];
   env?: Readonly<Record<string, string>>;
   webauthn?: WebAuthnObservation;
-  preferPasskey?: boolean;
   now?: () => number;
 }
 
@@ -190,7 +189,10 @@ export function classifyChallenge(observed: ChallengeObservation): ClassifiedCha
   const malformed = alias === undefined
     || !ALLOWED_KINDS.has(alias)
     || !validEvidence(observed.evidence)
-    || hasConflictingSignals(observed.signals ?? observed.evidence?.signals ?? []);
+    || hasConflictingSignals([
+      ...(observed.evidence?.signals ?? []),
+      ...(observed.signals ?? [])
+    ]);
   if (malformed) {
     const evidence = validEvidence(observed.evidence) ? observed.evidence : defaultEvidence();
     return Object.freeze({
@@ -297,15 +299,11 @@ export function routeChallenge(
       });
     }
 
-    const passkeyForced = deps.preferPasskey === true;
-    const passkeyPermitted = passkeyForced || policy.priority.some((value) => {
-      const normalized = KIND_ALIASES[value.toLowerCase()] ?? value.toLowerCase();
-      return normalized === 'webauthn-passkey' || value.toLowerCase() === 'passkey';
-    });
-
-    if (passkeyForced && challenge.kind !== 'webauthn-passkey') {
-      return stop('NPM ROUTE REJECTED: Passkey must not substitute for password, recovery-code, TOTP, or arbitrary challenges', scoped.scope);
+    const normalizedPriority = policy.priority.map((value) => KIND_ALIASES[value.toLowerCase()] ?? value.toLowerCase());
+    if ('preferPasskey' in deps) {
+      return stop('NPM ROUTE REJECTED: dependency-level Passkey forcing is not permitted; Passkey must not substitute for password, recovery-code, TOTP, or arbitrary challenges', scoped.scope);
     }
+    const passkeyPermitted = normalizedPriority.includes('webauthn-passkey');
 
     if (challenge.kind === 'webauthn-passkey') {
       if (!passkeyPermitted) {
@@ -358,7 +356,19 @@ export function routeChallenge(
       if (deps.securePrompt === undefined) {
         return stop('NPM ROUTE REJECTED: a secure interactive prompt is required before TOTP provider action', scoped.scope);
       }
-      const totp = deps.readTotp?.() ?? { ok: false };
+      const prompted = deps.securePrompt();
+      const secret = { value: prompted ?? '' };
+      if (secret.value.trim().length === 0) {
+        secret.value = '';
+        return stop('NPM ROUTE REJECTED: secure prompt did not capture a TOTP secret', scoped.scope);
+      }
+      let totp: { ok: boolean; reason?: string };
+      try {
+        secret.value = '';
+        totp = deps.readTotp?.() ?? { ok: false };
+      } finally {
+        secret.value = '';
+      }
       if (!totp.ok) {
         return Object.freeze({
           ok: false,

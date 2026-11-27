@@ -94,7 +94,15 @@ test('classifyChallenge rejects malformed or conflicted observations as ambiguou
   const cases = [
     observation(''),
     observation('totp', { evidence: undefined as unknown as ChallengeEvidence }),
-    observation('totp', { signals: Object.freeze(['prompt-label', 'totp', 'password']) })
+    observation('totp', { signals: Object.freeze(['prompt-label', 'totp', 'password']) }),
+    observation('totp', {
+      evidence: Object.freeze({
+        source: 'observed-cli-prompt',
+        observedAt: '2026-11-27T17:00:00.000Z',
+        signals: Object.freeze(['totp', 'password'])
+      }),
+      signals: Object.freeze([])
+    })
   ];
 
   for (const source of cases) {
@@ -160,13 +168,36 @@ test('routeChallenge requires securePrompt for a TOTP secret and stops without o
   assert.equal(withoutPrompt.exitCode, 3);
   assert.deepEqual(deps.calls, []);
 
+  const promptCalls: string[] = [];
   const withPrompt = routeChallenge(routed(), policy(), {
     ...dependencies(),
-    securePrompt: () => 'entry-password'
+    securePrompt: () => {
+      promptCalls.push('prompt');
+      return 'entry-password';
+    }
   });
   assert.equal(withPrompt.decision, 'use-totp');
   assert.equal(withPrompt.exitCode, 4);
+  assert.deepEqual(promptCalls, ['prompt']);
   assert.doesNotMatch(JSON.stringify(withPrompt), /entry-password/);
+});
+
+test('TOTP securePrompt returning empty stops before readTotp or use-totp', () => {
+  const calls: string[] = [];
+  const result = routeChallenge(routed({ kind: 'totp' }), policy(), {
+    securePrompt: () => {
+      calls.push('prompt');
+      return undefined;
+    },
+    readTotp: () => {
+      calls.push('read-totp');
+      return { ok: true };
+    }
+  });
+
+  assert.equal(result.decision, 'stop');
+  assert.equal(result.exitCode, 3);
+  assert.deepEqual(calls, ['prompt']);
 });
 
 test('routeChallenge validates matching WebAuthn evidence before the gated route', () => {
@@ -259,12 +290,22 @@ test('Passkey is never substituted for TOTP, recovery-code, or password challeng
     securePrompt: () => 'entry-password',
     preferPasskey: true
   };
-
   for (const kind of ['totp', 'password', 'recovery-code'] as const) {
     const result = routeChallenge(routed({ kind }), substitutePolicy, substituteDeps);
     assert.equal(result.decision, 'stop', kind);
     assert.equal(result.exitCode, 3, kind);
     assert.match(result.error ?? '', /substitut/i, kind);
+  }
+});
+
+test('dependency-level Passkey forcing is rejected without invoking a provider', () => {
+  const forced = { ...dependencies(), securePrompt: () => 'entry-password', preferPasskey: true };
+  for (const kind of ['totp', 'password', 'recovery-code'] as const) {
+    const result = routeChallenge(routed({ kind }), policy({ allowPassword: true }), forced);
+    assert.equal(result.decision, 'stop', kind);
+    assert.equal(result.exitCode, 3, kind);
+    assert.match(result.error ?? '', /substitut/i, kind);
+    assert.deepEqual(forced.calls, [], kind);
   }
 });
 
@@ -354,7 +395,7 @@ test('provider priority is configurable within safe bounds', () => {
   const unsafe = routeChallenge(
     routed({ kind: 'totp' }),
     policy({
-      priority: Object.freeze(['passkey', 'manual', 'totp'])
+      priority: Object.freeze(['manual', 'totp'])
     }),
     { ...dependencies(), securePrompt: () => 'entry-password' }
   );

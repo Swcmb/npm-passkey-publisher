@@ -12,7 +12,7 @@ const EVIDENCE = Object.freeze({
 
 function policy(overrides: Partial<ProviderPolicy> = {}): ProviderPolicy {
   return Object.freeze({
-    priority: Object.freeze(['existing-session', 'totp', 'password', 'webauthn-passkey', 'manual', 'ci-oidc']),
+    priority: Object.freeze(['existing-session', 'totp', 'webauthn-passkey', 'manual', 'ci-oidc']),
     allowPassword: true,
     allowManual: true,
     ciMode: true,
@@ -53,17 +53,21 @@ test('security: secret argv and env are rejected before any provider action', ()
   }
 });
 
-test('security: prompt secrets never enter results, notes, errors, scopes, or provider calls', () => {
-  const calls: string[] = [];
-  const result = routeChallenge(classifyChallenge({ kind: 'password', evidence: EVIDENCE }), policy(), deps({
-    securePrompt: () => TEST_SENTINELS.openai,
-    reuseSession: () => { calls.push('reuse-session'); return { ok: true }; },
-    readTotp: () => { calls.push('read-totp'); return { ok: true }; }
-  }));
+test('security: prompt secrets are invoked only by secret routes and never enter results', () => {
+  for (const kind of ['totp'] as const) {
+    const calls: string[] = [];
+    const result = routeChallenge(classifyChallenge({ kind, evidence: EVIDENCE }), policy(), deps({
+      securePrompt: () => {
+        calls.push('prompt');
+        return TEST_SENTINELS.openai;
+      },
+      reuseSession: () => { calls.push('reuse-session'); return { ok: true }; },
+      readTotp: () => { calls.push('read-totp'); return { ok: true }; }
+    }));
 
-  assert.equal(result.decision, 'password-prompt-required');
-  assert.deepEqual(calls, []);
-  assertNoSentinels(JSON.stringify(result));
+    assert.deepEqual(calls, kind === 'totp' ? ['prompt', 'read-totp'] : [], kind);
+    assertNoSentinels(JSON.stringify(result));
+  }
 });
 
 test('security: unknown, ambiguous, and none challenges select no provider and perform no writes', () => {
@@ -86,10 +90,13 @@ test('security: unknown, ambiguous, and none challenges select no provider and p
 
 test('security: passkey cannot substitute for TOTP, recovery-code, or password', () => {
   for (const kind of ['totp', 'recovery-code', 'password'] as const) {
+    const substitutionPolicy = policy({
+      priority: Object.freeze(['totp', 'password', 'recovery-code'])
+    });
     const result = routeChallenge(
       classifyChallenge({ kind, evidence: EVIDENCE }),
-      policy(),
-      deps({ preferPasskey: true })
+      substitutionPolicy,
+      deps({ preferPasskey: true } as RouteDependencies)
     );
     assert.equal(result.decision, 'stop', kind);
     assert.equal(result.exitCode, 3, kind);
