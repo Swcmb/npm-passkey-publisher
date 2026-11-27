@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { effectiveConfigPath } from './config.js';
 import { routeCommand, type RouteContext, type RouteResult } from './commands.js';
 import { createLocalDoctorInputs } from './doctor-edge.js';
+import { createStatusRouteContext } from './status-edge.js';
 
 export interface CliSinks {
   writeStdout: (text: string) => void;
@@ -27,14 +28,17 @@ function defaultConfigRead(path: string): string | undefined {
 export function runCli(args: readonly string[], sinks: CliSinks = defaultSinks()): number {
   const isConfigValidate = args[0] === 'config' && args[1] === 'validate';
   const isDoctor = args[0] === 'doctor' && args.length === 1;
-  const context: RouteContext | undefined = isConfigValidate
-    ? {
-      configRead: defaultConfigRead,
-      effectiveConfigPath: effectiveConfigPath()
-    }
-    : isDoctor
-      ? { doctorInputs: createLocalDoctorInputs() }
-      : undefined;
+  const isStatusInspection = (args[0] === 'status' || args[0] === 'verify') && args.length === 2;
+  const context: RouteContext | undefined = isStatusInspection
+    ? createStatusRouteContext()
+    : isConfigValidate
+      ? {
+        configRead: defaultConfigRead,
+        effectiveConfigPath: effectiveConfigPath()
+      }
+      : isDoctor
+        ? { doctorInputs: createLocalDoctorInputs() }
+        : undefined;
   const result: RouteResult = routeCommand(args, context);
   if (result.stdout) sinks.writeStdout(result.stdout);
   if (result.stderr) sinks.writeStderr(result.stderr);

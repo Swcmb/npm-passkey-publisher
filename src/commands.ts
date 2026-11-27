@@ -3,6 +3,13 @@ import { effectiveConfigPath, validateConfigText } from './config.js';
 import { runDoctor, type DoctorProbeInputs } from './doctor.js';
 import { EXIT_CODES } from './exit-codes.js';
 import { redact } from './redact.js';
+import {
+  runStatus,
+  systemStatusClock,
+  verifyRun,
+  type StatusReadModel
+} from './status-workflow.js';
+import { STATUS_STATE_FILE_ENV } from './status-edge.js';
 
 export type CommandStatus = 'available' | 'planned' | 'unsupported';
 
@@ -32,6 +39,9 @@ export interface RouteContext {
   doctorInputs?: DoctorProbeInputs;
   spawn?: (...args: unknown[]) => never;
   registry?: { publish?: (...args: unknown[]) => never; write?: (...args: unknown[]) => never };
+  statusBackend?: StatusReadModel;
+  statusBackendError?: string;
+  statusDebug?: boolean;
 }
 
 export const NO_SIDE_EFFECTS: RouteContext = Object.freeze({
@@ -45,7 +55,7 @@ export const COMMANDS: readonly CommandSpec[] = Object.freeze([
   { name: 'setup', status: 'planned', inputs: 'configuration flags', effects: 'none in this task; future local config write', confirmations: 'future explicit setup confirmation', pattern: ['setup'] },
   { name: 'config validate', status: 'available', inputs: 'injected or default config text', effects: 'none; pure read-only validation', confirmations: 'none for read-only validation', pattern: ['config', 'validate'] },
   { name: 'doctor', status: 'available', inputs: 'none', effects: 'read-only local environment snapshot; no external probes', confirmations: 'none for read-only inspection', pattern: ['doctor'] },
-  { name: 'status', status: 'planned', inputs: 'run id or package reference', effects: 'none in this task; future read-only status', confirmations: 'none for read-only inspection', pattern: ['status'] },
+  { name: 'status <runId>', status: 'available', inputs: 'stable run id', effects: 'read-only status aggregation over persisted local state; no remote operations', confirmations: 'none for read-only inspection', pattern: ['status', '<runId>'] },
   { name: 'auth test', status: 'planned', inputs: 'account reference', effects: 'none in this task; future authentication probe', confirmations: 'future explicit auth confirmation', pattern: ['auth', 'test'] },
   { name: 'auth list', status: 'planned', inputs: 'none', effects: 'none in this task; future read-only auth listing', confirmations: 'none for read-only inspection', pattern: ['auth', 'list'] },
   { name: 'exec -- <npm args>', status: 'unsupported', inputs: 'allowlisted npm arguments after --', effects: 'none in this task; future native npm execution', confirmations: 'future command-catalog approval', pattern: ['exec', '--', '<npm args>'] },
@@ -54,7 +64,7 @@ export const COMMANDS: readonly CommandSpec[] = Object.freeze([
   { name: 'batch run', status: 'unsupported', inputs: 'approved run id', effects: 'none in this task; future remote writes', confirmations: 'manifest-bound approval token required', pattern: ['batch', 'run'] },
   { name: 'resume <id>', status: 'planned', inputs: 'stable run id', effects: 'none in this task; future reconcile and resume', confirmations: 'future reconciliation confirmation', pattern: ['resume', '<id>'] },
   { name: 'cancel <id>', status: 'planned', inputs: 'stable run id', effects: 'none in this task; future cancellation', confirmations: 'future cancellation confirmation', pattern: ['cancel', '<id>'] },
-  { name: 'verify', status: 'planned', inputs: 'package or run reference', effects: 'none in this task; future registry read-back', confirmations: 'none for read-only verification', pattern: ['verify'] },
+  { name: 'verify <runId>', status: 'available', inputs: 'stable run id', effects: 'read-only postcondition verification over persisted state; without a connected gate the real gate stays PENDING and success is never stubbed', confirmations: 'none for read-only verification', pattern: ['verify', '<runId>'] },
   { name: 'publish bootstrap', status: 'unsupported', inputs: 'package path and manifest', effects: 'none in this task; future Stage-first write', confirmations: 'future Stage-first risk confirmation', pattern: ['publish', 'bootstrap'] },
   { name: 'publish direct', status: 'unsupported', inputs: 'package path and manifest', effects: 'none in this task; future direct publish write', confirmations: 'future separate direct-publish confirmation', pattern: ['publish', 'direct'] },
   { name: 'publish stage', status: 'unsupported', inputs: 'package path and manifest', effects: 'none in this task; future Stage write', confirmations: 'future Stage publish confirmation', pattern: ['publish', 'stage'] },
@@ -87,10 +97,6 @@ function matchPattern(pattern: readonly string[], args: readonly string[]): bool
   return pattern.every((segment, index) => isPlaceholder(segment) || segment === args[index]);
 }
 
-function commandName(pattern: readonly string[]): string {
-  return pattern.filter((segment) => !isPlaceholder(segment)).join(' ');
-}
-
 export function renderHelp(): string {
   const lines = [
     'npm-passkey - npm authentication broker and release orchestrator',
@@ -103,9 +109,8 @@ export function renderHelp(): string {
   ];
   const seen = new Set<string>();
   for (const command of COMMANDS) {
-    const name = commandName(command.pattern);
-    if (seen.has(name)) continue;
-    seen.add(name);
+    if (seen.has(command.name)) continue;
+    seen.add(command.name);
     lines.push(`- ${command.name} [${command.status}]`);
     lines.push(`  Inputs: ${command.inputs}`);
     lines.push(`  Effects: ${command.effects}`);
@@ -127,6 +132,34 @@ export function renderUnsupportedCommand(name: string): string {
 
 function renderUsageError(message: string): string {
   return `${redact(message)}\nUse --help for command shapes.\n`;
+}
+
+/**
+ * Read-only status/verify inspection (T-16). Pure and injectable: the read
+ * model comes from the route context, no remote operations are performed, and
+ * without a connected verify gate the real gate stays PENDING (never success).
+ */
+function routeStatusInspection(runId: string, context: RouteContext, kind: 'status' | 'verify'): RouteResult {
+  if (context.statusBackend === undefined) {
+    const detail = context.statusBackendError ??
+      `no state file configured; set ${STATUS_STATE_FILE_ENV} to the scheduler state database path`;
+    return {
+      exitCode: EXIT_CODES.usageError,
+      stdout: '',
+      stderr: renderUsageError(`${kind.toUpperCase()} USAGE ERROR: ${detail}`)
+    };
+  }
+  const result = kind === 'status'
+    ? runStatus(runId, {
+      readModel: context.statusBackend,
+      clock: systemStatusClock(),
+      debug: context.statusDebug === true
+    })
+    : verifyRun(runId, { readModel: context.statusBackend, clock: systemStatusClock() });
+  if (result.ok) {
+    return { exitCode: result.exitCode, stdout: `${result.output}\n`, stderr: '' };
+  }
+  return { exitCode: result.exitCode, stdout: '', stderr: `${result.error}\n` };
 }
 
 function routeConfigValidation(context: RouteContext): RouteResult {
@@ -195,6 +228,12 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
     }
     if (matched.name === 'doctor' && context.doctorInputs !== undefined) {
       return runDoctor(context.doctorInputs);
+    }
+    if (matched.name === 'status <runId>') {
+      return routeStatusInspection(sanitizedArgs[1] as string, context, 'status');
+    }
+    if (matched.name === 'verify <runId>') {
+      return routeStatusInspection(sanitizedArgs[1] as string, context, 'verify');
     }
     return {
       exitCode: EXIT_CODES.userActionRequired,

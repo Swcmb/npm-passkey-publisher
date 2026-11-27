@@ -10,13 +10,13 @@ const CLI_PATH = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 const UNSUPPORTED_COMMANDS = [
-  ['setup'], ['status'],
+  ['setup'],
   ['auth', 'test'], ['auth', 'list'], ['exec', '--', 'view'],
   ['scan', '.'], ['batch', 'plan', 'manifest.json'],
-  ['batch', 'run'], ['resume', 'run-1'], ['cancel', 'run-1'], ['verify'],
+  ['batch', 'run'], ['resume', 'run-1'], ['cancel', 'run-1'],
   ['publish', 'bootstrap'], ['publish', 'direct'], ['publish', 'stage'],
   ['stage', 'list'], ['inspect'], ['approve'], ['reject'],
-  ['trust', 'apply'], ['list'], ['verify'], ['revoke'], ['workflow', 'generate'],
+  ['trust', 'apply'], ['list'], ['revoke'], ['workflow', 'generate'],
   ['token'], ['package'], ['profile']
 ];
 

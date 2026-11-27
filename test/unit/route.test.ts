@@ -58,7 +58,7 @@ test('missing required argument is a usage error', () => {
 });
 
 test('unexpected positional argument is a usage error', () => {
-  const result = routeCommand(['status', 'extra']);
+  const result = routeCommand(['doctor', 'extra']);
   assert.equal(result.exitCode, EXIT_CODES.usageError);
   assert.match(result.stderr, /UNEXPECTED ARGUMENT/);
 });
