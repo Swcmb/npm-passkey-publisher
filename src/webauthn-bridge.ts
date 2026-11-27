@@ -136,8 +136,8 @@ function hasSecret(value: unknown): boolean {
   return containsSecret(serialized(value));
 }
 
-function challengeFingerprint(challenge: string, issuedAt: string): string {
-  return createHash('sha256').update(`${issuedAt}:${challenge}`).digest('hex');
+function challengeFingerprint(challenge: string): string {
+  return createHash('sha256').update(challenge).digest('hex');
 }
 
 function isEnablementAttempt(value: unknown): boolean {
@@ -146,11 +146,16 @@ function isEnablementAttempt(value: unknown): boolean {
 }
 
 function isDefaultFeatureState(value: unknown): boolean {
-  return typeof value === 'object'
-    && value !== null
-    && (value as Record<string, unknown>).feature === DEFAULT_WEBAUTHN_FEATURE_STATE.feature
-    && (value as Record<string, unknown>).passkeyAutomation === DEFAULT_WEBAUTHN_FEATURE_STATE.passkeyAutomation
-    && (value as Record<string, unknown>).realGate === DEFAULT_WEBAUTHN_FEATURE_STATE.realGate;
+  if (typeof value !== 'object' || value === null) return false;
+  const state = value as Record<string, unknown>;
+  const keys = Object.keys(state).sort();
+  const expectedKeys = Object.keys(DEFAULT_WEBAUTHN_FEATURE_STATE).sort();
+  return keys.length === expectedKeys.length
+    && keys.every((key, index) => key === expectedKeys[index])
+    && state.feature === DEFAULT_WEBAUTHN_FEATURE_STATE.feature
+    && state.passkeyAutomation === DEFAULT_WEBAUTHN_FEATURE_STATE.passkeyAutomation
+    && state.realGate === DEFAULT_WEBAUTHN_FEATURE_STATE.realGate
+    && !isEnablementAttempt(state);
 }
 
 function validateInputs(request: WebAuthnCeremonyRequest, deps: WebAuthnCeremonyDeps): WebAuthnCeremonyResult | undefined {
@@ -212,7 +217,7 @@ function validateCeremony(request: WebAuthnCeremonyRequest, deps: WebAuthnCeremo
   if (Number.isNaN(issuedAt) || now - issuedAt < 0 || now - issuedAt > WEBAUTHN_CONTRACT.freshnessMs) {
     return stop('WEBAUTHN REJECTED: challenge is stale or not fresh');
   }
-  const fingerprint = challengeFingerprint(request.challenge, request.issuedAt);
+  const fingerprint = challengeFingerprint(request.challenge);
   if (request.challenge.trim().length === 0 || deps.seenChallenges?.has(fingerprint)) {
     return stop('WEBAUTHN REJECTED: challenge is empty or already used');
   }
@@ -244,26 +249,35 @@ export function runWebAuthnCeremony(
   const validationFailure = validateCeremony(request, deps);
   if (validationFailure) return validationFailure;
 
-  deps.seenChallenges?.add(challengeFingerprint(request.challenge, request.issuedAt));
+  deps.seenChallenges?.add(challengeFingerprint(request.challenge));
   const context = deps.createBrowserContext(deps.profile);
   let store: WebAuthnTempStore | undefined;
+  let result: WebAuthnCeremonyResult | undefined;
+  let cleanupError: unknown;
   try {
     store = deps.createTempStore();
-    let assertion: WebAuthnAssertionResult;
     try {
-      assertion = deps.assertIdentity({
+      const assertion: WebAuthnAssertionResult = deps.assertIdentity({
         credentialId: request.credentialId,
         algorithm: request.algorithm
       });
+      result = assertion.ok
+        ? needsUserAction('WebAuthn mock/contract ceremony passed validation; real npm challenge gate is PENDING')
+        : stop(`WEBAUTHN ASSERTION REJECTED: ${assertion.reason ?? 'identity assertion failed'}`);
     } catch (error) {
-      return stop(`WEBAUTHN ASSERTION FAILURE: ${error instanceof Error ? error.message : String(error)}`);
+      result = stop(`WEBAUTHN ASSERTION FAILURE: ${error instanceof Error ? error.message : String(error)}`);
     }
-    if (!assertion.ok) {
-      return stop(`WEBAUTHN ASSERTION REJECTED: ${assertion.reason ?? 'identity assertion failed'}`);
-    }
-    return needsUserAction('WebAuthn mock/contract ceremony passed validation; real npm challenge gate is PENDING');
   } finally {
-    context.close();
-    store?.dispose();
+    try {
+      context.close();
+    } catch (error) {
+      cleanupError = error;
+    } finally {
+      store?.dispose();
+    }
   }
+  if (cleanupError !== undefined) {
+    return stop(`WEBAUTHN CLEANUP FAILURE: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}`);
+  }
+  return result ?? stop('WEBAUTHN CLEANUP FAILURE: ceremony did not produce a result');
 }

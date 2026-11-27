@@ -69,6 +69,7 @@ function makeFakes(overrides: Partial<WebAuthnCeremonyDeps> = {}): GateFakes {
 test('contract: hard feature state cannot be enabled through request, config, manifest, argv, env, or a gate record', () => {
   const attempts: Array<Partial<WebAuthnCeremonyRequest>> = [
     { featureState: { feature: 'production', passkeyAutomation: 'enabled', realGate: 'PASSED' } as unknown as WebAuthnCeremonyRequest['featureState'] },
+    { featureState: { feature: 'experimental', passkeyAutomation: 'disabled', realGate: 'PENDING', productionEnabled: true } as unknown as WebAuthnCeremonyRequest['featureState'] },
     { config: { passkeyAutomation: 'enabled' } },
     { manifest: { realGate: 'passed' } },
     { argv: ['--enable-passkey-automation'] },
@@ -103,6 +104,23 @@ test('contract: one-time challenge is single-use across ceremonies', () => {
   assert.match(secondResult.error ?? '', /challenge/i);
   assert.deepEqual(first.events, ['create-context', 'create-temp', 'assert', 'close-context', 'dispose-temp']);
   assert.deepEqual(second.events, []);
+});
+
+test('contract: the same challenge cannot be replayed with a newer issuedAt', () => {
+  const seen = new Set<string>();
+  const first = makeFakes({ seenChallenges: seen });
+  const replay = makeFakes({ seenChallenges: seen });
+
+  const firstResult = runWebAuthnCeremony(goodRequest(), first.deps);
+  const replayResult = runWebAuthnCeremony(goodRequest({
+    issuedAt: '2026-11-27T17:39:30.000Z'
+  }), replay.deps);
+
+  assert.equal(firstResult.decision, 'needs-user-action');
+  assert.equal(replayResult.decision, 'stop');
+  assert.equal(replayResult.exitCode, 3);
+  assert.match(replayResult.error ?? '', /challenge/i);
+  assert.deepEqual(replay.events, []);
 });
 
 test('contract: user presence or visible UI requirement returns needs-user-action without a browser', () => {

@@ -116,6 +116,28 @@ test('security: every WebAuthn exit path closes the context and disposes tempora
   }
 });
 
+test('security: WebAuthn cleanup failure is redacted and temp material is still disposed', () => {
+  const fake = makeFakes({
+    createBrowserContext: () => {
+      fake.events.push('create-context');
+      return {
+        close: () => {
+          fake.events.push('close-context');
+          throw new Error(`cleanup failed with ${TEST_SENTINELS.github}`);
+        }
+      };
+    }
+  });
+
+  const result = runWebAuthnCeremony(goodRequest(), fake.deps);
+
+  assert.equal(result.decision, 'stop');
+  assert.equal(result.exitCode, 3);
+  assert.match(result.error ?? '', /\[REDACTED\]/);
+  assertNoSentinels(JSON.stringify(result));
+  assert.deepEqual(fake.events, ['create-context', 'create-temp', 'assert', 'close-context', 'dispose-temp']);
+});
+
 test('security: WebAuthn bridge source contains no real browser, network, registry, or write boundary', () => {
   const source = readFileSync('src/webauthn-bridge.ts', 'utf8');
   const forbidden = [
