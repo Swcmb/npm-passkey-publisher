@@ -8,8 +8,6 @@ import {
   type OpState
 } from './scheduler-state.js';
 
-export const STORE_SCHEMA_VERSION = 1;
-
 export type RunStatus =
   | 'prepared'
   | 'running'

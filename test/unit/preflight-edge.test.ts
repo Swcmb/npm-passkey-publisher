@@ -26,6 +26,12 @@ test('isShellSafePath rejects cmd.exe metacharacters and NUL', () => {
   assert.equal(isShellSafePath('/home/user/pkg'), true);
 });
 
+test('isShellSafePath rejects control characters (newline, tab, CR, DEL)', () => {
+  for (const bad of ['C:\\tmp\\pkg\nwhoami', 'C:\\tmp\\pkg\t&calc', 'C:\\tmp\r\ncalc', 'a\x7fb']) {
+    assert.equal(isShellSafePath(bad), false, `expected rejection for ${JSON.stringify(bad)}`);
+  }
+});
+
 test('Important-1: shell metacharacters in packageDir or artifactDir are rejected before ANY child spawn', () => {
   const { spawns, spawn } = recordingSpawn();
   const exec = createNativePackExecutor({ spawnImpl: spawn });

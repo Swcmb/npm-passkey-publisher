@@ -78,10 +78,13 @@ function defaultNpmSpawn(npmExecutable: string, args: readonly string[], cwd: st
 /**
  * Important-1 shell-injection guard: with `shell: true` (required on win32 to
  * reach npm.cmd) Node joins args with spaces into a cmd.exe command line, so
- * any shell metacharacter in a caller-controlled path would be interpreted.
+ * any shell metacharacter in a caller-controlled path would be interpreted,
+ * and cmd.exe splits on newlines even inside quotes, so every C0 control
+ * character must be rejected as well.
  * Paths are validated shell-clean BEFORE quoting; quotes alone are NOT enough.
  */
-const SHELL_METACHAR_PATTERN = /[&|<>^"%!\0]/;
+// eslint-disable-next-line no-control-regex -- the whole point of this pattern is to reject control characters
+const SHELL_METACHAR_PATTERN = /[\x00-\x1f\x7f&|<>^"%!]/;
 
 export function isShellSafePath(value: string): boolean {
   return value.length > 0 && !SHELL_METACHAR_PATTERN.test(value);

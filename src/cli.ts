@@ -46,8 +46,13 @@ export function runCli(args: readonly string[], sinks: CliSinks = defaultSinks()
     return result.exitCode;
   } finally {
     // Read-only status/verify edge: release the SQLite handle as soon as the
-    // route has produced its result.
-    context?.disposeStatusBackend?.();
+    // route has produced its result. Dispose failures must never mask the
+    // already-computed exit code, so they are swallowed deliberately.
+    try {
+      context?.disposeStatusBackend?.();
+    } catch {
+      // ignore: exit code must survive dispose errors
+    }
   }
 }
 
