@@ -4,6 +4,7 @@ import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { COMMANDS } from '../../src/commands.js';
 
 const CLI_PATH = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -46,6 +47,13 @@ test('help variants and no arguments exit 0 with full command-family matrix', ()
     for (const label of ['available', 'planned', 'unsupported']) {
       assert.match(stdout, new RegExp(label, 'i'));
     }
+    const seen = new Set<string>();
+    for (const command of COMMANDS) {
+      if (seen.has(command.name)) continue;
+      seen.add(command.name);
+      const escaped = command.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      assert.match(stdout, new RegExp(`^- ${escaped} \\[(${command.status})\\]$`, 'm'));
+    }
     assert.match(stdout, /Inputs:/);
     assert.match(stdout, /Effects:/);
     assert.match(stdout, /Confirmations:/);
@@ -59,6 +67,20 @@ test('all documented commands exit 4 with UNSUPPORTED and no side effects', () =
     assert.match(stdout, /UNSUPPORTED: .* is planned but not implemented/);
     assert.equal(stderr, '');
   }
+});
+
+test('exec accepts multiple npm arguments as a known unsupported command', () => {
+  const { status, stdout, stderr } = runCli(['exec', '--', 'view', 'foo']);
+  assert.equal(status, 4);
+  assert.match(stdout, /UNSUPPORTED: exec -- <npm args> is planned but not implemented/);
+  assert.equal(stderr, '');
+});
+
+test('unknown command with help token exits 2', () => {
+  const { status, stdout, stderr } = runCli(['frobnicate', 'help']);
+  assert.equal(status, 2);
+  assert.equal(stdout, '');
+  assert.match(stderr, /UNKNOWN COMMAND/);
 });
 
 test('unknown command exits 2 with sanitized actionable message', () => {

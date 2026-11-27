@@ -3,12 +3,12 @@
 const REDACTION = '[REDACTED]';
 
 const SECRET_PATTERNS: RegExp[] = [
-  /sk-[A-Za-z0-9_-]+/g,
-  /ghp_[A-Za-z0-9]+/g,
-  /github_pat_[A-Za-z0-9_]+/g,
-  /AIza[A-Za-z0-9_-]+/g,
-  /AKIA[A-Za-z0-9]+/g,
-  /xox[baprs]-[A-Za-z0-9-]+/g,
+  /sk-[A-Za-z0-9_-]*/g,
+  /ghp_[A-Za-z0-9]*/g,
+  /github_pat_[A-Za-z0-9_]*/g,
+  /AIza[A-Za-z0-9_-]*/g,
+  /AKIA[A-Za-z0-9]*/g,
+  /xox[baprs]-[A-Za-z0-9-]*/g,
   /eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g
 ];
 

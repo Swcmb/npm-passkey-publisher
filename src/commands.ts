@@ -2,7 +2,7 @@
 import { EXIT_CODES } from './exit-codes.js';
 import { redact } from './redact.js';
 
-export type CommandStatus = 'planned' | 'unsupported';
+export type CommandStatus = 'available' | 'planned' | 'unsupported';
 
 export interface CommandSpec {
   name: string;
@@ -67,6 +67,13 @@ function isPlaceholder(segment: string): boolean {
 }
 
 function matchPattern(pattern: readonly string[], args: readonly string[]): boolean {
+  const variadic = pattern.length > 0 && pattern[pattern.length - 1] === '<npm args>';
+  if (variadic) {
+    const prefix = pattern.slice(0, -1);
+    if (args.length < prefix.length + 1) return false;
+    if (!prefix.every((segment, index) => isPlaceholder(segment) || segment === args[index])) return false;
+    return true;
+  }
   if (pattern.length !== args.length) return false;
   return pattern.every((segment, index) => isPlaceholder(segment) || segment === args[index]);
 }
@@ -113,21 +120,15 @@ function renderUsageError(message: string): string {
   return `${redact(message)}\nUse --help for command shapes.\n`;
 }
 
-function findCommand(args: readonly string[]): { command: CommandSpec; name: string } | undefined {
-  for (const command of COMMANDS) {
-    if (!matchPattern(command.pattern, args)) continue;
-    return { command, name: commandName(command.pattern) };
-  }
-  return undefined;
+function findCommand(args: readonly string[]): CommandSpec | undefined {
+  return COMMANDS.find((command) => matchPattern(command.pattern, args));
 }
 
-function findPartialCommand(args: readonly string[]): { command: CommandSpec; name: string } | undefined {
-  for (const command of COMMANDS) {
-    if (args.length >= command.pattern.length) continue;
-    if (!matchPattern(command.pattern.slice(0, args.length), args)) continue;
-    return { command, name: commandName(command.pattern) };
-  }
-  return undefined;
+function findPartialCommand(args: readonly string[]): CommandSpec | undefined {
+  return COMMANDS.find((command) => (
+    args.length < command.pattern.length
+    && matchPattern(command.pattern.slice(0, args.length), args)
+  ));
 }
 
 export function routeCommand(args: readonly string[], context: RouteContext = NO_SIDE_EFFECTS): RouteResult {
@@ -146,8 +147,15 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
   }
 
   const sanitizedArgs = args.map((arg) => redact(arg));
+  const first = sanitizedArgs[0] ?? '';
 
-  if (sanitizedArgs.length === 0 || sanitizedArgs.some((arg) => arg === '--help' || arg === '-h' || arg === 'help')) {
+  if (sanitizedArgs.length === 0 || first === '--help' || first === '-h' || first === 'help') {
+    return { exitCode: EXIT_CODES.success, stdout: renderHelp(), stderr: '' };
+  }
+
+  const helpOptionIndex = sanitizedArgs.findIndex((arg) => arg === '--help' || arg === '-h');
+  const commandArgs = helpOptionIndex > 0 ? sanitizedArgs.slice(0, helpOptionIndex) : sanitizedArgs;
+  if (helpOptionIndex > 0 && findCommand(commandArgs)) {
     return { exitCode: EXIT_CODES.success, stdout: renderHelp(), stderr: '' };
   }
 
@@ -162,7 +170,7 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
 
   const partial = findPartialCommand(sanitizedArgs);
   if (partial) {
-    const expectedUsage = partial.command.name;
+    const expectedUsage = partial.name;
     return {
       exitCode: EXIT_CODES.usageError,
       stdout: '',
@@ -170,7 +178,6 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
     };
   }
 
-  const first = sanitizedArgs[0] ?? '';
   const firstToken = findCommand([first]);
   if (firstToken) {
     return {

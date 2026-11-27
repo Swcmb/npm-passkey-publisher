@@ -17,6 +17,25 @@ for (const args of HELP_ARGS) {
   });
 }
 
+test('exec routes variable-length npm arguments to unsupported', () => {
+  const result = routeCommand(['exec', '--', 'view', 'foo']);
+  assert.equal(result.exitCode, EXIT_CODES.userActionRequired);
+  assert.match(result.stdout, /UNSUPPORTED: exec -- <npm args> is planned but not implemented/);
+  assert.equal(result.stderr, '');
+});
+
+test('help after an unknown command does not force success', () => {
+  const result = routeCommand(['frobnicate', 'help']);
+  assert.equal(result.exitCode, EXIT_CODES.usageError);
+  assert.match(result.stderr, /UNKNOWN COMMAND/);
+});
+
+test('known command with help option is help', () => {
+  const result = routeCommand(['setup', '--help']);
+  assert.equal(result.exitCode, EXIT_CODES.success);
+  assert.match(result.stdout, /Inputs:/);
+});
+
 test('unknown command is a usage error with an actionable sanitized message', () => {
   const result = routeCommand(['frobnicate']);
   assert.equal(result.exitCode, EXIT_CODES.usageError);

@@ -38,3 +38,14 @@ test('redact removes each high-signal secret sentinel from emitted text', () => 
     '[REDACTED]'
   ].join('|'));
 });
+
+test('redact removes bare secret prefixes', () => {
+  const input = ['sk-', 'ghp_', 'github_pat_', 'AIza', 'AKIA', 'xoxb-', 'xoxp-'].join('|');
+
+  const output = redact(input);
+
+  assert.equal(output, Array(7).fill('[REDACTED]').join('|'));
+  for (const sentinel of ['sk-', 'ghp_', 'github_pat_', 'AIza', 'AKIA', 'xoxb-', 'xoxp-']) {
+    assert.ok(!output.includes(sentinel));
+  }
+});

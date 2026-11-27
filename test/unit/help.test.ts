@@ -35,6 +35,17 @@ test('help includes every documented command family with a status and high-level
   assert.match(help, /Confirmations:/);
 });
 
+test('every help command line matches its registered status', () => {
+  const help = renderHelp();
+  const seen = new Set<string>();
+  for (const command of COMMANDS) {
+    if (seen.has(command.name)) continue;
+    seen.add(command.name);
+    const escaped = command.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    assert.match(help, new RegExp(`^- ${escaped} \\[(${command.status})\\]$`, 'm'));
+  }
+});
+
 test('command registry marks planned commands as unsupported and describes no side effects', () => {
   assert.ok(COMMANDS.length > 0);
   const setup = COMMANDS.find((command) => command.name === 'setup');
