@@ -3,6 +3,7 @@ import { effectiveConfigPath, serializeConfig, validateConfigText } from './conf
 import { runDoctor, type DoctorProbeInputs } from './doctor.js';
 import { EXIT_CODES } from './exit-codes.js';
 import { redact } from './redact.js';
+import { runScan, type ScanRequest } from './scan.js';
 import {
   runStatus,
   systemStatusClock,
@@ -45,6 +46,8 @@ export interface RouteContext {
   configWrite?: (path: string, text: string) => void;
   effectiveConfigPath?: string;
   doctorInputs?: DoctorProbeInputs;
+  scanInputs?: ScanRequest;
+  scanInputsError?: string;
   spawn?: (...args: unknown[]) => never;
   registry?: { publish?: (...args: unknown[]) => never; write?: (...args: unknown[]) => never };
   statusBackend?: StatusReadModel;
@@ -70,7 +73,7 @@ export const COMMANDS: readonly CommandSpec[] = Object.freeze([
   { name: 'auth test', status: 'planned', inputs: 'account reference', effects: 'none in this task; future authentication probe', confirmations: 'future explicit auth confirmation', pattern: ['auth', 'test'] },
   { name: 'auth list', status: 'planned', inputs: 'none', effects: 'none in this task; future read-only auth listing', confirmations: 'none for read-only inspection', pattern: ['auth', 'list'] },
   { name: 'exec -- <npm args>', status: 'unsupported', inputs: 'allowlisted npm arguments after --', effects: 'none in this task; future native npm execution', confirmations: 'future command-catalog approval', pattern: ['exec', '--', '<npm args>'] },
-  { name: 'scan <dir>', status: 'planned', inputs: 'package directory', effects: 'none in this task; future local preflight', confirmations: 'none for read-only scan', pattern: ['scan', '<dir>'] },
+  { name: 'scan <dir>', status: 'available', inputs: 'package directory and optional --output <file> path', effects: 'read-only local preflight: package.json, Git remote, offline registry availability, publish-path evidence gate and native npm pack --dry-run; writes a sanitized inventory only to the explicitly requested local --output path; zero remote writes', confirmations: 'none for read-only inspection; the --output path is an explicit local write', pattern: ['scan', '<dir>'] },
   { name: 'batch plan <manifest>', status: 'planned', inputs: 'manifest path', effects: 'none in this task; future non-interactive plan', confirmations: 'future manifest-bound approval', pattern: ['batch', 'plan', '<manifest>'] },
   { name: 'batch run', status: 'unsupported', inputs: 'approved run id', effects: 'none in this task; future remote writes', confirmations: 'manifest-bound approval token required', pattern: ['batch', 'run'] },
   { name: 'resume <id>', status: 'planned', inputs: 'stable run id', effects: 'none in this task; future reconcile and resume', confirmations: 'future reconciliation confirmation', pattern: ['resume', '<id>'] },
@@ -242,6 +245,31 @@ function routeConfigValidation(context: RouteContext): RouteResult {
   };
 }
 
+/**
+ * C-3 read-only scan route. All real reads/writes are injected by the CLI
+ * edge (or by tests); this route only dispatches to the pure scan core and
+ * reports its sanitized result. No registry protocol or npm command lives here.
+ */
+function routeScan(context: RouteContext): RouteResult {
+  if (context.scanInputs === undefined) {
+    const detail = context.scanInputsError ?? 'no local scan boundaries were configured';
+    return {
+      exitCode: EXIT_CODES.usageError,
+      stdout: '',
+      stderr: renderUsageError(`SCAN USAGE ERROR: ${detail}`)
+    };
+  }
+  const result = runScan(context.scanInputs);
+  if (!result.ok) {
+    return {
+      exitCode: result.exitCode,
+      stdout: '',
+      stderr: `${redact(result.error)}\n`
+    };
+  }
+  return { exitCode: result.exitCode, stdout: result.stdout, stderr: '' };
+}
+
 function findCommand(args: readonly string[]): CommandSpec | undefined {
   return COMMANDS.find((command) => matchPattern(command.pattern, args));
 }
@@ -292,6 +320,15 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
     return { exitCode: EXIT_CODES.success, stdout: renderHelp(), stderr: '' };
   }
 
+  // Optional --output is a flag on the canonical scan shape, not a second
+  // canonical command: keep the C-1 registry shape unchanged.
+  if (first === 'scan' && sanitizedArgs.length === 2 && ['--help', '-h'].includes(sanitizedArgs[1] ?? '')) {
+    return { exitCode: EXIT_CODES.success, stdout: renderHelp(), stderr: '' };
+  }
+  if (first === 'scan' && sanitizedArgs.length === 4 && sanitizedArgs[2] === '--output') {
+    return routeScan(context);
+  }
+
   // `setup` accepts exactly one inline JSON argument. Extra arguments are a usage
   // error (consistent with `doctor extra`) rather than an unknown command, and the
   // path stays side-effect free without echoing the payload.
@@ -322,6 +359,9 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
     }
     if (matched.name === 'doctor' && context.doctorInputs !== undefined) {
       return runDoctor(context.doctorInputs);
+    }
+    if (matched.name === 'scan <dir>') {
+      return routeScan(context);
     }
     if (matched.name === 'status <runId>') {
       return routeStatusInspection(sanitizedArgs[1] as string, context, 'status');
