@@ -55,10 +55,6 @@ test('canonical command registry contains the HTML section 12 shapes', () => {
 
 test('canonical planned commands fail closed with no side effects', () => {
   const canonicalPlanned: Array<[string, string[]]> = [
-    ['stage list', ['stage', 'list']],
-    ['stage inspect', ['stage', 'inspect', 'stage-1']],
-    ['stage approve', ['stage', 'approve', 'stage-1']],
-    ['stage reject', ['stage', 'reject', 'stage-1']],
     ['trust list', ['trust', 'list']],
     ['trust verify', ['trust', 'verify', 'trust-1']],
     ['trust revoke', ['trust', 'revoke', 'trust-1']]
@@ -75,15 +71,12 @@ test('canonical planned commands fail closed with no side effects', () => {
 });
 
 test('legacy bare-word aliases route to canonical commands but stay out of canonical help', () => {
-  const aliases: Array<[string, string, string[]]> = [
-    ['inspect', 'stage inspect', ['inspect']],
-    ['approve', 'stage approve', ['approve']],
-    ['reject', 'stage reject', ['reject']],
+  const planned: Array<[string, string, string[]]> = [
     ['list', 'trust list', ['list']],
     ['revoke', 'trust revoke', ['revoke']]
   ];
   const help = renderHelp();
-  for (const [alias, canonical, args] of aliases) {
+  for (const [alias, canonical, args] of planned) {
     assert.ok(!COMMANDS.some((command) => command.name === alias && !command.hidden), `${alias} must be hidden`);
     assert.ok(!new RegExp(`^- ${alias} \\[`, 'm').test(help), `${alias} leaked into help`);
     assert.match(help, new RegExp(`^- ${canonical.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\[`, 'm'));
@@ -91,6 +84,33 @@ test('legacy bare-word aliases route to canonical commands but stay out of canon
     assert.equal(result.exitCode, EXIT_CODES.userActionRequired, alias);
     assert.match(result.stdout, new RegExp(`UNSUPPORTED: ${canonical.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} is planned but not implemented`));
   }
+});
+
+test('stage lifecycle commands are available canonical shapes; hidden word aliases migrate too', () => {
+  const shapes: Array<[string, string[]]> = [
+    ['stage list', ['stage', 'list']],
+    ['stage inspect', ['stage', 'inspect', 'stage-1']],
+    ['stage approve', ['stage', 'approve', 'stage-1']],
+    ['stage reject', ['stage', 'reject', 'stage-1']]
+  ];
+  for (const [name, args] of shapes) {
+    const command = commandNamed(name);
+    assert.equal(command.status, 'available', name);
+    assert.notEqual(command.status, 'planned', name);
+    assert.match(command.effects, /recording|no remote write/i, name);
+    assert.doesNotMatch(command.effects, /none in this task/i, name);
+    const result = routeCommand(args);
+    assert.notEqual(result.exitCode, EXIT_CODES.userActionRequired, name);
+    assert.doesNotMatch(result.stdout, /UNSUPPORTED/, name);
+  }
+  for (const alias of ['inspect', 'approve', 'reject']) {
+    const command = commandNamed(alias);
+    assert.equal(command.status, 'available', alias);
+    assert.equal(command.hidden, true, alias);
+    assert.equal(command.canonicalName, `stage ${alias}`, alias);
+    assert.doesNotMatch(renderHelp(), new RegExp(`^- ${alias} \\[`, 'm'), alias);
+  }
+  assert.match(renderHelp(), /experimental-only-unsupported/);
 });
 
 test('help matrix exactly reflects visible registry entries including status inputs and effects', () => {

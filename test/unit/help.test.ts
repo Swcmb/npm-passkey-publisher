@@ -35,6 +35,13 @@ test('help includes every documented command family with a status and high-level
   assert.match(help, /^- publish bootstrap \[available\]$/m);
   assert.match(help, /^- publish direct \[available\]$/m);
   assert.match(help, /^- publish stage \[available\]$/m);
+  for (const name of ['stage list', 'stage inspect', 'stage approve', 'stage reject']) {
+    assert.match(help, new RegExp(`^- ${name} \\[available\\]$`, 'm'), name);
+  }
+  for (const alias of ['inspect', 'approve', 'reject']) {
+    assert.doesNotMatch(help, new RegExp(`^- ${alias} \\[`, 'm'), alias);
+  }
+  assert.match(help, /experimental-only-unsupported/);
   assert.match(help, /Inputs:/);
   assert.match(help, /Effects:/);
   assert.match(help, /Confirmations:/);

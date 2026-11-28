@@ -12,7 +12,7 @@ import { planManifest, type PlanManifestRequest } from './manifest.js';
 import { runNpmExec, type NpmExecRequest } from './npm-exec.js';
 import { redact } from './redact.js';
 import { runScan, type ScanRequest } from './scan.js';
-import type { StageApprovalRecord } from './stage-boundaries.js';
+import type { StageApprovalRecord, StageRecord } from './stage-boundaries.js';
 import {
   runStatus,
   runStatusOverview,
@@ -101,6 +101,25 @@ export interface PublishReport {
   note: string;
 }
 
+export type StageOperation = 'list' | 'inspect' | 'approve' | 'reject';
+
+/** Precomputed, already-redacted C-11 stage report rendered by the pure route. */
+export interface StageResult {
+  operation: StageOperation;
+  state: string;
+  exitCode: number;
+  message: string;
+  stageId?: string;
+  approvalRecord?: StageApprovalRecord;
+  records: readonly StageRecord[];
+  audit: readonly { step: string; detail: string }[];
+  writeAttempts: number;
+  realWrite: string;
+  manualGate: string;
+  bulkApproval: string;
+  note: string;
+}
+
 export interface RouteContext {
   childProcessesStarted?: number;
   browserLaunchesStarted?: number;
@@ -146,6 +165,12 @@ export interface RouteContext {
   publishInputsExitCode?: number;
   /** Recording-only boundary call log; no real write is performed. */
   publishCalls?: string[];
+  /** C-11 stage routes: the edge precomputes every value; routes only render. */
+  stageResult?: StageResult;
+  stageInputsError?: string;
+  stageInputsExitCode?: number;
+  /** Recording/trapping stage boundary call log; no real write is performed. */
+  stageCalls?: string[];
   /** Releases the writable state handle once the route result is produced. */
   disposeSchedulerBackend?: () => void;
   spawn?: (...args: unknown[]) => never;
@@ -187,17 +212,17 @@ export const COMMANDS: readonly CommandSpec[] = Object.freeze([
   { name: 'publish bootstrap', status: 'available', inputs: 'local package directory used only as a non-secret label for the recording-only candidate; evidence and confirmations arrive through the CLI edge', effects: 'prepares an in-memory frozen candidate and runs the pure Stage-first workflow with recording/trapping stage and registry boundaries; the default stops at NEEDS_USER_ACTION (exit 4) with zero writes; no remote write, no real npm publish, and no native Stage capability; real Stage writes stay a manual gate', confirmations: 'verified first-Stage placeholder consequence plus an explicit placeholderConsequence confirmation is required before any write; native npm-exec catalog entries remain unsupported', pattern: ['publish', 'bootstrap', '<dir>'] },
   { name: 'publish direct', status: 'available', inputs: 'local package directory used only as a non-secret label for the recording-only candidate; evidence and confirmations arrive through the CLI edge', effects: 'prepares an in-memory frozen candidate and runs the pure direct-first workflow with a trapping write boundary and registry read-back stand-in; the default stops at NEEDS_USER_ACTION (exit 4) with zero writes; no remote write, no real npm publish, and no native direct-publish capability; real writes stay a manual gate', confirmations: 'direct-first requires an explicit mode choice and a separate directRisk confirmation before any write; native npm-exec catalog entries remain unsupported', pattern: ['publish', 'direct', '<dir>'] },
   { name: 'publish stage', status: 'available', inputs: 'local package directory used only as a non-secret label for the recording-only candidate; evidence and confirmations arrive through the CLI edge', effects: 'prepares an in-memory frozen candidate and runs the pure Stage-first workflow with recording/trapping stage and registry boundaries; the public CLI treats each Stage publish as a possible first write and stops at NEEDS_USER_ACTION (exit 4) with zero writes; no remote write, no real npm publish, and no native Stage capability; real Stage writes stay a manual gate', confirmations: 'verified first-Stage placeholder consequence plus an explicit placeholderConsequence confirmation is required before any write; native npm-exec catalog entries remain unsupported', pattern: ['publish', 'stage', '<dir>'] },
-  { name: 'stage list', status: 'planned', inputs: 'account and package context', effects: 'none in this task; future read-only Stage list', confirmations: 'none for read-only inspection', pattern: ['stage', 'list'] },
-  { name: 'stage inspect', status: 'planned', inputs: 'Stage id or package reference', effects: 'none in this task; future read-only inspect', confirmations: 'none for read-only inspection', pattern: ['stage', 'inspect', '<id>'] },
-  { name: 'stage approve', status: 'planned', inputs: 'Stage id and manifest digest', effects: 'none in this task; future Stage approval write', confirmations: 'future approval summary confirmation', pattern: ['stage', 'approve', '<id>'] },
-  { name: 'stage reject', status: 'planned', inputs: 'Stage id', effects: 'none in this task; future Stage rejection write', confirmations: 'future destructive-action confirmation', pattern: ['stage', 'reject', '<id>'] },
+  { name: 'stage list', status: 'available', inputs: 'optional account and package filters from the CLI edge', effects: 'runs the pure read-only Stage list workflow through a recording boundary; zero remote writes, no child process, no Registry call, and no native Stage capability; the default returns zero recording-only records and real Stage state stays a manual gate', confirmations: 'none for read-only inspection; website bulk approval stays experimental-only-unsupported', pattern: ['stage', 'list'] },
+  { name: 'stage inspect', status: 'available', inputs: 'exactly one Stage id', effects: 'runs the pure read-only per-ID inspect workflow through a recording boundary that echoes the supplied id as a recording-only record; zero remote writes, no Registry call, and no native Stage capability', confirmations: 'none for read-only inspection; website bulk approval stays experimental-only-unsupported', pattern: ['stage', 'inspect', '<id>'] },
+  { name: 'stage approve', status: 'available', inputs: 'exactly one Stage id; approval context and confirmations arrive through the CLI edge', effects: 'recording-only approval workflow: re-hashes the frozen candidate, binds the approval digest and presents a full six-field summary before any write; the default stops at NEEDS_USER_ACTION (exit 4) with zero writes; an explicit approvalSummary confirmation reaches a trapping boundary that records and refuses the write; zero remote writes, no Registry write, and no native Stage capability; bulk approval is experimental-only-unsupported', confirmations: 'review the full redacted package, version, Stage id, tarball hash, target account and manifest hash summary before approval; website bulk approval stays experimental-only-unsupported', pattern: ['stage', 'approve', '<id>'] },
+  { name: 'stage reject', status: 'available', inputs: 'exactly one Stage id', effects: 'recording-only per-ID rejection workflow; the default stops at NEEDS_USER_ACTION (exit 4) with zero writes; a separate rejectDestructive confirmation reaches a trapping boundary that records and refuses the write; zero remote writes and no native Stage capability', confirmations: 'a separate destructive-action confirmation is required for each Stage id; no bulk rejection; website bulk approval stays experimental-only-unsupported', pattern: ['stage', 'reject', '<id>'] },
   { name: 'trust apply', status: 'unsupported', inputs: 'package, repository, workflow', effects: 'none in this task; future Trust write', confirmations: 'future stage-only Trust confirmation', pattern: ['trust', 'apply'] },
   { name: 'trust list', status: 'planned', inputs: 'optional scope', effects: 'none in this task; future read-only list', confirmations: 'none for read-only inspection', pattern: ['trust', 'list'] },
   { name: 'trust verify', status: 'planned', inputs: 'Trust id', effects: 'none in this task; future read-only Trust verification', confirmations: 'none for read-only verification', pattern: ['trust', 'verify', '<id>'] },
   { name: 'trust revoke', status: 'planned', inputs: 'Trust id', effects: 'none in this task; future revoke write', confirmations: 'future destructive-action confirmation', pattern: ['trust', 'revoke', '<id>'] },
-  { name: 'inspect', status: 'planned', inputs: 'Stage id or package reference', effects: 'none in this task; future read-only inspect', confirmations: 'none for read-only inspection', pattern: ['inspect'], hidden: true, canonicalName: 'stage inspect' },
-  { name: 'approve', status: 'planned', inputs: 'Stage id and manifest digest', effects: 'none in this task; future Stage approval write', confirmations: 'future approval summary confirmation', pattern: ['approve'], hidden: true, canonicalName: 'stage approve' },
-  { name: 'reject', status: 'planned', inputs: 'Stage id', effects: 'none in this task; future Stage rejection write', confirmations: 'future destructive-action confirmation', pattern: ['reject'], hidden: true, canonicalName: 'stage reject' },
+  { name: 'inspect', status: 'available', inputs: 'exactly one Stage id (hidden legacy alias)', effects: 'same recording-only read-only inspect workflow as stage inspect; zero remote writes and no native Stage capability', confirmations: 'none for read-only inspection', pattern: ['inspect', '<id>'], hidden: true, canonicalName: 'stage inspect' },
+  { name: 'approve', status: 'available', inputs: 'exactly one Stage id (hidden legacy alias)', effects: 'same confirmation-gated recording-only approval workflow as stage approve; zero remote writes and no native Stage capability', confirmations: 'the same full six-field approval summary confirmation as stage approve', pattern: ['approve', '<id>'], hidden: true, canonicalName: 'stage approve' },
+  { name: 'reject', status: 'available', inputs: 'exactly one Stage id (hidden legacy alias)', effects: 'same confirmation-gated recording-only rejection workflow as stage reject; zero remote writes and no native Stage capability', confirmations: 'the same separate destructive-action confirmation as stage reject', pattern: ['reject', '<id>'], hidden: true, canonicalName: 'stage reject' },
   { name: 'list', status: 'planned', inputs: 'optional scope', effects: 'none in this task; future read-only list', confirmations: 'none for read-only inspection', pattern: ['list'], hidden: true, canonicalName: 'trust list' },
   { name: 'revoke', status: 'planned', inputs: 'Trust id', effects: 'none in this task; future revoke write', confirmations: 'future destructive-action confirmation', pattern: ['revoke'], hidden: true, canonicalName: 'trust revoke' },
   { name: 'workflow generate', status: 'unsupported', inputs: 'repository and workflow identity', effects: 'none in this task; future local workflow generation', confirmations: 'future least-privilege workflow confirmation', pattern: ['workflow', 'generate'] },
@@ -634,6 +659,57 @@ function routePublishDirect(context: RouteContext): RouteResult {
   return routePublish('direct', context);
 }
 
+/**
+ * C-11 stage routes. The edge builds the request, runs the pure workflow and
+ * precomputes a redacted report; this module only renders it. No process,
+ * Registry, or filesystem write boundary is reachable from here.
+ */
+function routeStage(operation: StageOperation, context: RouteContext): RouteResult {
+  const label = `STAGE ${operation.toUpperCase()}`;
+  if (context.stageResult === undefined) {
+    const exitCode = context.stageInputsExitCode ?? EXIT_CODES.usageError;
+    let prefix: string;
+    if (exitCode === EXIT_CODES.policyBlock) {
+      prefix = `${label} POLICY BLOCK`;
+    } else if (exitCode === EXIT_CODES.userActionRequired) {
+      prefix = `${label} NEEDS USER ACTION`;
+    } else if (exitCode === EXIT_CODES.operationalFailure) {
+      prefix = `${label} OPERATIONAL FAILURE`;
+    } else {
+      prefix = `${label} USAGE ERROR`;
+    }
+    return {
+      exitCode,
+      stdout: '',
+      stderr: `${prefix}: ${redact(context.stageInputsError ?? 'no stage request was configured')}\nUse --help for command shapes.\n`
+    };
+  }
+  const result = context.stageResult;
+  const record = result.approvalRecord;
+  const lines = [
+    `${label} RECORDING RESULT: state=${redact(result.state)} exitCode=${result.exitCode}`,
+    `message=${redact(result.message)}`,
+    ...(result.stageId === undefined ? [] : [`stageId=${redact(result.stageId)}`]),
+    `records=${result.records.length}`,
+    ...result.records.map((item) => (
+      `record: stageId=${redact(item.stageId)} packageName=${redact(item.packageName)} `
+      + `packageVersion=${redact(item.packageVersion)}${item.status === undefined ? '' : ` status=${redact(item.status)}`}`
+    )),
+    ...(record === undefined ? [] : [
+      `approvalRecord: packageName=${redact(record.packageName)} packageVersion=${redact(record.packageVersion)} `
+      + `stageId=${redact(record.stageId)} tarballHash=${redact(record.tarballHash)} `
+      + `targetAccount=${redact(record.targetAccount)} manifestHash=${redact(record.manifestHash)}`
+    ]),
+    `writeAttempts=${result.writeAttempts}`,
+    `realWrite=${redact(result.realWrite)}`,
+    `manualGate=${redact(result.manualGate)}`,
+    `bulkApproval=${redact(result.bulkApproval)}`,
+    `note=${redact(result.note)}`,
+    ...result.audit.map((item) => `audit: step=${redact(item.step)} detail=${redact(item.detail)}`)
+  ];
+  return { exitCode: result.exitCode, stdout: `${lines.join('\n')}\n`, stderr: '' };
+}
+
 function findCommand(args: readonly string[]): CommandSpec | undefined {
   return COMMANDS.find((command) => matchPattern(command.pattern, args));
 }
@@ -695,6 +771,16 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
 
   // `publish <shape> --help` is help, not a package directory named --help.
   if (first === 'publish' && sanitizedArgs.length === 3 && ['--help', '-h'].includes(sanitizedArgs[2] ?? '')) {
+    return { exitCode: EXIT_CODES.success, stdout: renderHelp(), stderr: '' };
+  }
+
+  // `stage <op> --help` (and the hidden aliases) is help, not a Stage ID.
+  if (first === 'stage' && sanitizedArgs.length === 3 && ['--help', '-h'].includes(sanitizedArgs[2] ?? '')) {
+    return { exitCode: EXIT_CODES.success, stdout: renderHelp(), stderr: '' };
+  }
+  if (['inspect', 'approve', 'reject'].includes(first)
+    && sanitizedArgs.length === 2
+    && ['--help', '-h'].includes(sanitizedArgs[1] ?? '')) {
     return { exitCode: EXIT_CODES.success, stdout: renderHelp(), stderr: '' };
   }
 
@@ -761,6 +847,18 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
     }
     if (matched.name === 'publish direct') {
       return routePublishDirect(context);
+    }
+    if (matched.name === 'stage list') {
+      return routeStage('list', context);
+    }
+    if (matched.name === 'stage inspect' || matched.name === 'inspect') {
+      return routeStage('inspect', context);
+    }
+    if (matched.name === 'stage approve' || matched.name === 'approve') {
+      return routeStage('approve', context);
+    }
+    if (matched.name === 'stage reject' || matched.name === 'reject') {
+      return routeStage('reject', context);
     }
     if (matched.name === 'status') {
       return routeStatusOverview(context);

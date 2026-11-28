@@ -10,6 +10,12 @@ import { createExecRouteContext } from './exec-edge.js';
 import { createPublishRouteContext } from './publish-edge.js';
 import { createScanRouteContext } from './scan-edge.js';
 import {
+  createStageApproveRouteContext,
+  createStageInspectRouteContext,
+  createStageListRouteContext,
+  createStageRejectRouteContext
+} from './stage-edge.js';
+import {
   createBatchRunRouteContext,
   createCancelRouteContext,
   createResumeRouteContext
@@ -70,6 +76,11 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
     && args.length === 3
     && ['bootstrap', 'stage', 'direct'].includes(args[1] ?? '')
     && !['--help', '-h'].includes(args[2] ?? '');
+  const isStageList = args[0] === 'stage' && args[1] === 'list' && args.length === 2;
+  const isStageWithId = (operation: 'inspect' | 'approve' | 'reject'): boolean => (
+    (args[0] === 'stage' && args[1] === operation && args.length === 3 && !['--help', '-h'].includes(args[2] ?? ''))
+    || (args[0] === operation && args.length === 2 && !['--help', '-h'].includes(args[1] ?? ''))
+  );
   // Only the four available read-only shapes may open the state backend, and
   // every one of them goes through the existing readOnly/fail-closed edge.
   const isNoArgStatus = args[0] === 'status' && args.length === 1;
@@ -99,6 +110,10 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
   if (isScan) return createScanRouteContext(args);
   if (isBatchPlan) return createBatchPlanRouteContext(args);
   if (isPublish) return createPublishRouteContext(args);
+  if (isStageList) return createStageListRouteContext(args);
+  if (isStageWithId('inspect')) return createStageInspectRouteContext(args);
+  if (isStageWithId('approve')) return createStageApproveRouteContext(args);
+  if (isStageWithId('reject')) return createStageRejectRouteContext(args);
   if (isBatchRun) return createBatchRunRouteContext(args, { approval: approvalFromEnv() });
   if (isResume) return createResumeRouteContext(args);
   if (isCancel) return createCancelRouteContext(args);

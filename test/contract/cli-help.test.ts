@@ -16,7 +16,6 @@ const CLI_PATH = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 const UNSUPPORTED_COMMANDS = [
-  ['stage', 'list'], ['stage', 'inspect', 'stage-1'], ['stage', 'approve', 'stage-1'], ['stage', 'reject', 'stage-1'],
   ['trust', 'apply'], ['trust', 'list'], ['trust', 'verify', 'trust-1'], ['trust', 'revoke', 'trust-1'],
   ['workflow', 'generate'],
   ['token'], ['package'], ['profile']
@@ -90,6 +89,13 @@ test('help variants and no arguments exit 0 with full command-family matrix', ()
     assert.match(stdout, /^- publish bootstrap \[available\]$/m);
     assert.match(stdout, /^- publish direct \[available\]$/m);
     assert.match(stdout, /^- publish stage \[available\]$/m);
+    for (const name of ['stage list', 'stage inspect', 'stage approve', 'stage reject']) {
+      assert.match(stdout, new RegExp(`^- ${name} \\[available\\]$`, 'm'), name);
+    }
+    for (const alias of ['inspect', 'approve', 'reject']) {
+      assert.doesNotMatch(stdout, new RegExp(`^- ${alias} \\[`, 'm'), alias);
+    }
+    assert.match(stdout, /experimental-only-unsupported/);
     assert.doesNotMatch(stdout, /^- verify <runId> \[available\]$/m);
     assert.match(stdout, /Inputs:/);
     assert.match(stdout, /Effects:/);
@@ -103,6 +109,42 @@ test('all planned and unsupported commands exit 4 with UNSUPPORTED and no side e
     assert.equal(status, 4, JSON.stringify(args));
     assert.match(stdout, /UNSUPPORTED: .* is planned but not implemented/);
     assert.equal(stderr, '');
+  }
+});
+
+test('stage lifecycle commands route through the real CLI with recording-only boundaries', () => {
+  const listed = runCli(['stage', 'list']);
+  assert.equal(listed.status, 0);
+  assert.equal(listed.stderr, '');
+  assert.match(listed.stdout, /STAGE LIST RECORDING RESULT: state=LISTED/);
+  assert.match(listed.stdout, /records=0/);
+  assert.match(listed.stdout, /realWrite=NONE/);
+
+  const inspected = runCli(['stage', 'inspect', 'stage-cli-1']);
+  assert.equal(inspected.status, 0);
+  assert.match(inspected.stdout, /STAGE INSPECT RECORDING RESULT: state=INSPECTED/);
+  assert.match(inspected.stdout, /stageId=stage-cli-1/);
+
+  const approve = runCli(['stage', 'approve', 'stage-cli-1']);
+  assert.equal(approve.status, 4);
+  assert.equal(approve.stderr, '');
+  assert.match(approve.stdout, /STAGE APPROVE RECORDING RESULT: state=NEEDS_USER_ACTION/);
+  assert.match(approve.stdout, /APPROVAL CONFIRMATION REQUIRED/);
+  assert.match(approve.stdout, /approvalRecord: /);
+
+  const reject = runCli(['stage', 'reject', 'stage-cli-1']);
+  assert.equal(reject.status, 4);
+  assert.match(reject.stdout, /REJECT REQUIRES ITS OWN DESTRUCTIVE-ACTION CONFIRMATION/);
+  assert.match(reject.stdout, /writeAttempts=0/);
+  for (const result of [listed, inspected, approve, reject]) assertNoSentinels(result.stdout + result.stderr);
+});
+
+test('hidden bare-word aliases stay routable but absent from canonical help', () => {
+  for (const alias of ['inspect', 'approve', 'reject']) {
+    const result = runCli([alias, 'stage-cli-alias']);
+    assert.ok(result.status === 0 || result.status === 4, alias);
+    assert.doesNotMatch(result.stdout + result.stderr, /UNSUPPORTED|UNKNOWN COMMAND/, alias);
+    assertNoSentinels(result.stdout + result.stderr);
   }
 });
 
