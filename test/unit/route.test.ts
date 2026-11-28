@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NO_SIDE_EFFECTS, routeCommand } from '../../src/commands.js';
 import { EXIT_CODES } from '../../src/exit-codes.js';
+import { createStrictNpmProcessRunner } from '../fakes/strict-npm-process-runner.js';
 
 const HELP_ARGS = [[], ['--help'], ['-h'], ['help']];
 
@@ -17,11 +18,36 @@ for (const args of HELP_ARGS) {
   });
 }
 
-test('exec routes variable-length npm arguments to unsupported', () => {
-  const result = routeCommand(['exec', '--', 'view', 'foo']);
-  assert.equal(result.exitCode, EXIT_CODES.userActionRequired);
-  assert.match(result.stdout, /UNSUPPORTED: exec -- <npm args> is planned but not implemented/);
+test('exec routes cataloged npm arguments through the managed boundary', () => {
+  const runner = createStrictNpmProcessRunner({
+    allowedArgv: [['--version']],
+    stdout: 'npm 11.19.1\n'
+  });
+  const result = routeCommand(['exec', '--', '--version'], {
+    ...NO_SIDE_EFFECTS,
+    execInputs: {
+      args: ['--version'],
+      env: { PATH: '/usr/bin' },
+      npmProcessRunner: runner.run
+    }
+  });
+  assert.equal(result.exitCode, EXIT_CODES.success);
   assert.equal(result.stderr, '');
+  assert.match(result.stdout, /catalogEntryId=npm-version/);
+  assert.match(result.stdout, /verification=mock-or-contract-only/);
+  assert.match(result.stdout, /manualGate=PENDING/);
+  assert.equal(runner.calls.length, 1);
+  assert.deepEqual(runner.calls[0]?.args, ['--version']);
+});
+
+test('exec without injected inputs is a redacted usage error', () => {
+  // The variadic shape still matches; the route fails closed when the edge did
+  // not build a managed request.
+  const result = routeCommand(['exec', '--', 'view', 'foo']);
+  assert.equal(result.exitCode, EXIT_CODES.usageError);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /EXEC USAGE ERROR/);
+  assert.match(result.stderr, /Use --help/);
 });
 
 test('help after an unknown command does not force success', () => {

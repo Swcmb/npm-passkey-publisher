@@ -10,7 +10,6 @@ const CLI_PATH = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 const UNSUPPORTED_COMMANDS = [
-  ['exec', '--', 'view'],
   ['batch', 'plan', 'manifest.json'],
   ['batch', 'run'], ['resume', 'run-1'], ['cancel', 'run-1'],
   ['publish', 'bootstrap'], ['publish', 'direct'], ['publish', 'stage'],
@@ -56,6 +55,7 @@ test('help variants and no arguments exit 0 with full command-family matrix', ()
       assert.match(stdout, new RegExp(`^- ${escaped} \\[(${command.status})\\]$`, 'm'));
     }
     assert.match(stdout, /^- setup \[available\]$/m);
+    assert.match(stdout, /^- exec -- <npm args> \[available\]$/m);
     assert.match(stdout, /Inputs:/);
     assert.match(stdout, /Effects:/);
     assert.match(stdout, /Confirmations:/);
@@ -93,11 +93,35 @@ test('doctor runs a read-only local snapshot through the real CLI', () => {
   }
 });
 
-test('exec accepts multiple npm arguments as a known unsupported command', () => {
-  const { status, stdout, stderr } = runCli(['exec', '--', 'view', 'foo']);
-  assert.equal(status, 4);
-  assert.match(stdout, /UNSUPPORTED: exec -- <npm args> is planned but not implemented/);
+test('exec runs a cataloged version shape through the truthful managed boundary', () => {
+  const { status, stdout, stderr } = runCli(['exec', '--', '--version']);
+  assert.equal(status, 0);
   assert.equal(stderr, '');
+  assert.match(stdout, /catalogEntryId=npm-version/);
+  assert.match(stdout, /verification=mock-or-contract-only/);
+  assert.match(stdout, /manualGate=PENDING/);
+  assert.match(stdout, /no real npm process, registry write, or authenticated challenge/);
+  assert.ok(!stdout.includes('ghp_'));
+  assert.ok(!stdout.includes('sk-'));
+  assert.ok(!stderr.includes('ghp_'));
+  assert.ok(!stderr.includes('sk-'));
+});
+
+test('exec accepts multiple npm arguments for a cataloged registry-read shape', () => {
+  const { status, stdout, stderr } = runCli(['exec', '--', 'view', 'foo', 'version']);
+  assert.equal(status, 0);
+  assert.equal(stderr, '');
+  assert.match(stdout, /catalogEntryId=npm-view-version/);
+  assert.match(stdout, /verification=mock-or-contract-only/);
+  assert.match(stdout, /manualGate=PENDING/);
+});
+
+test('exec rejects an unlisted npm shape before the process boundary', () => {
+  const { status, stdout, stderr } = runCli(['exec', '--', 'publish']);
+  assert.equal(status, 3);
+  assert.equal(stdout, '');
+  assert.match(stderr, /NPM EXEC REJECTED/);
+  assert.match(stderr, /npm command catalog version 2/);
 });
 
 test('unknown command with help token exits 2', () => {

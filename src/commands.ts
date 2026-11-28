@@ -8,6 +8,7 @@ import {
 import { effectiveConfigPath, serializeConfig, validateConfigText } from './config.js';
 import { runDoctor, type DoctorProbeInputs } from './doctor.js';
 import { EXIT_CODES } from './exit-codes.js';
+import { runNpmExec, type NpmExecRequest } from './npm-exec.js';
 import { redact } from './redact.js';
 import { runScan, type ScanRequest } from './scan.js';
 import {
@@ -57,6 +58,9 @@ export interface RouteContext {
   authInputsError?: string;
   scanInputs?: ScanRequest;
   scanInputsError?: string;
+  /** Fully built managed npm-exec request from the CLI edge (or a test). */
+  execInputs?: NpmExecRequest;
+  execInputsError?: string;
   spawn?: (...args: unknown[]) => never;
   registry?: { publish?: (...args: unknown[]) => never; write?: (...args: unknown[]) => never };
   statusBackend?: StatusReadModel;
@@ -81,7 +85,7 @@ export const COMMANDS: readonly CommandSpec[] = Object.freeze([
   { name: 'status <runId>', status: 'available', inputs: 'stable run id', effects: 'read-only status aggregation over persisted local state; no remote operations', confirmations: 'none for read-only inspection', pattern: ['status', '<runId>'] },
   { name: 'auth test', status: 'available', inputs: 'none; built-in constructed challenge observations', effects: 'read-only local classifier and routing self-check; no child process, browser, credential access, registry call, or real WebAuthn ceremony; real npm WebAuthn challenge stays an explicit user-started manual gate', confirmations: 'none for the read-only self-test; real WebAuthn challenge requires a separate explicit user-started manual gate', pattern: ['auth', 'test'] },
   { name: 'auth list', status: 'available', inputs: 'none', effects: 'read-only provider type inventory from local directory constants; no secret values read, no child processes, no remote writes', confirmations: 'none for read-only inspection', pattern: ['auth', 'list'] },
-  { name: 'exec -- <npm args>', status: 'unsupported', inputs: 'allowlisted npm arguments after --', effects: 'none in this task; future native npm execution', confirmations: 'future command-catalog approval', pattern: ['exec', '--', '<npm args>'] },
+  { name: 'exec -- <npm args>', status: 'available', inputs: 'allowlisted npm arguments after -- from the versioned npm command catalog', effects: 'mock/contract npm-exec boundary only: a recording stand-in process runner; no real npm process, registry write, provider automation, or global/user npm config access', confirmations: 'managed mode is catalog-only with no confirmation; manual-only pass-through is programmatic-only and not exposed on the public CLI', pattern: ['exec', '--', '<npm args>'] },
   { name: 'scan <dir>', status: 'available', inputs: 'package directory and optional --output <file> path', effects: 'read-only local preflight: package.json, Git remote, offline registry availability, publish-path evidence gate and native npm pack --dry-run; writes a sanitized inventory only to the explicitly requested local --output path; zero remote writes', confirmations: 'none for read-only inspection; the --output path is an explicit local write', pattern: ['scan', '<dir>'] },
   { name: 'batch plan <manifest>', status: 'planned', inputs: 'manifest path', effects: 'none in this task; future non-interactive plan', confirmations: 'future manifest-bound approval', pattern: ['batch', 'plan', '<manifest>'] },
   { name: 'batch run', status: 'unsupported', inputs: 'approved run id', effects: 'none in this task; future remote writes', confirmations: 'manifest-bound approval token required', pattern: ['batch', 'run'] },
@@ -312,6 +316,38 @@ function routeScan(context: RouteContext): RouteResult {
   return { exitCode: result.exitCode, stdout: result.stdout, stderr: '' };
 }
 
+/**
+ * C-5 managed exec route. The request is built by the CLI edge; this function
+ * only dispatches to the pure npm-exec boundary and renders its already
+ * redacted result. It never echoes raw argv and performs no side effects of
+ * its own.
+ */
+function routeExec(context: RouteContext): RouteResult {
+  if (context.execInputs === undefined) {
+    const detail = context.execInputsError ?? 'no managed npm-exec request was configured';
+    return {
+      exitCode: EXIT_CODES.usageError,
+      stdout: '',
+      stderr: renderUsageError(`EXEC USAGE ERROR: ${detail}`)
+    };
+  }
+  const result = runNpmExec(context.execInputs);
+  if (!result.ok) {
+    return { exitCode: result.exitCode, stdout: '', stderr: `${redact(result.error)}\n` };
+  }
+  const lines = [
+    result.catalogEntryId === undefined
+      ? 'NPM EXEC RESULT: mode=manual-only'
+      : `NPM EXEC RESULT: catalogEntryId=${redact(result.catalogEntryId)}`,
+    `verification=${result.verification}`,
+    `manualGate=${result.manualGate}`,
+    ...result.stdout.map((line) => `stdout: ${redact(line)}`),
+    ...result.stderr.map((line) => `stderr: ${redact(line)}`),
+    `note: ${redact(result.note)}`
+  ];
+  return { exitCode: result.exitCode, stdout: `${lines.join('\n')}\n`, stderr: '' };
+}
+
 function findCommand(args: readonly string[]): CommandSpec | undefined {
   return COMMANDS.find((command) => matchPattern(command.pattern, args));
 }
@@ -398,6 +434,9 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
     }
     if (matched.name === 'config validate') {
       return routeConfigValidation(context);
+    }
+    if (matched.name === 'exec -- <npm args>') {
+      return routeExec(context);
     }
     if (matched.name === 'auth list') {
       return routeAuthList(context);

@@ -5,6 +5,7 @@ import { createAuthRouteContext } from './auth-edge.js';
 import { effectiveConfigPath } from './config.js';
 import { routeCommand, type RouteContext, type RouteResult } from './commands.js';
 import { createLocalDoctorInputs } from './doctor-edge.js';
+import { createExecRouteContext } from './exec-edge.js';
 import { createScanRouteContext } from './scan-edge.js';
 import { createStatusRouteContext } from './status-edge.js';
 
@@ -33,6 +34,7 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
   const isConfigValidate = args[0] === 'config' && args[1] === 'validate';
   const isDoctor = args[0] === 'doctor' && args.length === 1;
   const isAuth = args[0] === 'auth' && (args[1] === 'list' || args[1] === 'test');
+  const isExec = args[0] === 'exec' && args[1] === '--' && args.length >= 3;
   const isScan = args[0] === 'scan' && args.length >= 2 && !['--help', '-h'].includes(args[1] ?? '');
   // Only the two available read-only shapes may open a state backend. The canonical
   // no-argument status and verify --batch <id> shapes are planned and must stay side-effect free.
@@ -42,6 +44,7 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
 
   if (isStatusInspection) return createStatusRouteContext();
   if (isAuth) return createAuthRouteContext();
+  if (isExec) return createExecRouteContext(args);
   if (isScan) return createScanRouteContext(args);
   if (isSetup) {
     return {

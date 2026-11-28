@@ -30,6 +30,7 @@ test('help includes every documented command family with a status and high-level
     assert.match(help, new RegExp(expected.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   }
   assert.match(help, /available|planned|unsupported/i);
+  assert.match(help, /^- exec -- <npm args> \[available\]$/m);
   assert.match(help, /Inputs:/);
   assert.match(help, /Effects:/);
   assert.match(help, /Confirmations:/);
@@ -45,6 +46,14 @@ test('every help command line matches its registered status', () => {
     const escaped = command.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     assert.match(help, new RegExp(`^- ${escaped} \\[(${command.status})\\]$`, 'm'));
   }
+});
+
+test('exec is registered as an available managed catalog boundary', () => {
+  const exec = COMMANDS.find((command) => command.name === 'exec -- <npm args>');
+  assert.ok(exec);
+  assert.equal(exec.status, 'available');
+  assert.match(exec.effects, /no real npm process/i);
+  assert.match(exec.confirmations, /catalog/i);
 });
 
 test('doctor is registered as an available read-only inspection command', () => {
