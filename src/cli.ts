@@ -26,7 +26,7 @@ function defaultConfigRead(path: string): string | undefined {
   }
 }
 
-export function runCli(args: readonly string[], sinks: CliSinks = defaultSinks()): number {
+function buildRouteContext(args: readonly string[]): RouteContext | undefined {
   const isSetup = args[0] === 'setup' && args.length >= 2 && !['--help', '-h'].includes(args[1] ?? '');
   const isConfigValidate = args[0] === 'config' && args[1] === 'validate';
   const isDoctor = args[0] === 'doctor' && args.length === 1;
@@ -35,24 +35,31 @@ export function runCli(args: readonly string[], sinks: CliSinks = defaultSinks()
   const isStatusInspection =
     (args[0] === 'status' && args.length === 2) ||
     (args[0] === 'verify' && args.length === 2 && args[1] !== '--batch');
-  const context: RouteContext | undefined = isStatusInspection
-    ? createStatusRouteContext()
-    : isSetup
-      ? {
-        configPath: effectiveConfigPath(process.env.NPM_PASSKEY_CONFIG_PATH),
-        configWrite: (path, text) => {
-          mkdirSync(dirname(path), { recursive: true });
-          writeFileSync(path, text, 'utf8');
-        }
+
+  if (isStatusInspection) return createStatusRouteContext();
+  if (isSetup) {
+    return {
+      configPath: effectiveConfigPath(process.env.NPM_PASSKEY_CONFIG_PATH),
+      configWrite: (path, text) => {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, text, 'utf8');
       }
-      : isConfigValidate
-      ? {
-        configRead: defaultConfigRead,
-        effectiveConfigPath: effectiveConfigPath()
-      }
-      : isDoctor
-        ? { doctorInputs: createLocalDoctorInputs() }
-        : undefined;
+    };
+  }
+  if (isConfigValidate) {
+    return {
+      configRead: defaultConfigRead,
+      effectiveConfigPath: effectiveConfigPath()
+    };
+  }
+  if (isDoctor) {
+    return { doctorInputs: createLocalDoctorInputs() };
+  }
+  return undefined;
+}
+
+export function runCli(args: readonly string[], sinks: CliSinks = defaultSinks()): number {
+  const context: RouteContext | undefined = buildRouteContext(args);
   const result: RouteResult = routeCommand(args, context);
   try {
     if (result.stdout) sinks.writeStdout(result.stdout);

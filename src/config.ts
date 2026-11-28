@@ -91,13 +91,17 @@ function failure(exitCode: number, error: string): ConfigResult {
   return { ok: false, exitCode, error: redact(error) };
 }
 
-function secretPolicyFailure(field: string, value: string): ConfigResult {
-  return failure(EXIT_CODES.policyBlock, `CONFIG REJECTED: field=${field} value=${redact(value)}`);
+// Secret-bearing keys and secret-shaped values are rejected without ever echoing
+// the source text. We must not rely on `redact` heuristics here: a plaintext that
+// does not match a known token pattern (e.g. password "S3cretPlain!") would slip
+// through unchanged and land on stderr/logs. Emit a constant marker instead.
+function secretPolicyFailure(field: string): ConfigResult {
+  return failure(EXIT_CODES.policyBlock, `CONFIG REJECTED: field=${field} value=[REDACTED]`);
 }
 
 function containsSecretInTree(value: unknown, field: string): ConfigResult | undefined {
   if (typeof value === 'string') {
-    return containsSecret(value) ? secretPolicyFailure(field, value) : undefined;
+    return containsSecret(value) ? secretPolicyFailure(field) : undefined;
   }
   if (Array.isArray(value)) {
     for (const [index, child] of value.entries()) {
@@ -110,7 +114,7 @@ function containsSecretInTree(value: unknown, field: string): ConfigResult | und
     for (const [key, child] of Object.entries(value)) {
       const childField = field ? `${field}.${key}` : key;
       if (containsSecret(key)) {
-        return secretPolicyFailure(childField, key);
+        return secretPolicyFailure(childField);
       }
       const found = containsSecretInTree(child, childField);
       if (found) return found;
@@ -130,10 +134,10 @@ function validateObject(value: unknown): ConfigResult {
 
   for (const key of Object.keys(value)) {
     if (SECRET_KEY_PATTERN.test(normalizedKey(key))) {
-      const secretValue = typeof value[key] === 'string' ? value[key] as string : undefined;
+      // Unconditionally redact: the value may be a non-pattern plaintext secret.
       return failure(
         EXIT_CODES.policyBlock,
-        `CONFIG REJECTED: field=${key} is a secret-bearing key${secretValue === undefined ? '' : `; value=${redact(secretValue)}`}`
+        `CONFIG REJECTED: field=${key} is a secret-bearing key; value=[REDACTED]`
       );
     }
   }
@@ -233,7 +237,7 @@ export function validateConfigText(text: string, readFile: ConfigRead = () => un
     parsed = JSON.parse(source);
   } catch {
     if (containsSecret(source)) {
-      return secretPolicyFailure('config', source);
+      return secretPolicyFailure('config');
     }
     return failure(EXIT_CODES.usageError, 'CONFIG INVALID: field=config is not valid JSON');
   }

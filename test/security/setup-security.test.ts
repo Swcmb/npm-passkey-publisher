@@ -70,3 +70,23 @@ test('setup rejects secret-bearing keys before writing and never echoes the valu
   assert.deepEqual(writes, []);
   assert.deepEqual(calls, []);
 });
+
+test('setup redacts non-pattern plaintext secret values and never echoes them', () => {
+  const fixtures: Array<Record<string, string>> = [
+    { password: 'S3cretPlain!' },
+    { accessToken: 'hunter2-plainvalue' }
+  ];
+  for (const extra of fixtures) {
+    const plaintext = Object.values(extra)[0] as string;
+    const writes: Array<{ path: string; text: string }> = [];
+    const calls: string[] = [];
+    const configText = JSON.stringify({ ...VALID_CONFIG, ...extra });
+    const result = routeCommand(['setup', configText], contextFor(configText, writes, calls));
+
+    assert.equal(result.exitCode, EXIT_CODES.policyBlock, plaintext);
+    assert.match(result.stderr, /\[REDACTED\]/);
+    assert.ok(!(result.stdout + result.stderr).includes(plaintext), plaintext);
+    assert.deepEqual(writes, [], plaintext);
+    assert.deepEqual(calls, [], plaintext);
+  }
+});

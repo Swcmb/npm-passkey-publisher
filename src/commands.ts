@@ -286,10 +286,21 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
     return { exitCode: EXIT_CODES.success, stdout: renderHelp(), stderr: '' };
   }
 
-  const helpOptionIndex = sanitizedArgs.findIndex((arg, index) => index > 0 && (arg === '--help' || arg === '-h'));
+  const helpOptionIndex = sanitizedArgs.findIndex((arg) => arg === '--help' || arg === '-h');
   const commandArgs = helpOptionIndex > 0 ? sanitizedArgs.slice(0, helpOptionIndex) : sanitizedArgs;
   if (helpOptionIndex > 0 && findCommand(commandArgs)) {
     return { exitCode: EXIT_CODES.success, stdout: renderHelp(), stderr: '' };
+  }
+
+  // `setup` accepts exactly one inline JSON argument. Extra arguments are a usage
+  // error (consistent with `doctor extra`) rather than an unknown command, and the
+  // path stays side-effect free without echoing the payload.
+  if (first === 'setup' && commandArgs.length > 2 && findCommand(commandArgs) === undefined) {
+    return {
+      exitCode: EXIT_CODES.usageError,
+      stdout: '',
+      stderr: renderUsageError('UNEXPECTED ARGUMENT: setup accepts exactly one inline JSON argument.')
+    };
   }
 
   if (sanitizedArgs.length === 2 && sanitizedArgs[0] === 'verify' && sanitizedArgs[1] === '--batch') {

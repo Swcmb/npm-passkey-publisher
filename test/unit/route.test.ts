@@ -78,3 +78,19 @@ test('secret sentinel in argv is redacted from emitted error text', () => {
   assert.ok(!result.stderr.includes(sentinel));
   assert.match(result.stderr, /\[REDACTED\]/);
 });
+
+test('setup with an extra positional argument is a usage error without side effects or echo', () => {
+  const json = JSON.stringify({ schemaVersion: 1 });
+  const writes: Array<{ path: string; text: string }> = [];
+  const result = routeCommand(['setup', json, 'extra'], {
+    configPath: '/tmp/none/config.json',
+    configWrite: (path, text) => {
+      writes.push({ path, text });
+    }
+  });
+  assert.equal(result.exitCode, EXIT_CODES.usageError);
+  assert.match(result.stderr, /UNEXPECTED ARGUMENT: setup accepts exactly one inline JSON argument/);
+  assert.equal(result.stdout, '');
+  assert.ok(!result.stderr.includes('schemaVersion'));
+  assert.deepEqual(writes, []);
+});
