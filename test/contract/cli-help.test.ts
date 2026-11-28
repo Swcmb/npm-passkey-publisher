@@ -5,12 +5,12 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { COMMANDS } from '../../src/commands.js';
+import { TEST_SENTINELS } from '../fakes/strict-keepass-cli.js';
 
 const CLI_PATH = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 const UNSUPPORTED_COMMANDS = [
-  ['batch', 'plan', 'manifest.json'],
   ['batch', 'run'], ['resume', 'run-1'], ['cancel', 'run-1'],
   ['publish', 'bootstrap'], ['publish', 'direct'], ['publish', 'stage'],
   ['stage', 'list'], ['stage', 'inspect', 'stage-1'], ['stage', 'approve', 'stage-1'], ['stage', 'reject', 'stage-1'],
@@ -122,6 +122,22 @@ test('exec rejects an unlisted npm shape before the process boundary', () => {
   assert.equal(stdout, '');
   assert.match(stderr, /NPM EXEC REJECTED/);
   assert.match(stderr, /npm command catalog version 2/);
+});
+
+test('batch plan prints a read-only dry run through the real CLI', () => {
+  const manifestPath = fileURLToPath(new URL('../fixtures/batch-plan/manifest.json', import.meta.url));
+  const { status, stdout, stderr } = runCli(['batch', 'plan', manifestPath]);
+  assert.equal(status, 0);
+  assert.equal(stderr, '');
+  assert.match(stdout, /READ-ONLY DRY RUN/);
+  assert.match(stdout, /manifestHash=sha256:[0-9a-f]{64}/);
+  assert.match(stdout, /^0: npm-version risk=read-only status=supported$/m);
+  assert.match(stdout, /^1: npm-publish risk=destructive status=unsupported separate per-action confirmation required$/m);
+  assert.ok(!stdout.includes('catalogEntryId'));
+  for (const [label, sentinel] of Object.entries(TEST_SENTINELS)) {
+    assert.ok(!stdout.includes(sentinel), `${label} sentinel in stdout`);
+    assert.ok(!stderr.includes(sentinel), `${label} sentinel in stderr`);
+  }
 });
 
 test('unknown command with help token exits 2', () => {

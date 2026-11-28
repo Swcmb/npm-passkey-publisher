@@ -31,6 +31,7 @@ test('help includes every documented command family with a status and high-level
   }
   assert.match(help, /available|planned|unsupported/i);
   assert.match(help, /^- exec -- <npm args> \[available\]$/m);
+  assert.match(help, /^- batch plan <manifest> \[available\]$/m);
   assert.match(help, /Inputs:/);
   assert.match(help, /Effects:/);
   assert.match(help, /Confirmations:/);
@@ -54,6 +55,16 @@ test('exec is registered as an available managed catalog boundary', () => {
   assert.equal(exec.status, 'available');
   assert.match(exec.effects, /no real npm process/i);
   assert.match(exec.confirmations, /catalog/i);
+});
+
+test('batch plan is registered as an available read-only planner', () => {
+  const command = COMMANDS.find((candidate) => candidate.name === 'batch plan <manifest>');
+  assert.ok(command);
+  assert.equal(command.status, 'available');
+  assert.match(command.inputs, /manifest path/i);
+  assert.match(command.effects, /read-only|no .*registry/i);
+  assert.match(command.confirmations, /none/i);
+  assert.match(renderHelp(), /^- batch plan <manifest> \[available\]$/m);
 });
 
 test('doctor is registered as an available read-only inspection command', () => {

@@ -8,6 +8,7 @@ import {
 import { effectiveConfigPath, serializeConfig, validateConfigText } from './config.js';
 import { runDoctor, type DoctorProbeInputs } from './doctor.js';
 import { EXIT_CODES } from './exit-codes.js';
+import { planManifest, type PlanManifestRequest } from './manifest.js';
 import { runNpmExec, type NpmExecRequest } from './npm-exec.js';
 import { redact } from './redact.js';
 import { runScan, type ScanRequest } from './scan.js';
@@ -61,6 +62,11 @@ export interface RouteContext {
   /** Fully built managed npm-exec request from the CLI edge (or a test). */
   execInputs?: NpmExecRequest;
   execInputsError?: string;
+  /** Fully built read-only plan request from the CLI edge (or a test). */
+  batchPlanInputs?: PlanManifestRequest;
+  batchPlanInputsError?: string;
+  /** Edge validation exit code (for example policy block 3) preserved by the route. */
+  batchPlanInputsExitCode?: number;
   spawn?: (...args: unknown[]) => never;
   registry?: { publish?: (...args: unknown[]) => never; write?: (...args: unknown[]) => never };
   statusBackend?: StatusReadModel;
@@ -87,7 +93,7 @@ export const COMMANDS: readonly CommandSpec[] = Object.freeze([
   { name: 'auth list', status: 'available', inputs: 'none', effects: 'read-only provider type inventory from local directory constants; no secret values read, no child processes, no remote writes', confirmations: 'none for read-only inspection', pattern: ['auth', 'list'] },
   { name: 'exec -- <npm args>', status: 'available', inputs: 'allowlisted npm arguments after -- from the versioned npm command catalog', effects: 'mock/contract npm-exec boundary only: a recording stand-in process runner; no real npm process, registry write, provider automation, or global/user npm config access', confirmations: 'managed mode is catalog-only with no confirmation; manual-only pass-through is programmatic-only and not exposed on the public CLI', pattern: ['exec', '--', '<npm args>'] },
   { name: 'scan <dir>', status: 'available', inputs: 'package directory and optional --output <file> path', effects: 'read-only local preflight: package.json, Git remote, offline registry availability, publish-path evidence gate and native npm pack --dry-run; writes a sanitized inventory only to the explicitly requested local --output path; zero remote writes', confirmations: 'none for read-only inspection; the --output path is an explicit local write', pattern: ['scan', '<dir>'] },
-  { name: 'batch plan <manifest>', status: 'planned', inputs: 'manifest path', effects: 'none in this task; future non-interactive plan', confirmations: 'future manifest-bound approval', pattern: ['batch', 'plan', '<manifest>'] },
+  { name: 'batch plan <manifest>', status: 'available', inputs: 'local manifest path', effects: 'read-only local manifest read plus pure validation, canonical hashing, risk classification and dry-run report; no npm pack, child process, registry call, or remote write', confirmations: 'none for the read-only dry run; destructive operations are planned-only and require future separate per-action confirmation', pattern: ['batch', 'plan', '<manifest>'] },
   { name: 'batch run', status: 'unsupported', inputs: 'approved run id', effects: 'none in this task; future remote writes', confirmations: 'manifest-bound approval token required', pattern: ['batch', 'run'] },
   { name: 'resume <id>', status: 'planned', inputs: 'stable run id', effects: 'none in this task; future reconcile and resume', confirmations: 'future reconciliation confirmation', pattern: ['resume', '<id>'] },
   { name: 'cancel <id>', status: 'planned', inputs: 'stable run id', effects: 'none in this task; future cancellation', confirmations: 'future cancellation confirmation', pattern: ['cancel', '<id>'] },
@@ -348,6 +354,28 @@ function routeExec(context: RouteContext): RouteResult {
   return { exitCode: result.exitCode, stdout: `${lines.join('\n')}\n`, stderr: '' };
 }
 
+/**
+ * C-6 read-only planning route. The request is built by the CLI edge; this
+ * function only dispatches to the pure manifest planner and renders its
+ * already-redacted dry-run report. It never echoes raw manifest text or argv
+ * and performs no side effects of its own.
+ */
+function routeBatchPlan(context: RouteContext): RouteResult {
+  if (context.batchPlanInputs === undefined) {
+    const detail = context.batchPlanInputsError ?? 'no read-only plan request was configured';
+    return {
+      exitCode: context.batchPlanInputsExitCode ?? EXIT_CODES.usageError,
+      stdout: '',
+      stderr: renderUsageError(`BATCH PLAN USAGE ERROR: ${detail}`)
+    };
+  }
+  const result = planManifest(context.batchPlanInputs);
+  if (!result.ok) {
+    return { exitCode: result.exitCode, stdout: '', stderr: `${redact(result.error)}\n` };
+  }
+  return { exitCode: EXIT_CODES.success, stdout: result.report, stderr: '' };
+}
+
 function findCommand(args: readonly string[]): CommandSpec | undefined {
   return COMMANDS.find((command) => matchPattern(command.pattern, args));
 }
@@ -449,6 +477,9 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
     }
     if (matched.name === 'scan <dir>') {
       return routeScan(context);
+    }
+    if (matched.name === 'batch plan <manifest>') {
+      return routeBatchPlan(context);
     }
     if (matched.name === 'status <runId>') {
       return routeStatusInspection(sanitizedArgs[1] as string, context, 'status');

@@ -2,6 +2,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createAuthRouteContext } from './auth-edge.js';
+import { createBatchPlanRouteContext } from './batch-plan-edge.js';
 import { effectiveConfigPath } from './config.js';
 import { routeCommand, type RouteContext, type RouteResult } from './commands.js';
 import { createLocalDoctorInputs } from './doctor-edge.js';
@@ -36,6 +37,7 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
   const isAuth = args[0] === 'auth' && (args[1] === 'list' || args[1] === 'test');
   const isExec = args[0] === 'exec' && args[1] === '--' && args.length >= 3;
   const isScan = args[0] === 'scan' && args.length >= 2 && !['--help', '-h'].includes(args[1] ?? '');
+  const isBatchPlan = args[0] === 'batch' && args[1] === 'plan' && args.length === 3;
   // Only the two available read-only shapes may open a state backend. The canonical
   // no-argument status and verify --batch <id> shapes are planned and must stay side-effect free.
   const isStatusInspection =
@@ -46,6 +48,7 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
   if (isAuth) return createAuthRouteContext();
   if (isExec) return createExecRouteContext(args);
   if (isScan) return createScanRouteContext(args);
+  if (isBatchPlan) return createBatchPlanRouteContext(args);
   if (isSetup) {
     return {
       configPath: effectiveConfigPath(process.env.NPM_PASSKEY_CONFIG_PATH),
