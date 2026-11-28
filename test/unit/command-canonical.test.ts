@@ -131,6 +131,8 @@ test('verify --batch is a planned no-side-effect command while verify runId rema
   const run = commandNamed('verify <runId>');
   assert.equal(batch.status, 'planned');
   assert.equal(run.status, 'available');
+  assert.equal(run.hidden, true);
+  assert.equal(run.canonicalName, 'verify --batch <id>');
   assert.match(batch.effects, /none/i);
   const batchResult = routeCommand(['verify', '--batch', 'batch-1']);
   assert.equal(batchResult.exitCode, EXIT_CODES.userActionRequired);
@@ -142,8 +144,31 @@ test('verify --batch is a planned no-side-effect command while verify runId rema
   assert.equal(viaCli.stderr, '');
 });
 
+test('legacy verify runId shape stays routable but is hidden from canonical help', () => {
+  const help = renderHelp();
+  assert.ok(!/^- verify <runId> \[available\]$/m.test(help));
+  assert.match(help, /^- verify --batch <id> \[planned\]$/m);
+  const result = routeCommand(['verify', 'run-1']);
+  assert.equal(result.exitCode, EXIT_CODES.usageError);
+  assert.match(result.stderr, /VERIFY USAGE ERROR:/);
+  const viaCli = cli(['verify', 'run-1']);
+  assert.equal(viaCli.exitCode, EXIT_CODES.usageError);
+  assert.match(viaCli.stderr, /VERIFY USAGE ERROR:/);
+});
+
 test('legacy verify runId shape remains a usage-error guard when the id is missing', () => {
   const result = routeCommand(['verify']);
   assert.equal(result.exitCode, EXIT_CODES.usageError);
   assert.match(result.stderr, /MISSING ARGUMENT/);
+});
+
+test('verify --batch without an id reports the canonical missing-argument usage error', () => {
+  const result = routeCommand(['verify', '--batch']);
+  assert.equal(result.exitCode, EXIT_CODES.usageError);
+  assert.match(result.stderr, /MISSING ARGUMENT: verify --batch <id>/);
+  assert.equal(result.stdout, '');
+  const viaCli = cli(['verify', '--batch']);
+  assert.equal(viaCli.exitCode, EXIT_CODES.usageError);
+  assert.match(viaCli.stderr, /MISSING ARGUMENT: verify --batch <id>/);
+  assert.equal(viaCli.stdout, '');
 });

@@ -74,18 +74,18 @@ export const COMMANDS: readonly CommandSpec[] = Object.freeze([
   { name: 'resume <id>', status: 'planned', inputs: 'stable run id', effects: 'none in this task; future reconcile and resume', confirmations: 'future reconciliation confirmation', pattern: ['resume', '<id>'] },
   { name: 'cancel <id>', status: 'planned', inputs: 'stable run id', effects: 'none in this task; future cancellation', confirmations: 'future cancellation confirmation', pattern: ['cancel', '<id>'] },
   { name: 'verify --batch <id>', status: 'planned', inputs: 'stable batch id', effects: 'none in this task; future read-only batch verification', confirmations: 'none for read-only verification', pattern: ['verify', '--batch', '<id>'] },
-  { name: 'verify <runId>', status: 'available', inputs: 'stable run id', effects: 'read-only postcondition verification over persisted state; without a connected gate the real gate stays PENDING and success is never stubbed', confirmations: 'none for read-only verification', pattern: ['verify', '<runId>'] },
+  { name: 'verify <runId>', status: 'available', inputs: 'stable run id', effects: 'read-only postcondition verification over persisted state; without a connected gate the real gate stays PENDING and success is never stubbed', confirmations: 'none for read-only verification', pattern: ['verify', '<runId>'], hidden: true, canonicalName: 'verify --batch <id>' },
   { name: 'publish bootstrap', status: 'unsupported', inputs: 'package path and manifest', effects: 'none in this task; future Stage-first write', confirmations: 'future Stage-first risk confirmation', pattern: ['publish', 'bootstrap'] },
   { name: 'publish direct', status: 'unsupported', inputs: 'package path and manifest', effects: 'none in this task; future direct publish write', confirmations: 'future separate direct-publish confirmation', pattern: ['publish', 'direct'] },
   { name: 'publish stage', status: 'unsupported', inputs: 'package path and manifest', effects: 'none in this task; future Stage write', confirmations: 'future Stage publish confirmation', pattern: ['publish', 'stage'] },
   { name: 'stage list', status: 'planned', inputs: 'account and package context', effects: 'none in this task; future read-only Stage list', confirmations: 'none for read-only inspection', pattern: ['stage', 'list'] },
-  { name: 'stage inspect', status: 'planned', inputs: 'Stage id or package reference', effects: 'none in this task; future read-only inspect', confirmations: 'none for read-only inspection', pattern: ['stage', 'inspect', '<id>'], canonicalName: 'stage inspect' },
-  { name: 'stage approve', status: 'planned', inputs: 'Stage id and manifest digest', effects: 'none in this task; future Stage approval write', confirmations: 'future approval summary confirmation', pattern: ['stage', 'approve', '<id>'], canonicalName: 'stage approve' },
-  { name: 'stage reject', status: 'planned', inputs: 'Stage id', effects: 'none in this task; future Stage rejection write', confirmations: 'future destructive-action confirmation', pattern: ['stage', 'reject', '<id>'], canonicalName: 'stage reject' },
+  { name: 'stage inspect', status: 'planned', inputs: 'Stage id or package reference', effects: 'none in this task; future read-only inspect', confirmations: 'none for read-only inspection', pattern: ['stage', 'inspect', '<id>'] },
+  { name: 'stage approve', status: 'planned', inputs: 'Stage id and manifest digest', effects: 'none in this task; future Stage approval write', confirmations: 'future approval summary confirmation', pattern: ['stage', 'approve', '<id>'] },
+  { name: 'stage reject', status: 'planned', inputs: 'Stage id', effects: 'none in this task; future Stage rejection write', confirmations: 'future destructive-action confirmation', pattern: ['stage', 'reject', '<id>'] },
   { name: 'trust apply', status: 'unsupported', inputs: 'package, repository, workflow', effects: 'none in this task; future Trust write', confirmations: 'future stage-only Trust confirmation', pattern: ['trust', 'apply'] },
-  { name: 'trust list', status: 'planned', inputs: 'optional scope', effects: 'none in this task; future read-only list', confirmations: 'none for read-only inspection', pattern: ['trust', 'list'], canonicalName: 'trust list' },
-  { name: 'trust verify', status: 'planned', inputs: 'Trust id', effects: 'none in this task; future read-only Trust verification', confirmations: 'none for read-only verification', pattern: ['trust', 'verify', '<id>'], canonicalName: 'trust verify' },
-  { name: 'trust revoke', status: 'planned', inputs: 'Trust id', effects: 'none in this task; future revoke write', confirmations: 'future destructive-action confirmation', pattern: ['trust', 'revoke', '<id>'], canonicalName: 'trust revoke' },
+  { name: 'trust list', status: 'planned', inputs: 'optional scope', effects: 'none in this task; future read-only list', confirmations: 'none for read-only inspection', pattern: ['trust', 'list'] },
+  { name: 'trust verify', status: 'planned', inputs: 'Trust id', effects: 'none in this task; future read-only Trust verification', confirmations: 'none for read-only verification', pattern: ['trust', 'verify', '<id>'] },
+  { name: 'trust revoke', status: 'planned', inputs: 'Trust id', effects: 'none in this task; future revoke write', confirmations: 'future destructive-action confirmation', pattern: ['trust', 'revoke', '<id>'] },
   { name: 'inspect', status: 'planned', inputs: 'Stage id or package reference', effects: 'none in this task; future read-only inspect', confirmations: 'none for read-only inspection', pattern: ['inspect'], hidden: true, canonicalName: 'stage inspect' },
   { name: 'approve', status: 'planned', inputs: 'Stage id and manifest digest', effects: 'none in this task; future Stage approval write', confirmations: 'future approval summary confirmation', pattern: ['approve'], hidden: true, canonicalName: 'stage approve' },
   { name: 'reject', status: 'planned', inputs: 'Stage id', effects: 'none in this task; future Stage rejection write', confirmations: 'future destructive-action confirmation', pattern: ['reject'], hidden: true, canonicalName: 'stage reject' },
@@ -236,6 +236,14 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
   const commandArgs = helpOptionIndex > 0 ? sanitizedArgs.slice(0, helpOptionIndex) : sanitizedArgs;
   if (helpOptionIndex > 0 && findCommand(commandArgs)) {
     return { exitCode: EXIT_CODES.success, stdout: renderHelp(), stderr: '' };
+  }
+
+  if (sanitizedArgs.length === 2 && sanitizedArgs[0] === 'verify' && sanitizedArgs[1] === '--batch') {
+    return {
+      exitCode: EXIT_CODES.usageError,
+      stdout: '',
+      stderr: renderUsageError('MISSING ARGUMENT: verify --batch <id> requires more arguments.')
+    };
   }
 
   const matched = findCommand(sanitizedArgs);
