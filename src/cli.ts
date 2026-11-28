@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { effectiveConfigPath } from './config.js';
 import { routeCommand, type RouteContext, type RouteResult } from './commands.js';
 import { createLocalDoctorInputs } from './doctor-edge.js';
@@ -39,7 +40,10 @@ export function runCli(args: readonly string[], sinks: CliSinks = defaultSinks()
     : isSetup
       ? {
         configPath: effectiveConfigPath(process.env.NPM_PASSKEY_CONFIG_PATH),
-        configWrite: (path, text) => writeFileSync(path, text, 'utf8')
+        configWrite: (path, text) => {
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileSync(path, text, 'utf8');
+        }
       }
       : isConfigValidate
       ? {

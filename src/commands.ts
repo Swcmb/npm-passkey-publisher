@@ -62,7 +62,7 @@ export const NO_SIDE_EFFECTS: RouteContext = Object.freeze({
 });
 
 export const COMMANDS: readonly CommandSpec[] = Object.freeze([
-  { name: 'setup', status: 'available', inputs: 'configuration JSON string', effects: 'local config write: validates configuration then writes non-secret JSON to the local config path; no child processes or remote writes', confirmations: 'explicit setup confirmation required before use', pattern: ['setup', '<json>'] },
+  { name: 'setup', status: 'available', inputs: 'configuration JSON string', effects: 'local config write: validates configuration then writes non-secret JSON to the local config path; no child processes or remote writes', confirmations: 'none; inline JSON is the explicit configuration', pattern: ['setup', '<json>'] },
   { name: 'config validate', status: 'available', inputs: 'injected or default config text', effects: 'none; pure read-only validation', confirmations: 'none for read-only validation', pattern: ['config', 'validate'] },
   { name: 'doctor', status: 'available', inputs: 'none', effects: 'read-only local environment snapshot; no external probes', confirmations: 'none for read-only inspection', pattern: ['doctor'] },
   { name: 'status', status: 'planned', inputs: 'none', effects: 'none in this task; future read-only status summary', confirmations: 'none for read-only inspection', pattern: ['status'] },
@@ -205,7 +205,16 @@ function routeSetup(args: readonly string[], context: RouteContext): RouteResult
       stderr: 'OPERATIONAL FAILURE: setup has no local config writer.\n'
     };
   }
-  write(configPath, serializeConfig(validation.config));
+  try {
+    write(configPath, serializeConfig(validation.config));
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return {
+      exitCode: EXIT_CODES.operationalFailure,
+      stdout: '',
+      stderr: `OPERATIONAL FAILURE: ${redact(detail)}\n`
+    };
+  }
   return {
     exitCode: EXIT_CODES.success,
     stdout: `CONFIG WRITTEN: ${redact(configPath)}\n`,

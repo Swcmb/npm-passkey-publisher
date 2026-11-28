@@ -61,7 +61,7 @@ test('setup is available in the registry and help with real JSON input and local
   assert.equal(command.status, 'available');
   assert.equal(command.inputs, 'configuration JSON string');
   assert.match(command.effects, /local config write/i);
-  assert.match(command.confirmations, /explicit setup confirmation/i);
+  assert.equal(command.confirmations, 'none; inline JSON is the explicit configuration');
   const help = renderHelp();
   assert.match(help, /^- setup \[available\]$/m);
   assert.match(help, /Inputs: configuration JSON string/);
@@ -130,4 +130,22 @@ test('setup blocks secret-bearing keys and values with redaction before writing'
     assert.deepEqual(fakes.writes, [], configText);
     assert.deepEqual(fakes.calls, [], configText);
   }
+});
+
+test('setup maps a thrown config write to a redacted operational failure without throwing', () => {
+  const fakes = createFakes();
+  const sentinel = 'ghp_writefailure0123456789';
+  const context = setupContext(fakes, JSON.stringify(VALID_CONFIG));
+  context.configWrite = () => { throw new Error(`disk write failed ${sentinel}`); };
+  let result: ReturnType<typeof routeCommand> | undefined;
+
+  assert.doesNotThrow(() => {
+    result = routeCommand(['setup', JSON.stringify(VALID_CONFIG)], context);
+  });
+  assert.ok(result);
+  assert.equal(result.exitCode, EXIT_CODES.operationalFailure);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /^OPERATIONAL FAILURE:/);
+  assert.match(result.stderr, /\[REDACTED\]/);
+  assert.ok(!result.stderr.includes(sentinel));
 });

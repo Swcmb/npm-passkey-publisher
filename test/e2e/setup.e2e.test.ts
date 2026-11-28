@@ -49,3 +49,23 @@ test('e2e setup writes valid non-secret JSON to an env-injected config path', ()
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('e2e setup creates the default config parent directory when it does not exist', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'npm-passkey-setup-default-e2e-'));
+  const appData = join(dir, 'missing-appdata');
+  const configPath = join(appData, 'npm-passkey-publisher', 'config.json');
+  try {
+    assert.ok(!existsSync(appData));
+    const result = spawnCli(['setup', JSON.stringify(CONFIG)], {
+      APPDATA: appData,
+      NPM_PASSKEY_CONFIG_PATH: ''
+    });
+    assert.equal(result.status, 0);
+    assert.equal(result.stderr, '');
+    assert.match(result.stdout, /CONFIG WRITTEN/);
+    assert.ok(existsSync(configPath));
+    assert.deepEqual(JSON.parse(readFileSync(configPath, 'utf8')), CONFIG);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

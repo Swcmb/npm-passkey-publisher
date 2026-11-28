@@ -55,6 +55,7 @@ test('help variants and no arguments exit 0 with full command-family matrix', ()
       const escaped = command.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       assert.match(stdout, new RegExp(`^- ${escaped} \\[(${command.status})\\]$`, 'm'));
     }
+    assert.match(stdout, /^- setup \[available\]$/m);
     assert.match(stdout, /Inputs:/);
     assert.match(stdout, /Effects:/);
     assert.match(stdout, /Confirmations:/);
