@@ -43,6 +43,45 @@ export interface RouteResult {
   stderr: string;
 }
 
+/** Precomputed, already-redacted reports rendered by the pure C-8 routes. */
+export interface BatchRunReport {
+  runId: string;
+  batchId: string;
+  manifestHash: string;
+  durableStatus: string;
+  realExecution: string;
+  writes: number;
+  manualGate: string;
+  operationCount: number;
+}
+
+export interface SchedulerReconciliationView {
+  operationId: string;
+  reconciled: boolean;
+  verdict: string;
+  resultState: string;
+}
+
+export interface SchedulerOperationView {
+  operationId: string;
+  state: string;
+}
+
+export interface SchedulerResumeReport {
+  runId: string;
+  runStatus: string;
+  requiresConfirmation: boolean;
+  reconciliation: readonly SchedulerReconciliationView[];
+  nonRepeatableOperations: readonly SchedulerOperationView[];
+}
+
+export interface SchedulerCancelReport {
+  runId: string;
+  runStatus: string;
+  skippedOperations: readonly string[];
+  untouchedOperations: readonly SchedulerOperationView[];
+}
+
 export interface RouteContext {
   childProcessesStarted?: number;
   browserLaunchesStarted?: number;
@@ -67,6 +106,23 @@ export interface RouteContext {
   batchPlanInputsError?: string;
   /** Edge validation exit code (for example policy block 3) preserved by the route. */
   batchPlanInputsExitCode?: number;
+  /** Scheduler-edge recording call log; no real side effect is performed. */
+  schedulerCalls?: string[];
+  /** C-8 scheduler routes: the edge precomputes every value; routes only render. */
+  batchRunInputs?: { approvalSource: string };
+  batchRunInputsError?: string;
+  batchRunInputsExitCode?: number;
+  batchRunResult?: BatchRunReport;
+  resumeInputs?: { runId: string };
+  resumeInputsError?: string;
+  resumeInputsExitCode?: number;
+  resumeResult?: SchedulerResumeReport;
+  cancelInputs?: { runId: string };
+  cancelInputsError?: string;
+  cancelInputsExitCode?: number;
+  cancelResult?: SchedulerCancelReport;
+  /** Releases the writable state handle once the route result is produced. */
+  disposeSchedulerBackend?: () => void;
   spawn?: (...args: unknown[]) => never;
   registry?: { publish?: (...args: unknown[]) => never; write?: (...args: unknown[]) => never };
   statusBackend?: StatusReadModel;
@@ -94,9 +150,9 @@ export const COMMANDS: readonly CommandSpec[] = Object.freeze([
   { name: 'exec -- <npm args>', status: 'available', inputs: 'allowlisted npm arguments after -- from the versioned npm command catalog', effects: 'mock/contract npm-exec boundary only: a recording stand-in process runner; no real npm process, registry write, provider automation, or global/user npm config access', confirmations: 'managed mode is catalog-only with no confirmation; manual-only pass-through is programmatic-only and not exposed on the public CLI', pattern: ['exec', '--', '<npm args>'] },
   { name: 'scan <dir>', status: 'available', inputs: 'package directory and optional --output <file> path', effects: 'read-only local preflight: package.json, Git remote, offline registry availability, publish-path evidence gate and native npm pack --dry-run; writes a sanitized inventory only to the explicitly requested local --output path; zero remote writes', confirmations: 'none for read-only inspection; the --output path is an explicit local write', pattern: ['scan', '<dir>'] },
   { name: 'batch plan <manifest>', status: 'available', inputs: 'local manifest path', effects: 'read-only local manifest read plus pure validation, canonical hashing, risk classification and dry-run report; no npm pack, child process, registry call, or remote write', confirmations: 'none for the read-only dry run; destructive operations are planned-only and require future separate per-action confirmation', pattern: ['batch', 'plan', '<manifest>'] },
-  { name: 'batch run', status: 'unsupported', inputs: 'approved run id', effects: 'none in this task; future remote writes', confirmations: 'manifest-bound approval token required', pattern: ['batch', 'run'] },
-  { name: 'resume <id>', status: 'planned', inputs: 'stable run id', effects: 'none in this task; future reconcile and resume', confirmations: 'future reconciliation confirmation', pattern: ['resume', '<id>'] },
-  { name: 'cancel <id>', status: 'planned', inputs: 'stable run id', effects: 'none in this task; future cancellation', confirmations: 'future cancellation confirmation', pattern: ['cancel', '<id>'] },
+  { name: 'batch run', status: 'available', inputs: 'approval boundaries supplied by NPM_PASSKEY_BATCH_APPROVAL or programmatically', effects: 'durable local run record only: no authenticated ceremony, registry write, child process, or remote write from the public CLI; real scheduler execution stays programmatic-only', confirmations: 'unexpired capability bound to manifest hash, operation set, and candidate artifact digest; realExecution stays PENDING with a manual gate', pattern: ['batch', 'run'] },
+  { name: 'resume <id>', status: 'available', inputs: 'stable run id', effects: 'read-only reconciliation report over durable local state with an injected synchronous registry boundary; no blind retry and no remote write from the public CLI', confirmations: 'UNKNOWN_OUTCOME stays unresolved when the registry is unavailable; non-repeatable operations are listed for explicit user action', pattern: ['resume', '<id>'] },
+  { name: 'cancel <id>', status: 'available', inputs: 'stable run id', effects: 'durable local cancellation: queued operations become SKIPPED and no rollback is attempted', confirmations: 'explicit cancellation only; no rollback claimed', pattern: ['cancel', '<id>'] },
   { name: 'verify --batch <id>', status: 'planned', inputs: 'stable batch id', effects: 'none in this task; future read-only batch verification', confirmations: 'none for read-only verification', pattern: ['verify', '--batch', '<id>'] },
   { name: 'verify <runId>', status: 'available', inputs: 'stable run id', effects: 'read-only postcondition verification over persisted state; without a connected gate the real gate stays PENDING and success is never stubbed', confirmations: 'none for read-only verification', pattern: ['verify', '<runId>'], hidden: true, canonicalName: 'verify --batch <id>' },
   { name: 'publish bootstrap', status: 'unsupported', inputs: 'package path and manifest', effects: 'none in this task; future Stage-first write', confirmations: 'future Stage-first risk confirmation', pattern: ['publish', 'bootstrap'] },
@@ -376,6 +432,94 @@ function routeBatchPlan(context: RouteContext): RouteResult {
   return { exitCode: EXIT_CODES.success, stdout: result.report, stderr: '' };
 }
 
+function renderSchedulerRouteError(name: string, detail: string, exitCode: number): RouteResult {
+  const label = exitCode === EXIT_CODES.policyBlock
+    ? `${name} POLICY BLOCK`
+    : exitCode === EXIT_CODES.userActionRequired
+      ? `${name} NEEDS USER ACTION`
+      : `${name} USAGE ERROR`;
+  return {
+    exitCode,
+    stdout: '',
+    stderr: `${label}: ${redact(detail)}\nUse --help for command shapes.\n`
+  };
+}
+
+/**
+ * C-8 batch run route. All store access and approval validation happen in the
+ * synchronous edge; this function only renders the precomputed, redacted
+ * report. No executor, registry call, or process boundary is reachable here.
+ */
+function routeBatchRun(context: RouteContext): RouteResult {
+  if (context.batchRunResult === undefined) {
+    return renderSchedulerRouteError(
+      'BATCH RUN',
+      context.batchRunInputsError ?? 'no approved batch run request was configured',
+      context.batchRunInputsExitCode ?? EXIT_CODES.usageError
+    );
+  }
+  const result = context.batchRunResult;
+  const lines = [
+    'BATCH RUN LOCAL RECORD: approval=verified',
+    `runId=${redact(result.runId)}`,
+    `batchId=${redact(result.batchId)}`,
+    `manifestHash=${redact(result.manifestHash)}`,
+    `durableStatus=${redact(result.durableStatus)}`,
+    `realExecution=${redact(result.realExecution)}`,
+    `writes=${result.writes}`,
+    `manualGate=${redact(result.manualGate)}`,
+    `operations=${result.operationCount}`,
+    `note=${redact('no authenticated or remote write; programmatic scheduler execution requires a separate explicit gate')}`
+  ];
+  return { exitCode: EXIT_CODES.success, stdout: `${lines.join('\n')}\n`, stderr: '' };
+}
+
+/** C-8 resume route: renders a synchronous reconciliation report, never retries. */
+function routeResume(context: RouteContext): RouteResult {
+  if (context.resumeResult === undefined) {
+    return renderSchedulerRouteError(
+      'RESUME',
+      context.resumeInputsError ?? 'no durable resume request was configured',
+      context.resumeInputsExitCode ?? EXIT_CODES.usageError
+    );
+  }
+  const result = context.resumeResult;
+  const lines = [
+    `RESUME REPORT: runId=${redact(result.runId)}`,
+    `runStatus=${redact(result.runStatus)}`,
+    `requiresConfirmation=${result.requiresConfirmation}`,
+    ...result.reconciliation.map((decision) => (
+      `reconciliation: operationId=${redact(decision.operationId)} state=${redact(decision.resultState)} `
+      + `verdict=${redact(decision.verdict)} reconciled=${decision.reconciled}`
+    )),
+    `nonRepeatableOperations: ${result.nonRepeatableOperations
+      .map((operation) => `${redact(operation.operationId)}@${redact(operation.state)}`).join(',') || 'none'}`,
+    `note=${redact('no blind retry from the public CLI; reconciliation is read-only')}`
+  ];
+  return { exitCode: EXIT_CODES.success, stdout: `${lines.join('\n')}\n`, stderr: '' };
+}
+
+/** C-8 cancel route: renders durable cancellation without claiming rollback. */
+function routeCancel(context: RouteContext): RouteResult {
+  if (context.cancelResult === undefined) {
+    return renderSchedulerRouteError(
+      'CANCEL',
+      context.cancelInputsError ?? 'no durable cancel request was configured',
+      context.cancelInputsExitCode ?? EXIT_CODES.usageError
+    );
+  }
+  const result = context.cancelResult;
+  const lines = [
+    `CANCEL REPORT: runId=${redact(result.runId)}`,
+    `runStatus=${redact(result.runStatus)}`,
+    `skippedOperations=${result.skippedOperations.map((id) => redact(id)).join(',') || 'none'}`,
+    `untouchedOperations=${result.untouchedOperations
+      .map((operation) => `${redact(operation.operationId)}@${redact(operation.state)}`).join(',') || 'none'}`,
+    `rollback=${redact('no rollback claimed; queued writes stopped; in-flight outcomes remain unresolved')}`
+  ];
+  return { exitCode: EXIT_CODES.success, stdout: `${lines.join('\n')}\n`, stderr: '' };
+}
+
 function findCommand(args: readonly string[]): CommandSpec | undefined {
   return COMMANDS.find((command) => matchPattern(command.pattern, args));
 }
@@ -480,6 +624,15 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
     }
     if (matched.name === 'batch plan <manifest>') {
       return routeBatchPlan(context);
+    }
+    if (matched.name === 'batch run') {
+      return routeBatchRun(context);
+    }
+    if (matched.name === 'resume <id>') {
+      return routeResume(context);
+    }
+    if (matched.name === 'cancel <id>') {
+      return routeCancel(context);
     }
     if (matched.name === 'status <runId>') {
       return routeStatusInspection(sanitizedArgs[1] as string, context, 'status');

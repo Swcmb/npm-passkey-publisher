@@ -8,6 +8,11 @@ import { routeCommand, type RouteContext, type RouteResult } from './commands.js
 import { createLocalDoctorInputs } from './doctor-edge.js';
 import { createExecRouteContext } from './exec-edge.js';
 import { createScanRouteContext } from './scan-edge.js';
+import {
+  createBatchRunRouteContext,
+  createCancelRouteContext,
+  createResumeRouteContext
+} from './scheduler-edge.js';
 import { createStatusRouteContext } from './status-edge.js';
 
 export interface CliSinks {
@@ -30,9 +35,25 @@ function defaultConfigRead(path: string): string | undefined {
   }
 }
 
+const BATCH_APPROVAL_ENV = 'NPM_PASSKEY_BATCH_APPROVAL';
+
+/** The public CLI supplies approval only through an explicit injected env boundary. */
+function approvalFromEnv(): unknown {
+  const raw = process.env[BATCH_APPROVAL_ENV];
+  if (raw === undefined || raw === '') return undefined;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
 function buildRouteContext(args: readonly string[]): RouteContext | undefined {
   const isSetup = args[0] === 'setup' && args.length >= 2 && !['--help', '-h'].includes(args[1] ?? '');
   const isConfigValidate = args[0] === 'config' && args[1] === 'validate';
+  const isBatchRun = args[0] === 'batch' && args[1] === 'run' && args.length === 2;
+  const isResume = args[0] === 'resume' && args.length === 2;
+  const isCancel = args[0] === 'cancel' && args.length === 2;
   const isDoctor = args[0] === 'doctor' && args.length === 1;
   const isAuth = args[0] === 'auth' && (args[1] === 'list' || args[1] === 'test');
   const isExec = args[0] === 'exec' && args[1] === '--' && args.length >= 3;
@@ -49,6 +70,9 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
   if (isExec) return createExecRouteContext(args);
   if (isScan) return createScanRouteContext(args);
   if (isBatchPlan) return createBatchPlanRouteContext(args);
+  if (isBatchRun) return createBatchRunRouteContext(args, { approval: approvalFromEnv() });
+  if (isResume) return createResumeRouteContext(args);
+  if (isCancel) return createCancelRouteContext(args);
   if (isSetup) {
     return {
       configPath: effectiveConfigPath(process.env.NPM_PASSKEY_CONFIG_PATH),
@@ -83,6 +107,11 @@ export function runCli(args: readonly string[], sinks: CliSinks = defaultSinks()
     // already-computed exit code, so they are swallowed deliberately.
     try {
       context?.disposeStatusBackend?.();
+    } catch {
+      // ignore: exit code must survive dispose errors
+    }
+    try {
+      context?.disposeSchedulerBackend?.();
     } catch {
       // ignore: exit code must survive dispose errors
     }

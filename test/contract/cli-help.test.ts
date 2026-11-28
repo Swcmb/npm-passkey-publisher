@@ -2,16 +2,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { COMMANDS } from '../../src/commands.js';
+import { COMMANDS, STATUS_STATE_FILE_ENV } from '../../src/commands.js';
+import { planManifest } from '../../src/manifest.js';
+import { SchedulerStore } from '../../src/scheduler-store.js';
 import { TEST_SENTINELS } from '../fakes/strict-keepass-cli.js';
 
 const CLI_PATH = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 const UNSUPPORTED_COMMANDS = [
-  ['batch', 'run'], ['resume', 'run-1'], ['cancel', 'run-1'],
   ['publish', 'bootstrap'], ['publish', 'direct'], ['publish', 'stage'],
   ['stage', 'list'], ['stage', 'inspect', 'stage-1'], ['stage', 'approve', 'stage-1'], ['stage', 'reject', 'stage-1'],
   ['trust', 'apply'], ['trust', 'list'], ['trust', 'verify', 'trust-1'], ['trust', 'revoke', 'trust-1'], ['status'],
@@ -19,14 +23,40 @@ const UNSUPPORTED_COMMANDS = [
   ['token'], ['package'], ['profile']
 ];
 
-function runCli(args: string[]): { status: number | null; stdout: string; stderr: string } {
+function runCli(
+  args: string[],
+  env: NodeJS.ProcessEnv = {}
+): { status: number | null; stdout: string; stderr: string } {
+  const baseEnv = { ...process.env };
+  delete baseEnv.NPM_PASSKEY_BATCH_APPROVAL;
   const result = spawnSync(process.execPath, [
     '--import', 'tsx',
     CLI_PATH,
     ...args
-  ], { cwd: ROOT, encoding: 'utf8' });
+  ], { cwd: ROOT, encoding: 'utf8', env: { ...baseEnv, ...env } });
   if (result.error) throw result.error;
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+function approvalEnv(manifestPath: string): string {
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Parameters<typeof planManifest>[0]['manifest'];
+  const plan = planManifest({ manifest });
+  if (!plan.ok) throw new Error(plan.error);
+  const digest = `sha256:${'c'.repeat(64)}`;
+  return JSON.stringify({
+    manifestPath,
+    candidateArtifactDigest: digest,
+    capability: {
+      manifestHash: plan.manifestHash,
+      operations: ['npm-version'],
+      candidateArtifactDigest: digest,
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString()
+    }
+  });
+}
+
+function makeStateFile(path: string): void {
+  new SchedulerStore({ connection: new DatabaseSync(path) }).connection.close();
 }
 
 test('help variants and no arguments exit 0 with full command-family matrix', () => {
@@ -139,6 +169,90 @@ test('batch plan prints a read-only dry run through the real CLI', () => {
     assert.ok(!stderr.includes(sentinel), `${label} sentinel in stderr`);
   }
 });
+
+test('batch run, resume, and cancel route through the real CLI with durable local state', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'npm-passkey-c8-cli-'));
+  const statePath = join(directory, 'state.db');
+  const manifestPath = fileURLToPath(new URL('../fixtures/batch-plan/manifest.json', import.meta.url));
+  try {
+    makeStateFile(statePath);
+    const env: NodeJS.ProcessEnv = {
+      [STATUS_STATE_FILE_ENV]: statePath,
+      NPM_PASSKEY_BATCH_APPROVAL: approvalEnv(manifestPath)
+    };
+
+    const created = runCli(['batch', 'run'], env);
+    assert.equal(created.status, 0);
+    assert.equal(created.stderr, '');
+    assert.match(created.stdout, /BATCH RUN LOCAL RECORD/);
+    assert.match(created.stdout, /realExecution=PENDING/);
+    assert.match(created.stdout, /writes=0/);
+    assert.match(created.stdout, /manualGate=PENDING/);
+    assertNoSentinels(created.stdout + created.stderr);
+    const runId = /^runId=(run-[0-9a-zA-Z._-]+)$/m.exec(created.stdout)?.[1];
+    assert.ok(runId, 'batch run must report a stable run id');
+
+    const resumed = runCli(['resume', runId], env);
+    assert.equal(resumed.status, 0);
+    assert.equal(resumed.stderr, '');
+    assert.match(resumed.stdout, /RESUME REPORT/);
+    assert.match(resumed.stdout, /no blind retry/);
+    assertNoSentinels(resumed.stdout + resumed.stderr);
+
+    const cancelled = runCli(['cancel', runId], env);
+    assert.equal(cancelled.status, 0);
+    assert.equal(cancelled.stderr, '');
+    assert.match(cancelled.stdout, /CANCEL REPORT/);
+    assert.match(cancelled.stdout, /no rollback claimed/);
+    assertNoSentinels(cancelled.stdout + cancelled.stderr);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('batch run without an approval exits 4 and creates no durable run', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'npm-passkey-c8-cli-gate-'));
+  const statePath = join(directory, 'state.db');
+  try {
+    makeStateFile(statePath);
+    const result = runCli(['batch', 'run'], { [STATUS_STATE_FILE_ENV]: statePath });
+    assert.equal(result.status, 4);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /APPROVAL BLOCKED|BATCH RUN.*NEEDS USER ACTION/);
+    assertNoSentinels(result.stdout + result.stderr);
+    const connection = new DatabaseSync(statePath, { readOnly: true });
+    try {
+      assert.deepEqual(new SchedulerStore({ connection }).listRunIds(), []);
+    } finally {
+      connection.close();
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('scheduler routes fail closed with exit 2 and never create a missing state database', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'npm-passkey-c8-cli-missing-'));
+  const statePath = join(directory, 'absent.db');
+  try {
+    for (const args of [['batch', 'run'], ['resume', 'run-1'], ['cancel', 'run-1']]) {
+      const result = runCli(args, { [STATUS_STATE_FILE_ENV]: statePath });
+      assert.equal(result.status, 2, JSON.stringify(args));
+      assert.equal(result.stdout, '');
+      assert.match(result.stderr, /USAGE ERROR/);
+      assertNoSentinels(result.stdout + result.stderr);
+    }
+    assert.equal(existsSync(statePath), false);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+function assertNoSentinels(output: string): void {
+  for (const [label, sentinel] of Object.entries(TEST_SENTINELS)) {
+    assert.ok(!output.includes(sentinel), `${label} sentinel in CLI output`);
+  }
+}
 
 test('unknown command with help token exits 2', () => {
   const { status, stdout, stderr } = runCli(['frobnicate', 'help']);
