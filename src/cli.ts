@@ -28,7 +28,11 @@ function defaultConfigRead(path: string): string | undefined {
 export function runCli(args: readonly string[], sinks: CliSinks = defaultSinks()): number {
   const isConfigValidate = args[0] === 'config' && args[1] === 'validate';
   const isDoctor = args[0] === 'doctor' && args.length === 1;
-  const isStatusInspection = (args[0] === 'status' || args[0] === 'verify') && args.length === 2;
+  // Only the two available read-only shapes may open a state backend. The canonical
+  // no-argument status and verify --batch <id> shapes are planned and must stay side-effect free.
+  const isStatusInspection =
+    (args[0] === 'status' && args.length === 2) ||
+    (args[0] === 'verify' && args.length === 2 && args[1] !== '--batch');
   const context: RouteContext | undefined = isStatusInspection
     ? createStatusRouteContext()
     : isConfigValidate

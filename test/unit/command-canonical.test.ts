@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { COMMANDS, CommandSpec, renderHelp, routeCommand } from '../../src/commands.js';
+import { EXIT_CODES } from '../../src/exit-codes.js';
+import { runCli } from '../../src/cli.js';
+
+const CANONICAL_NAMES = [
+  'stage list',
+  'stage inspect',
+  'stage approve',
+  'stage reject',
+  'trust apply',
+  'trust list',
+  'trust verify',
+  'trust revoke',
+  'verify --batch <id>'
+] as const;
+
+const HIDDEN_ALIASES = ['inspect', 'approve', 'reject', 'list', 'revoke'] as const;
+
+function commandNamed(name: string): CommandSpec {
+  const command = COMMANDS.find((candidate) => candidate.name === name);
+  assert.ok(command, `missing registry command: ${name}`);
+  return command;
+}
+
+function cli(args: string[]): { exitCode: number; stdout: string; stderr: string } {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const exitCode = runCli(args, {
+    writeStdout: (text) => stdout.push(text),
+    writeStderr: (text) => stderr.push(text)
+  });
+  return { exitCode, stdout: stdout.join(''), stderr: stderr.join('') };
+}
+
+function helpBlock(name: string, status: string): string[] {
+  const lines = renderHelp().split('\n');
+  const heading = `- ${name} [${status}]`;
+  const index = lines.indexOf(heading);
+  assert.ok(index >= 0, `missing help heading: ${heading}`);
+  return lines.slice(index, index + 4);
+}
+
+test('canonical command registry contains the HTML section 12 shapes', () => {
+  const names = COMMANDS.map((command) => command.name);
+  for (const name of CANONICAL_NAMES) {
+    assert.ok(names.includes(name), `canonical command missing: ${name}`);
+  }
+  assert.ok(names.includes('status'));
+  assert.ok(names.includes('status <runId>'));
+  assert.ok(names.includes('verify <runId>'));
+});
+
+test('canonical planned commands fail closed with no side effects', () => {
+  const canonicalPlanned: Array<[string, string[]]> = [
+    ['stage list', ['stage', 'list']],
+    ['stage inspect', ['stage', 'inspect', 'stage-1']],
+    ['stage approve', ['stage', 'approve', 'stage-1']],
+    ['stage reject', ['stage', 'reject', 'stage-1']],
+    ['trust list', ['trust', 'list']],
+    ['trust verify', ['trust', 'verify', 'trust-1']],
+    ['trust revoke', ['trust', 'revoke', 'trust-1']],
+    ['verify --batch <id>', ['verify', '--batch', 'batch-1']]
+  ];
+  for (const [name, args] of canonicalPlanned) {
+    const command = commandNamed(name);
+    assert.equal(command.status, 'planned', `${name} must not claim an implementation`);
+    assert.match(command.effects, /none/i);
+    const result = routeCommand(args);
+    assert.equal(result.exitCode, EXIT_CODES.userActionRequired, name);
+    assert.match(result.stdout, new RegExp(`UNSUPPORTED: ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} is planned but not implemented`));
+    assert.equal(result.stderr, '');
+  }
+});
+
+test('legacy bare-word aliases route to canonical commands but stay out of canonical help', () => {
+  const aliases: Array<[string, string, string[]]> = [
+    ['inspect', 'stage inspect', ['inspect']],
+    ['approve', 'stage approve', ['approve']],
+    ['reject', 'stage reject', ['reject']],
+    ['list', 'trust list', ['list']],
+    ['revoke', 'trust revoke', ['revoke']]
+  ];
+  const help = renderHelp();
+  for (const [alias, canonical, args] of aliases) {
+    assert.ok(!COMMANDS.some((command) => command.name === alias && !command.hidden), `${alias} must be hidden`);
+    assert.ok(!new RegExp(`^- ${alias} \\[`, 'm').test(help), `${alias} leaked into help`);
+    assert.match(help, new RegExp(`^- ${canonical.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\[`, 'm'));
+    const result = routeCommand(args);
+    assert.equal(result.exitCode, EXIT_CODES.userActionRequired, alias);
+    assert.match(result.stdout, new RegExp(`UNSUPPORTED: ${canonical.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} is planned but not implemented`));
+  }
+});
+
+test('help matrix exactly reflects visible registry entries including status inputs and effects', () => {
+  const help = renderHelp();
+  const visible = COMMANDS.filter((command) => command.hidden !== true);
+  const renderedNames = [...help.matchAll(/^- (.+) \[(available|planned|unsupported)\]$/gm)]
+    .map((match) => match[1]);
+  assert.deepEqual(renderedNames, visible.map((command) => command.name));
+  for (const command of visible) {
+    assert.equal(helpBlock(command.name, command.status)[0], `- ${command.name} [${command.status}]`);
+    const block = helpBlock(command.name, command.status);
+    assert.equal(block[1], `  Inputs: ${command.inputs}`);
+    assert.equal(block[2], `  Effects: ${command.effects}`);
+    assert.equal(block[3], `  Confirmations: ${command.confirmations}`);
+  }
+  for (const alias of HIDDEN_ALIASES) {
+    assert.ok(!renderedNames.includes(alias), `hidden alias ${alias} appeared in help`);
+  }
+});
+
+test('canonical no-argument status fails closed without contacting a status backend', () => {
+  const command = commandNamed('status');
+  assert.equal(command.status, 'planned');
+  assert.match(command.effects, /none/i);
+  const result = routeCommand(['status']);
+  assert.equal(result.exitCode, EXIT_CODES.userActionRequired);
+  assert.match(result.stdout, /UNSUPPORTED: status is planned but not implemented/);
+  assert.equal(result.stderr, '');
+  const viaCli = cli(['status']);
+  assert.equal(viaCli.exitCode, EXIT_CODES.userActionRequired);
+  assert.match(viaCli.stdout, /UNSUPPORTED: status is planned but not implemented/);
+  assert.equal(viaCli.stderr, '');
+});
+
+test('verify --batch is a planned no-side-effect command while verify runId remains available', () => {
+  const batch = commandNamed('verify --batch <id>');
+  const run = commandNamed('verify <runId>');
+  assert.equal(batch.status, 'planned');
+  assert.equal(run.status, 'available');
+  assert.match(batch.effects, /none/i);
+  const batchResult = routeCommand(['verify', '--batch', 'batch-1']);
+  assert.equal(batchResult.exitCode, EXIT_CODES.userActionRequired);
+  assert.match(batchResult.stdout, /UNSUPPORTED: verify --batch <id> is planned but not implemented/);
+  assert.equal(batchResult.stderr, '');
+  const viaCli = cli(['verify', '--batch', 'batch-1']);
+  assert.equal(viaCli.exitCode, EXIT_CODES.userActionRequired);
+  assert.match(viaCli.stdout, /UNSUPPORTED: verify --batch <id> is planned but not implemented/);
+  assert.equal(viaCli.stderr, '');
+});
+
+test('legacy verify runId shape remains a usage-error guard when the id is missing', () => {
+  const result = routeCommand(['verify']);
+  assert.equal(result.exitCode, EXIT_CODES.usageError);
+  assert.match(result.stderr, /MISSING ARGUMENT/);
+});

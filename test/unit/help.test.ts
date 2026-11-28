@@ -23,8 +23,8 @@ test('help includes every documented command family with a status and high-level
     'scan <dir>', 'batch plan <manifest>',
     'batch run', 'resume <id>', 'cancel <id>', 'verify',
     'publish bootstrap', 'publish direct', 'publish stage',
-    'stage list', 'inspect', 'approve', 'reject',
-    'trust apply', 'list', 'verify', 'revoke', 'workflow generate',
+    'stage list', 'stage inspect', 'stage approve', 'stage reject',
+    'trust apply', 'trust list', 'trust verify', 'trust revoke', 'workflow generate',
     'token', 'package', 'profile'
   ]) {
     assert.match(help, new RegExp(expected.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
@@ -39,6 +39,7 @@ test('every help command line matches its registered status', () => {
   const help = renderHelp();
   const seen = new Set<string>();
   for (const command of COMMANDS) {
+    if (command.hidden === true) continue;
     if (seen.has(command.name)) continue;
     seen.add(command.name);
     const escaped = command.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

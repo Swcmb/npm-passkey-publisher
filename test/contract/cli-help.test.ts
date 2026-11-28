@@ -15,8 +15,8 @@ const UNSUPPORTED_COMMANDS = [
   ['scan', '.'], ['batch', 'plan', 'manifest.json'],
   ['batch', 'run'], ['resume', 'run-1'], ['cancel', 'run-1'],
   ['publish', 'bootstrap'], ['publish', 'direct'], ['publish', 'stage'],
-  ['stage', 'list'], ['inspect'], ['approve'], ['reject'],
-  ['trust', 'apply'], ['list'], ['revoke'], ['workflow', 'generate'],
+  ['stage', 'list'], ['stage', 'inspect', 'stage-1'], ['stage', 'approve', 'stage-1'], ['stage', 'reject', 'stage-1'],
+  ['trust', 'apply'], ['trust', 'list'], ['trust', 'verify', 'trust-1'], ['trust', 'revoke', 'trust-1'], ['workflow', 'generate'],
   ['token'], ['package'], ['profile']
 ];
 
@@ -39,7 +39,7 @@ test('help variants and no arguments exit 0 with full command-family matrix', ()
       'setup', 'doctor', 'status', 'auth test', 'auth list', 'exec -- <npm args>',
       'scan <dir>', 'batch plan <manifest>', 'batch run', 'resume <id>', 'cancel <id>',
       'verify', 'publish bootstrap', 'publish direct', 'publish stage',
-      'stage list', 'inspect', 'approve', 'reject', 'trust apply', 'list', 'verify',
+      'stage list', 'stage inspect', 'stage approve', 'stage reject', 'trust apply', 'trust list', 'trust verify',
       'revoke', 'workflow generate', 'token', 'package', 'profile'
     ]) {
       assert.ok(stdout.includes(family), `${JSON.stringify(args)} missing ${family}`);
@@ -49,6 +49,7 @@ test('help variants and no arguments exit 0 with full command-family matrix', ()
     }
     const seen = new Set<string>();
     for (const command of COMMANDS) {
+      if (command.hidden === true) continue;
       if (seen.has(command.name)) continue;
       seen.add(command.name);
       const escaped = command.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
