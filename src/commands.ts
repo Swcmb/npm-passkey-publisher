@@ -1,4 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {
+  renderAuthInventory,
+  renderAuthSelfTest,
+  type AuthInventory,
+  type AuthSelfTestReport
+} from './auth.js';
 import { effectiveConfigPath, serializeConfig, validateConfigText } from './config.js';
 import { runDoctor, type DoctorProbeInputs } from './doctor.js';
 import { EXIT_CODES } from './exit-codes.js';
@@ -46,6 +52,9 @@ export interface RouteContext {
   configWrite?: (path: string, text: string) => void;
   effectiveConfigPath?: string;
   doctorInputs?: DoctorProbeInputs;
+  authInventory?: AuthInventory;
+  authSelfTest?: AuthSelfTestReport;
+  authInputsError?: string;
   scanInputs?: ScanRequest;
   scanInputsError?: string;
   spawn?: (...args: unknown[]) => never;
@@ -70,8 +79,8 @@ export const COMMANDS: readonly CommandSpec[] = Object.freeze([
   { name: 'doctor', status: 'available', inputs: 'none', effects: 'read-only local environment snapshot; no external probes', confirmations: 'none for read-only inspection', pattern: ['doctor'] },
   { name: 'status', status: 'planned', inputs: 'none', effects: 'none in this task; future read-only status summary', confirmations: 'none for read-only inspection', pattern: ['status'] },
   { name: 'status <runId>', status: 'available', inputs: 'stable run id', effects: 'read-only status aggregation over persisted local state; no remote operations', confirmations: 'none for read-only inspection', pattern: ['status', '<runId>'] },
-  { name: 'auth test', status: 'planned', inputs: 'account reference', effects: 'none in this task; future authentication probe', confirmations: 'future explicit auth confirmation', pattern: ['auth', 'test'] },
-  { name: 'auth list', status: 'planned', inputs: 'none', effects: 'none in this task; future read-only auth listing', confirmations: 'none for read-only inspection', pattern: ['auth', 'list'] },
+  { name: 'auth test', status: 'available', inputs: 'none; built-in constructed challenge observations', effects: 'read-only local classifier and routing self-check; no child process, browser, credential access, registry call, or real WebAuthn ceremony; real npm WebAuthn challenge stays an explicit user-started manual gate', confirmations: 'none for the read-only self-test; real WebAuthn challenge requires a separate explicit user-started manual gate', pattern: ['auth', 'test'] },
+  { name: 'auth list', status: 'available', inputs: 'none', effects: 'read-only provider type inventory from local directory constants; no secret values read, no child processes, no remote writes', confirmations: 'none for read-only inspection', pattern: ['auth', 'list'] },
   { name: 'exec -- <npm args>', status: 'unsupported', inputs: 'allowlisted npm arguments after --', effects: 'none in this task; future native npm execution', confirmations: 'future command-catalog approval', pattern: ['exec', '--', '<npm args>'] },
   { name: 'scan <dir>', status: 'available', inputs: 'package directory and optional --output <file> path', effects: 'read-only local preflight: package.json, Git remote, offline registry availability, publish-path evidence gate and native npm pack --dry-run; writes a sanitized inventory only to the explicitly requested local --output path; zero remote writes', confirmations: 'none for read-only inspection; the --output path is an explicit local write', pattern: ['scan', '<dir>'] },
   { name: 'batch plan <manifest>', status: 'planned', inputs: 'manifest path', effects: 'none in this task; future non-interactive plan', confirmations: 'future manifest-bound approval', pattern: ['batch', 'plan', '<manifest>'] },
@@ -246,6 +255,39 @@ function routeConfigValidation(context: RouteContext): RouteResult {
 }
 
 /**
+ * C-4 read-only auth routes. Inventory and self-test inputs are injected by
+ * the CLI edge (or by tests); this module only renders pure local results and
+ * never selects a provider, captures a secret, or contacts a remote service.
+ */
+function routeAuthList(context: RouteContext): RouteResult {
+  if (context.authInventory === undefined) {
+    const detail = context.authInputsError ?? 'no local provider directory was configured';
+    return {
+      exitCode: EXIT_CODES.usageError,
+      stdout: '',
+      stderr: renderUsageError(`AUTH USAGE ERROR: ${detail}`)
+    };
+  }
+  return { exitCode: EXIT_CODES.success, stdout: renderAuthInventory(context.authInventory), stderr: '' };
+}
+
+function routeAuthTest(context: RouteContext): RouteResult {
+  if (context.authSelfTest === undefined) {
+    const detail = context.authInputsError ?? 'no local classifier self-test was configured';
+    return {
+      exitCode: EXIT_CODES.usageError,
+      stdout: '',
+      stderr: renderUsageError(`AUTH USAGE ERROR: ${detail}`)
+    };
+  }
+  return {
+    exitCode: context.authSelfTest.ok ? EXIT_CODES.success : EXIT_CODES.operationalFailure,
+    stdout: renderAuthSelfTest(context.authSelfTest),
+    stderr: ''
+  };
+}
+
+/**
  * C-3 read-only scan route. All real reads/writes are injected by the CLI
  * edge (or by tests); this route only dispatches to the pure scan core and
  * reports its sanitized result. No registry protocol or npm command lives here.
@@ -356,6 +398,12 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
     }
     if (matched.name === 'config validate') {
       return routeConfigValidation(context);
+    }
+    if (matched.name === 'auth list') {
+      return routeAuthList(context);
+    }
+    if (matched.name === 'auth test') {
+      return routeAuthTest(context);
     }
     if (matched.name === 'doctor' && context.doctorInputs !== undefined) {
       return runDoctor(context.doctorInputs);

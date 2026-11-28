@@ -10,7 +10,7 @@ const CLI_PATH = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 const UNSUPPORTED_COMMANDS = [
-  ['auth', 'test'], ['auth', 'list'], ['exec', '--', 'view'],
+  ['exec', '--', 'view'],
   ['batch', 'plan', 'manifest.json'],
   ['batch', 'run'], ['resume', 'run-1'], ['cancel', 'run-1'],
   ['publish', 'bootstrap'], ['publish', 'direct'], ['publish', 'stage'],
