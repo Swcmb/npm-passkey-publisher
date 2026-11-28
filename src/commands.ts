@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { effectiveConfigPath, validateConfigText } from './config.js';
+import { runDoctor, type DoctorProbeInputs } from './doctor.js';
+import { EXIT_CODES } from './exit-codes.js';
+import { redact } from './redact.js';
+
+export type CommandStatus = 'available' | 'planned' | 'unsupported';
+
+export interface CommandSpec {
+  name: string;
+  status: CommandStatus;
+  inputs: string;
+  effects: string;
+  confirmations: string;
+  pattern: readonly string[];
+}
+
+export interface RouteResult {
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+}
+
+export interface RouteContext {
+  childProcessesStarted?: number;
+  browserLaunchesStarted?: number;
+  credentialAccesses?: number;
+  remoteWrites?: number;
+  configText?: string;
+  configRead?: (path: string) => string | undefined;
+  effectiveConfigPath?: string;
+  doctorInputs?: DoctorProbeInputs;
+  spawn?: (...args: unknown[]) => never;
+  registry?: { publish?: (...args: unknown[]) => never; write?: (...args: unknown[]) => never };
+}
+
+export const NO_SIDE_EFFECTS: RouteContext = Object.freeze({
+  childProcessesStarted: 0,
+  browserLaunchesStarted: 0,
+  credentialAccesses: 0,
+  remoteWrites: 0
+});
+
+export const COMMANDS: readonly CommandSpec[] = Object.freeze([
+  { name: 'setup', status: 'planned', inputs: 'configuration flags', effects: 'none in this task; future local config write', confirmations: 'future explicit setup confirmation', pattern: ['setup'] },
+  { name: 'config validate', status: 'available', inputs: 'injected or default config text', effects: 'none; pure read-only validation', confirmations: 'none for read-only validation', pattern: ['config', 'validate'] },
+  { name: 'doctor', status: 'available', inputs: 'none', effects: 'read-only local environment snapshot; no external probes', confirmations: 'none for read-only inspection', pattern: ['doctor'] },
+  { name: 'status', status: 'planned', inputs: 'run id or package reference', effects: 'none in this task; future read-only status', confirmations: 'none for read-only inspection', pattern: ['status'] },
+  { name: 'auth test', status: 'planned', inputs: 'account reference', effects: 'none in this task; future authentication probe', confirmations: 'future explicit auth confirmation', pattern: ['auth', 'test'] },
+  { name: 'auth list', status: 'planned', inputs: 'none', effects: 'none in this task; future read-only auth listing', confirmations: 'none for read-only inspection', pattern: ['auth', 'list'] },
+  { name: 'exec -- <npm args>', status: 'unsupported', inputs: 'allowlisted npm arguments after --', effects: 'none in this task; future native npm execution', confirmations: 'future command-catalog approval', pattern: ['exec', '--', '<npm args>'] },
+  { name: 'scan <dir>', status: 'planned', inputs: 'package directory', effects: 'none in this task; future local preflight', confirmations: 'none for read-only scan', pattern: ['scan', '<dir>'] },
+  { name: 'batch plan <manifest>', status: 'planned', inputs: 'manifest path', effects: 'none in this task; future non-interactive plan', confirmations: 'future manifest-bound approval', pattern: ['batch', 'plan', '<manifest>'] },
+  { name: 'batch run', status: 'unsupported', inputs: 'approved run id', effects: 'none in this task; future remote writes', confirmations: 'manifest-bound approval token required', pattern: ['batch', 'run'] },
+  { name: 'resume <id>', status: 'planned', inputs: 'stable run id', effects: 'none in this task; future reconcile and resume', confirmations: 'future reconciliation confirmation', pattern: ['resume', '<id>'] },
+  { name: 'cancel <id>', status: 'planned', inputs: 'stable run id', effects: 'none in this task; future cancellation', confirmations: 'future cancellation confirmation', pattern: ['cancel', '<id>'] },
+  { name: 'verify', status: 'planned', inputs: 'package or run reference', effects: 'none in this task; future registry read-back', confirmations: 'none for read-only verification', pattern: ['verify'] },
+  { name: 'publish bootstrap', status: 'unsupported', inputs: 'package path and manifest', effects: 'none in this task; future Stage-first write', confirmations: 'future Stage-first risk confirmation', pattern: ['publish', 'bootstrap'] },
+  { name: 'publish direct', status: 'unsupported', inputs: 'package path and manifest', effects: 'none in this task; future direct publish write', confirmations: 'future separate direct-publish confirmation', pattern: ['publish', 'direct'] },
+  { name: 'publish stage', status: 'unsupported', inputs: 'package path and manifest', effects: 'none in this task; future Stage write', confirmations: 'future Stage publish confirmation', pattern: ['publish', 'stage'] },
+  { name: 'stage list', status: 'planned', inputs: 'account and package context', effects: 'none in this task; future read-only Stage list', confirmations: 'none for read-only inspection', pattern: ['stage', 'list'] },
+  { name: 'inspect', status: 'planned', inputs: 'Stage id or package reference', effects: 'none in this task; future read-only inspect', confirmations: 'none for read-only inspection', pattern: ['inspect'] },
+  { name: 'approve', status: 'planned', inputs: 'Stage id and manifest digest', effects: 'none in this task; future Stage approval write', confirmations: 'future approval summary confirmation', pattern: ['approve'] },
+  { name: 'reject', status: 'planned', inputs: 'Stage id', effects: 'none in this task; future Stage rejection write', confirmations: 'future destructive-action confirmation', pattern: ['reject'] },
+  { name: 'trust apply', status: 'unsupported', inputs: 'package, repository, workflow', effects: 'none in this task; future Trust write', confirmations: 'future stage-only Trust confirmation', pattern: ['trust', 'apply'] },
+  { name: 'list', status: 'planned', inputs: 'optional scope', effects: 'none in this task; future read-only list', confirmations: 'none for read-only inspection', pattern: ['list'] },
+  { name: 'revoke', status: 'planned', inputs: 'Trust id', effects: 'none in this task; future revoke write', confirmations: 'future destructive-action confirmation', pattern: ['revoke'] },
+  { name: 'workflow generate', status: 'unsupported', inputs: 'repository and workflow identity', effects: 'none in this task; future local workflow generation', confirmations: 'future least-privilege workflow confirmation', pattern: ['workflow', 'generate'] },
+  { name: 'token', status: 'planned', inputs: 'native npm token arguments', effects: 'none in this task; future catalogued npm operation', confirmations: 'future risk-specific confirmation', pattern: ['token'] },
+  { name: 'package', status: 'planned', inputs: 'native npm package arguments', effects: 'none in this task; future catalogued npm operation', confirmations: 'future risk-specific confirmation', pattern: ['package'] },
+  { name: 'profile', status: 'planned', inputs: 'native npm profile arguments', effects: 'none in this task; future catalogued npm operation', confirmations: 'future risk-specific confirmation', pattern: ['profile'] }
+]);
+
+function isPlaceholder(segment: string): boolean {
+  return segment.startsWith('<') && segment.endsWith('>');
+}
+
+function matchPattern(pattern: readonly string[], args: readonly string[]): boolean {
+  const variadic = pattern.length > 0 && pattern[pattern.length - 1] === '<npm args>';
+  if (variadic) {
+    const prefix = pattern.slice(0, -1);
+    if (args.length < prefix.length + 1) return false;
+    if (!prefix.every((segment, index) => isPlaceholder(segment) || segment === args[index])) return false;
+    return true;
+  }
+  if (pattern.length !== args.length) return false;
+  return pattern.every((segment, index) => isPlaceholder(segment) || segment === args[index]);
+}
+
+function commandName(pattern: readonly string[]): string {
+  return pattern.filter((segment) => !isPlaceholder(segment)).join(' ');
+}
+
+export function renderHelp(): string {
+  const lines = [
+    'npm-passkey - npm authentication broker and release orchestrator',
+    '',
+    'Usage: npm-passkey <command> [arguments]',
+    '',
+    'Status labels: available (implemented), planned/unsupported (no side effects, exit 4).',
+    '',
+    'Commands:'
+  ];
+  const seen = new Set<string>();
+  for (const command of COMMANDS) {
+    const name = commandName(command.pattern);
+    if (seen.has(name)) continue;
+    seen.add(name);
+    lines.push(`- ${command.name} [${command.status}]`);
+    lines.push(`  Inputs: ${command.inputs}`);
+    lines.push(`  Effects: ${command.effects}`);
+    lines.push(`  Confirmations: ${command.confirmations}`);
+  }
+  lines.push('');
+  lines.push('Normal operation is terminal-only; no GUI is required.');
+  lines.push('Exit codes: 0 success, 1 operational failure, 2 usage/config error, 3 policy block, 4 user action/unresolved.');
+  return `${lines.join('\n')}\n`;
+}
+
+export function renderUnknownCommand(command: string): string {
+  return `UNKNOWN COMMAND: ${redact(command)}\nUse --help to list supported commands.\n`;
+}
+
+export function renderUnsupportedCommand(name: string): string {
+  return `UNSUPPORTED: ${name} is planned but not implemented\n`;
+}
+
+function renderUsageError(message: string): string {
+  return `${redact(message)}\nUse --help for command shapes.\n`;
+}
+
+function routeConfigValidation(context: RouteContext): RouteResult {
+  const configPath = context.effectiveConfigPath ?? effectiveConfigPath();
+  const validation = validateConfigText(
+    context.configText ?? '',
+    context.configRead ?? (() => undefined)
+  );
+  if (validation.ok) {
+    return {
+      exitCode: EXIT_CODES.success,
+      stdout: `CONFIG VALID: schemaVersion ${validation.config.schemaVersion}; effective path ${redact(configPath)}\n`,
+      stderr: ''
+    };
+  }
+  return {
+    exitCode: validation.exitCode,
+    stdout: '',
+    stderr: `${validation.error}\n`
+  };
+}
+
+function findCommand(args: readonly string[]): CommandSpec | undefined {
+  return COMMANDS.find((command) => matchPattern(command.pattern, args));
+}
+
+function findPartialCommand(args: readonly string[]): CommandSpec | undefined {
+  return COMMANDS.find((command) => (
+    args.length < command.pattern.length
+    && matchPattern(command.pattern.slice(0, args.length), args)
+  ));
+}
+
+export function routeCommand(args: readonly string[], context: RouteContext = NO_SIDE_EFFECTS): RouteResult {
+  const counters = [
+    context.childProcessesStarted ?? 0,
+    context.browserLaunchesStarted ?? 0,
+    context.credentialAccesses ?? 0,
+    context.remoteWrites ?? 0
+  ];
+  if (counters.some((value) => value !== 0)) {
+    return {
+      exitCode: EXIT_CODES.operationalFailure,
+      stdout: '',
+      stderr: 'OPERATIONAL FAILURE: T-2 command routing must not perform side effects.\n'
+    };
+  }
+
+  const sanitizedArgs = args.map((arg) => redact(arg));
+  const first = sanitizedArgs[0] ?? '';
+
+  if (sanitizedArgs.length === 0 || first === '--help' || first === '-h' || first === 'help') {
+    return { exitCode: EXIT_CODES.success, stdout: renderHelp(), stderr: '' };
+  }
+
+  const helpOptionIndex = sanitizedArgs.findIndex((arg) => arg === '--help' || arg === '-h');
+  const commandArgs = helpOptionIndex > 0 ? sanitizedArgs.slice(0, helpOptionIndex) : sanitizedArgs;
+  if (helpOptionIndex > 0 && findCommand(commandArgs)) {
+    return { exitCode: EXIT_CODES.success, stdout: renderHelp(), stderr: '' };
+  }
+
+  const matched = findCommand(sanitizedArgs);
+  if (matched) {
+    if (matched.name === 'config validate') {
+      return routeConfigValidation(context);
+    }
+    if (matched.name === 'doctor' && context.doctorInputs !== undefined) {
+      return runDoctor(context.doctorInputs);
+    }
+    return {
+      exitCode: EXIT_CODES.userActionRequired,
+      stdout: renderUnsupportedCommand(matched.name),
+      stderr: ''
+    };
+  }
+
+  const partial = findPartialCommand(sanitizedArgs);
+  if (partial) {
+    const expectedUsage = partial.name;
+    return {
+      exitCode: EXIT_CODES.usageError,
+      stdout: '',
+      stderr: renderUsageError(`MISSING ARGUMENT: ${expectedUsage} requires more arguments.`)
+    };
+  }
+
+  const firstToken = findCommand([first]);
+  if (firstToken) {
+    return {
+      exitCode: EXIT_CODES.usageError,
+      stdout: '',
+      stderr: renderUsageError(`UNEXPECTED ARGUMENT: ${firstToken.name} does not accept this argument shape.`)
+    };
+  }
+
+  return {
+    exitCode: EXIT_CODES.usageError,
+    stdout: '',
+    stderr: renderUnknownCommand(first)
+  };
+}

@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { EXIT_CODES } from './exit-codes.js';
+import { containsSecret, redact } from './redact.js';
+
+export const CONFIG_SCHEMA_VERSION = 1;
+
+export interface Config {
+  schemaVersion: number;
+  registryUrl: string;
+  keepassCliPath: string;
+  databasePath: string;
+  entryReference: string;
+  browserEngine: string;
+  profilePolicy: string;
+  providerPreference: string;
+  publishMode: string;
+  trustPermission: string;
+  writeConcurrency: number;
+}
+
+export type ConfigRead = (path: string) => string | undefined;
+
+export type ConfigResult =
+  | { ok: true; config: Config; effectiveConfigPath: string }
+  | { ok: false; exitCode: number; error: string };
+
+const ALLOWED_KEYS = new Set([
+  'schemaVersion',
+  'registryUrl',
+  'keepassCliPath',
+  'databasePath',
+  'entryReference',
+  'browserEngine',
+  'profilePolicy',
+  'providerPreference',
+  'publishMode',
+  'trustPermission',
+  'writeConcurrency'
+]);
+
+const SECRET_KEY_PATTERN = /(password|passwd|token|otp|privatekey|secret|cookie|assertion|credential|apikey|accesstoken|refreshtoken|bearer)/i;
+
+// Enum values are inferred from the SPEC field contract; the source task brief does not enumerate them.
+const ENUMS: Record<string, readonly string[]> = {
+  browserEngine: ['chromium', 'firefox', 'webkit'],
+  profilePolicy: ['managed', 'isolated'],
+  providerPreference: ['passkey', 'external'],
+  publishMode: ['stage', 'direct'],
+  trustPermission: ['stage-only', 'publish']
+};
+
+const DEFAULTS = Object.freeze({
+  trustPermission: 'stage-only',
+  writeConcurrency: 1
+});
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function normalizedKey(key: string): string {
+  return key.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function isAbsolutePath(value: string): boolean {
+  return value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value) || value.startsWith('\\\\');
+}
+
+function failure(exitCode: number, error: string): ConfigResult {
+  return { ok: false, exitCode, error: redact(error) };
+}
+
+function secretPolicyFailure(field: string, value: string): ConfigResult {
+  return failure(EXIT_CODES.policyBlock, `CONFIG REJECTED: field=${field} value=${redact(value)}`);
+}
+
+function containsSecretInTree(value: unknown, field: string): ConfigResult | undefined {
+  if (typeof value === 'string') {
+    return containsSecret(value) ? secretPolicyFailure(field, value) : undefined;
+  }
+  if (Array.isArray(value)) {
+    for (const [index, child] of value.entries()) {
+      const found = containsSecretInTree(child, `${field}[${index}]`);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  if (isObject(value)) {
+    for (const [key, child] of Object.entries(value)) {
+      const childField = field ? `${field}.${key}` : key;
+      if (containsSecret(key)) {
+        return secretPolicyFailure(childField, key);
+      }
+      const found = containsSecretInTree(child, childField);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  return undefined;
+}
+
+function validateObject(value: unknown): ConfigResult {
+  const secretTree = containsSecretInTree(value, '');
+  if (secretTree) return secretTree;
+
+  if (!isObject(value)) {
+    return failure(EXIT_CODES.usageError, 'CONFIG INVALID: field=config must be a JSON object');
+  }
+
+  for (const key of Object.keys(value)) {
+    if (SECRET_KEY_PATTERN.test(normalizedKey(key))) {
+      const secretValue = typeof value[key] === 'string' ? value[key] as string : undefined;
+      return failure(
+        EXIT_CODES.policyBlock,
+        `CONFIG REJECTED: field=${key} is a secret-bearing key${secretValue === undefined ? '' : `; value=${redact(secretValue)}`}`
+      );
+    }
+  }
+
+  for (const key of Object.keys(value)) {
+    const child = value[key];
+    if (isObject(child)) {
+      const nested = validateObject(child);
+      if (!nested.ok) {
+        return failure(
+          nested.exitCode,
+          nested.error.replace(/field=/, `field=${key}.`)
+        );
+      }
+    }
+  }
+
+  for (const key of Object.keys(value)) {
+    if (!ALLOWED_KEYS.has(key)) {
+      return failure(EXIT_CODES.usageError, `CONFIG INVALID: field=${key} is not allowed in schemaVersion ${CONFIG_SCHEMA_VERSION}`);
+    }
+  }
+
+  if (value.schemaVersion !== CONFIG_SCHEMA_VERSION) {
+    return failure(
+      EXIT_CODES.usageError,
+      `CONFIG INVALID: field=schemaVersion must equal ${CONFIG_SCHEMA_VERSION}`
+    );
+  }
+
+  const registryUrl = value.registryUrl;
+  if (typeof registryUrl !== 'string' || !/^https:\/\/[^\s/]+(:\d+)?(\/.*)?$/.test(registryUrl)) {
+    return failure(EXIT_CODES.usageError, 'CONFIG INVALID: field=registryUrl must be an https URL');
+  }
+
+  for (const field of ['keepassCliPath', 'databasePath'] as const) {
+    const pathValue = value[field];
+    if (typeof pathValue !== 'string' || pathValue.length === 0 || !isAbsolutePath(pathValue)) {
+      return failure(EXIT_CODES.usageError, `CONFIG INVALID: field=${field} must be an absolute path`);
+    }
+  }
+
+  const entryReference = value.entryReference;
+  if (typeof entryReference !== 'string' || entryReference.trim().length === 0) {
+    return failure(EXIT_CODES.usageError, 'CONFIG INVALID: field=entryReference must be a non-empty reference');
+  }
+
+  for (const [field, allowed] of Object.entries(ENUMS)) {
+    if (value[field] === undefined && Object.hasOwn(DEFAULTS, field)) {
+      value[field] = DEFAULTS[field as keyof typeof DEFAULTS];
+    }
+    const enumValue = value[field];
+    if (typeof enumValue !== 'string' || !allowed.includes(enumValue)) {
+      return failure(
+        EXIT_CODES.usageError,
+        `CONFIG INVALID: field=${field} must be one of ${allowed.join(', ')}`
+      );
+    }
+  }
+
+  if (value.writeConcurrency === undefined) {
+    value.writeConcurrency = DEFAULTS.writeConcurrency;
+  }
+  if (value.writeConcurrency !== 1) {
+    return failure(EXIT_CODES.usageError, 'CONFIG INVALID: field=writeConcurrency must equal 1');
+  }
+
+  if (value.publishMode === 'direct' && value.trustPermission === 'publish') {
+    return failure(
+      EXIT_CODES.usageError,
+      'CONFIG INVALID: field=trustPermission is incompatible with publishMode=direct'
+    );
+  }
+
+  return {
+    ok: true,
+    config: value as unknown as Config,
+    effectiveConfigPath: effectiveConfigPath()
+  };
+}
+
+export function effectiveConfigPath(): string {
+  const appData = redact(process.env.APPDATA ?? process.env.HOME ?? '');
+  const separator = appData.endsWith('/') || appData.endsWith('\\') ? '' : '/';
+  return `${appData}${separator}npm-passkey-publisher/config.json`;
+}
+
+export function validateConfigText(text: string, readFile: ConfigRead = () => undefined): ConfigResult {
+  const source = text || readFile(effectiveConfigPath());
+  if (!source) {
+    return failure(EXIT_CODES.usageError, `CONFIG NOT FOUND: field=config; create ${effectiveConfigPath()}`);
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(source);
+  } catch {
+    if (containsSecret(source)) {
+      return secretPolicyFailure('config', source);
+    }
+    return failure(EXIT_CODES.usageError, 'CONFIG INVALID: field=config is not valid JSON');
+  }
+
+  return validateObject(parsed);
+}
