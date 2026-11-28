@@ -55,12 +55,12 @@ test('doctor is registered as an available read-only inspection command', () => 
   assert.match(renderHelp(), /^- doctor \[available\]$/m);
 });
 
-test('command registry marks planned commands as unsupported and describes no side effects', () => {
-  assert.ok(COMMANDS.length > 0);
+test('command registry marks setup as an available local config writer', () => {
   const setup = COMMANDS.find((command) => command.name === 'setup');
   assert.ok(setup);
-  assert.equal(setup.status, 'planned');
-  assert.match(setup.effects, /no|none/i);
+  assert.equal(setup.status, 'available');
+  assert.equal(setup.inputs, 'configuration JSON string');
+  assert.match(setup.effects, /local config write/i);
 });
 
 test('unknown command error is actionable and uses the usage-error exit code', () => {

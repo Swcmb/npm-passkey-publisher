@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { effectiveConfigPath } from './config.js';
 import { routeCommand, type RouteContext, type RouteResult } from './commands.js';
 import { createLocalDoctorInputs } from './doctor-edge.js';
@@ -26,6 +26,7 @@ function defaultConfigRead(path: string): string | undefined {
 }
 
 export function runCli(args: readonly string[], sinks: CliSinks = defaultSinks()): number {
+  const isSetup = args[0] === 'setup' && args.length >= 2 && !['--help', '-h'].includes(args[1] ?? '');
   const isConfigValidate = args[0] === 'config' && args[1] === 'validate';
   const isDoctor = args[0] === 'doctor' && args.length === 1;
   // Only the two available read-only shapes may open a state backend. The canonical
@@ -35,7 +36,12 @@ export function runCli(args: readonly string[], sinks: CliSinks = defaultSinks()
     (args[0] === 'verify' && args.length === 2 && args[1] !== '--batch');
   const context: RouteContext | undefined = isStatusInspection
     ? createStatusRouteContext()
-    : isConfigValidate
+    : isSetup
+      ? {
+        configPath: effectiveConfigPath(process.env.NPM_PASSKEY_CONFIG_PATH),
+        configWrite: (path, text) => writeFileSync(path, text, 'utf8')
+      }
+      : isConfigValidate
       ? {
         configRead: defaultConfigRead,
         effectiveConfigPath: effectiveConfigPath()

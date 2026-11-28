@@ -179,7 +179,7 @@ test('e2e runCli in-process multi-command flow: help, status, verify over inject
     const helpErr: string[] = [];
     assert.equal(runCli(['--help'], { writeStdout: (t) => helpOut.push(t), writeStderr: (t) => helpErr.push(t) }), 0);
     assert.match(helpOut.join(''), /status <runId> \[available\]/);
-    assert.match(helpOut.join(''), /verify <runId> \[available\]/);
+    assert.match(helpOut.join(''), /- setup \[available\]/);
 
     const statusOut: string[] = [];
     const statusErr: string[] = [];

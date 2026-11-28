@@ -43,13 +43,6 @@ test('unknown command is a usage error with an actionable sanitized message', ()
   assert.match(result.stderr, /--help/);
 });
 
-test('known unsupported command exits 4 with a visible UNSUPPORTED message', () => {
-  const result = routeCommand(['setup']);
-  assert.equal(result.exitCode, EXIT_CODES.userActionRequired);
-  assert.match(result.stdout, /UNSUPPORTED: setup is planned but not implemented/);
-  assert.equal(result.stderr, '');
-});
-
 test('missing required argument is a usage error', () => {
   const result = routeCommand(['scan']);
   assert.equal(result.exitCode, EXIT_CODES.usageError);
@@ -72,7 +65,7 @@ test('operational failure maps to exit code 1', () => {
 });
 
 test('a reported side effect maps to operational failure', () => {
-  const result = routeCommand(['setup'], { ...NO_SIDE_EFFECTS, remoteWrites: 1 });
+  const result = routeCommand(['setup', '{}'], { ...NO_SIDE_EFFECTS, remoteWrites: 1 });
   assert.equal(result.exitCode, EXIT_CODES.operationalFailure);
   assert.match(result.stderr, /OPERATIONAL FAILURE/);
 });

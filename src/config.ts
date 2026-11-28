@@ -20,6 +20,27 @@ export interface Config {
 
 export type ConfigRead = (path: string) => string | undefined;
 
+const CONFIG_FIELD_ORDER = [
+  'schemaVersion',
+  'registryUrl',
+  'keepassCliPath',
+  'databasePath',
+  'entryReference',
+  'browserEngine',
+  'profilePolicy',
+  'providerPreference',
+  'publishMode',
+  'trustPermission',
+  'writeConcurrency'
+] as const;
+
+/** Serialize a validated config in the FR-C2 field order only. */
+export function serializeConfig(config: Config): string {
+  const ordered: Record<string, unknown> = {};
+  for (const field of CONFIG_FIELD_ORDER) ordered[field] = config[field];
+  return JSON.stringify(ordered, null, 2);
+}
+
 export type ConfigResult =
   | { ok: true; config: Config; effectiveConfigPath: string }
   | { ok: false; exitCode: number; error: string };
@@ -194,7 +215,8 @@ function validateObject(value: unknown): ConfigResult {
   };
 }
 
-export function effectiveConfigPath(): string {
+export function effectiveConfigPath(override?: string): string {
+  if (override !== undefined && override.length > 0) return override;
   const appData = redact(process.env.APPDATA ?? process.env.HOME ?? '');
   const separator = appData.endsWith('/') || appData.endsWith('\\') ? '' : '/';
   return `${appData}${separator}npm-passkey-publisher/config.json`;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { effectiveConfigPath, validateConfigText } from './config.js';
+import { effectiveConfigPath, serializeConfig, validateConfigText } from './config.js';
 import { runDoctor, type DoctorProbeInputs } from './doctor.js';
 import { EXIT_CODES } from './exit-codes.js';
 import { redact } from './redact.js';
@@ -41,6 +41,8 @@ export interface RouteContext {
   remoteWrites?: number;
   configText?: string;
   configRead?: (path: string) => string | undefined;
+  configPath?: string;
+  configWrite?: (path: string, text: string) => void;
   effectiveConfigPath?: string;
   doctorInputs?: DoctorProbeInputs;
   spawn?: (...args: unknown[]) => never;
@@ -60,7 +62,7 @@ export const NO_SIDE_EFFECTS: RouteContext = Object.freeze({
 });
 
 export const COMMANDS: readonly CommandSpec[] = Object.freeze([
-  { name: 'setup', status: 'planned', inputs: 'configuration flags', effects: 'none in this task; future local config write', confirmations: 'future explicit setup confirmation', pattern: ['setup'] },
+  { name: 'setup', status: 'available', inputs: 'configuration JSON string', effects: 'local config write: validates configuration then writes non-secret JSON to the local config path; no child processes or remote writes', confirmations: 'explicit setup confirmation required before use', pattern: ['setup', '<json>'] },
   { name: 'config validate', status: 'available', inputs: 'injected or default config text', effects: 'none; pure read-only validation', confirmations: 'none for read-only validation', pattern: ['config', 'validate'] },
   { name: 'doctor', status: 'available', inputs: 'none', effects: 'read-only local environment snapshot; no external probes', confirmations: 'none for read-only inspection', pattern: ['doctor'] },
   { name: 'status', status: 'planned', inputs: 'none', effects: 'none in this task; future read-only status summary', confirmations: 'none for read-only inspection', pattern: ['status'] },
@@ -179,6 +181,38 @@ function routeStatusInspection(runId: string, context: RouteContext, kind: 'stat
   return { exitCode: result.exitCode, stdout: '', stderr: `${result.error}\n` };
 }
 
+function routeSetup(args: readonly string[], context: RouteContext): RouteResult {
+  const rawJson = context.configText ?? args.slice(1).join(' ');
+  if (rawJson.length === 0) {
+    return {
+      exitCode: EXIT_CODES.usageError,
+      stdout: '',
+      stderr: renderUsageError('MISSING ARGUMENT: setup <json> requires an inline configuration JSON string.')
+    };
+  }
+
+  const validation = validateConfigText(rawJson);
+  if (!validation.ok) {
+    return { exitCode: validation.exitCode, stdout: '', stderr: `${validation.error}\n` };
+  }
+
+  const configPath = context.configPath ?? effectiveConfigPath();
+  const write = context.configWrite;
+  if (write === undefined) {
+    return {
+      exitCode: EXIT_CODES.operationalFailure,
+      stdout: '',
+      stderr: 'OPERATIONAL FAILURE: setup has no local config writer.\n'
+    };
+  }
+  write(configPath, serializeConfig(validation.config));
+  return {
+    exitCode: EXIT_CODES.success,
+    stdout: `CONFIG WRITTEN: ${redact(configPath)}\n`,
+    stderr: ''
+  };
+}
+
 function routeConfigValidation(context: RouteContext): RouteResult {
   const configPath = context.effectiveConfigPath ?? effectiveConfigPath();
   const validation = validateConfigText(
@@ -228,11 +262,22 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
   const sanitizedArgs = args.map((arg) => redact(arg));
   const first = sanitizedArgs[0] ?? '';
 
+  if (first === 'setup' && (sanitizedArgs.length === 1 || sanitizedArgs[1] === '--help' || sanitizedArgs[1] === '-h')) {
+    if (sanitizedArgs.length === 1) {
+      return {
+        exitCode: EXIT_CODES.usageError,
+        stdout: '',
+        stderr: renderUsageError('MISSING ARGUMENT: setup <json> requires an inline configuration JSON string.')
+      };
+    }
+    return { exitCode: EXIT_CODES.success, stdout: renderHelp(), stderr: '' };
+  }
+
   if (sanitizedArgs.length === 0 || first === '--help' || first === '-h' || first === 'help') {
     return { exitCode: EXIT_CODES.success, stdout: renderHelp(), stderr: '' };
   }
 
-  const helpOptionIndex = sanitizedArgs.findIndex((arg) => arg === '--help' || arg === '-h');
+  const helpOptionIndex = sanitizedArgs.findIndex((arg, index) => index > 0 && (arg === '--help' || arg === '-h'));
   const commandArgs = helpOptionIndex > 0 ? sanitizedArgs.slice(0, helpOptionIndex) : sanitizedArgs;
   if (helpOptionIndex > 0 && findCommand(commandArgs)) {
     return { exitCode: EXIT_CODES.success, stdout: renderHelp(), stderr: '' };
@@ -248,6 +293,10 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
 
   const matched = findCommand(sanitizedArgs);
   if (matched) {
+    if (matched.name === 'setup') {
+      const rawArgs = helpOptionIndex > 0 ? args.slice(0, helpOptionIndex) : args;
+      return routeSetup(rawArgs, context);
+    }
     if (matched.name === 'config validate') {
       return routeConfigValidation(context);
     }

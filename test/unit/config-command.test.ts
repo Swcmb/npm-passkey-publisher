@@ -4,12 +4,6 @@ import test from 'node:test';
 import { routeCommand } from '../../src/commands.js';
 import { EXIT_CODES } from '../../src/exit-codes.js';
 
-test('setup remains read-only and reports planned local config write', () => {
-  const result = routeCommand(['setup']);
-  assert.equal(result.exitCode, EXIT_CODES.userActionRequired);
-  assert.match(result.stdout, /UNSUPPORTED: setup is planned but not implemented/);
-});
-
 test('config validate accepts a valid injected config without side effects', () => {
   const result = routeCommand(['config', 'validate'], {
     configText: JSON.stringify({

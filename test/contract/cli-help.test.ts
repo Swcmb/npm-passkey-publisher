@@ -10,7 +10,6 @@ const CLI_PATH = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 const UNSUPPORTED_COMMANDS = [
-  ['setup'],
   ['auth', 'test'], ['auth', 'list'], ['exec', '--', 'view'],
   ['scan', '.'], ['batch', 'plan', 'manifest.json'],
   ['batch', 'run'], ['resume', 'run-1'], ['cancel', 'run-1'],
@@ -69,6 +68,13 @@ test('all planned and unsupported commands exit 4 with UNSUPPORTED and no side e
     assert.match(stdout, /UNSUPPORTED: .* is planned but not implemented/);
     assert.equal(stderr, '');
   }
+});
+
+test('setup reports missing JSON as a usage error through the real CLI', () => {
+  const { status, stdout, stderr } = runCli(['setup']);
+  assert.equal(status, 2);
+  assert.equal(stdout, '');
+  assert.match(stderr, /MISSING ARGUMENT: setup <json>/);
 });
 
 test('doctor runs a read-only local snapshot through the real CLI', () => {
