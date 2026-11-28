@@ -7,6 +7,7 @@ import { effectiveConfigPath } from './config.js';
 import { routeCommand, type RouteContext, type RouteResult } from './commands.js';
 import { createLocalDoctorInputs } from './doctor-edge.js';
 import { createExecRouteContext } from './exec-edge.js';
+import { createPublishRouteContext } from './publish-edge.js';
 import { createScanRouteContext } from './scan-edge.js';
 import {
   createBatchRunRouteContext,
@@ -65,6 +66,10 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
   const isExec = args[0] === 'exec' && args[1] === '--' && args.length >= 3;
   const isScan = args[0] === 'scan' && args.length >= 2 && !['--help', '-h'].includes(args[1] ?? '');
   const isBatchPlan = args[0] === 'batch' && args[1] === 'plan' && args.length === 3;
+  const isPublish = args[0] === 'publish'
+    && args.length === 3
+    && ['bootstrap', 'stage', 'direct'].includes(args[1] ?? '')
+    && !['--help', '-h'].includes(args[2] ?? '');
   // Only the four available read-only shapes may open the state backend, and
   // every one of them goes through the existing readOnly/fail-closed edge.
   const isNoArgStatus = args[0] === 'status' && args.length === 1;
@@ -93,6 +98,7 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
   if (isExec) return createExecRouteContext(args);
   if (isScan) return createScanRouteContext(args);
   if (isBatchPlan) return createBatchPlanRouteContext(args);
+  if (isPublish) return createPublishRouteContext(args);
   if (isBatchRun) return createBatchRunRouteContext(args, { approval: approvalFromEnv() });
   if (isResume) return createResumeRouteContext(args);
   if (isCancel) return createCancelRouteContext(args);

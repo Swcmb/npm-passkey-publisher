@@ -178,3 +178,17 @@ test('verify --batch without an id reports the canonical missing-argument usage 
   assert.match(viaCli.stderr, /MISSING ARGUMENT: verify --batch <id>/);
   assert.equal(viaCli.stdout, '');
 });
+
+test('publish bootstrap/stage/direct are available canonical shapes with a package-dir argument', () => {
+  for (const name of ['publish bootstrap', 'publish stage', 'publish direct']) {
+    const command = commandNamed(name);
+    assert.equal(command.status, 'available', name);
+    assert.deepEqual(command.pattern, ['publish', name.split(' ')[1], '<dir>']);
+    assert.match(command.effects, /recording|no remote write/i, name);
+    assert.doesNotMatch(command.effects, /none in this task/i, name);
+    assert.match(renderHelp(), new RegExp(`^- ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\[available\\]$`, 'm'));
+  }
+  const missing = routeCommand(['publish', 'bootstrap']);
+  assert.equal(missing.exitCode, EXIT_CODES.usageError);
+  assert.match(missing.stderr, /MISSING ARGUMENT: publish bootstrap/);
+});

@@ -32,6 +32,9 @@ test('help includes every documented command family with a status and high-level
   assert.match(help, /available|planned|unsupported/i);
   assert.match(help, /^- exec -- <npm args> \[available\]$/m);
   assert.match(help, /^- batch plan <manifest> \[available\]$/m);
+  assert.match(help, /^- publish bootstrap \[available\]$/m);
+  assert.match(help, /^- publish direct \[available\]$/m);
+  assert.match(help, /^- publish stage \[available\]$/m);
   assert.match(help, /Inputs:/);
   assert.match(help, /Effects:/);
   assert.match(help, /Confirmations:/);

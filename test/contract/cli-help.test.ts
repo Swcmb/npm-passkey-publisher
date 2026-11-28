@@ -16,7 +16,6 @@ const CLI_PATH = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 const UNSUPPORTED_COMMANDS = [
-  ['publish', 'bootstrap'], ['publish', 'direct'], ['publish', 'stage'],
   ['stage', 'list'], ['stage', 'inspect', 'stage-1'], ['stage', 'approve', 'stage-1'], ['stage', 'reject', 'stage-1'],
   ['trust', 'apply'], ['trust', 'list'], ['trust', 'verify', 'trust-1'], ['trust', 'revoke', 'trust-1'],
   ['workflow', 'generate'],
@@ -88,6 +87,9 @@ test('help variants and no arguments exit 0 with full command-family matrix', ()
     assert.match(stdout, /^- status \[available\]$/m);
     assert.match(stdout, /^- verify --batch <id> \[available\]$/m);
     assert.match(stdout, /^- exec -- <npm args> \[available\]$/m);
+    assert.match(stdout, /^- publish bootstrap \[available\]$/m);
+    assert.match(stdout, /^- publish direct \[available\]$/m);
+    assert.match(stdout, /^- publish stage \[available\]$/m);
     assert.doesNotMatch(stdout, /^- verify <runId> \[available\]$/m);
     assert.match(stdout, /Inputs:/);
     assert.match(stdout, /Effects:/);

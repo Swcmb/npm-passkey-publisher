@@ -12,6 +12,7 @@ import { planManifest, type PlanManifestRequest } from './manifest.js';
 import { runNpmExec, type NpmExecRequest } from './npm-exec.js';
 import { redact } from './redact.js';
 import { runScan, type ScanRequest } from './scan.js';
+import type { StageApprovalRecord } from './stage-boundaries.js';
 import {
   runStatus,
   runStatusOverview,
@@ -85,6 +86,21 @@ export interface SchedulerCancelReport {
   untouchedOperations: readonly SchedulerOperationView[];
 }
 
+/** Precomputed, already-redacted C-10 publish report rendered by the pure route. */
+export interface PublishReport {
+  mode: string;
+  state: string;
+  exitCode: number;
+  message: string;
+  stageId?: string;
+  approvalRecord?: StageApprovalRecord;
+  audit: readonly { step: string; detail: string }[];
+  writeAttempts: number;
+  realWrite: string;
+  manualGate: string;
+  note: string;
+}
+
 export interface RouteContext {
   childProcessesStarted?: number;
   browserLaunchesStarted?: number;
@@ -124,6 +140,12 @@ export interface RouteContext {
   cancelInputsError?: string;
   cancelInputsExitCode?: number;
   cancelResult?: SchedulerCancelReport;
+  /** C-10 publish routes: the edge precomputes every value; routes only render. */
+  publishResult?: PublishReport;
+  publishInputsError?: string;
+  publishInputsExitCode?: number;
+  /** Recording-only boundary call log; no real write is performed. */
+  publishCalls?: string[];
   /** Releases the writable state handle once the route result is produced. */
   disposeSchedulerBackend?: () => void;
   spawn?: (...args: unknown[]) => never;
@@ -162,9 +184,9 @@ export const COMMANDS: readonly CommandSpec[] = Object.freeze([
   { name: 'cancel <id>', status: 'available', inputs: 'stable run id', effects: 'durable local cancellation: queued operations become SKIPPED and no rollback is attempted', confirmations: 'explicit cancellation only; no rollback claimed', pattern: ['cancel', '<id>'] },
   { name: 'verify --batch <id>', status: 'available', inputs: 'stable batch run id from local durable state', effects: 'read-only postcondition verification over durable local state; a connected Registry gate is queried for observed postconditions with evidence source and time; without an observed read-back the outcome stays PENDING/UNKNOWN_OUTCOME and success is never stubbed', confirmations: 'none for read-only verification; unavailable read-back requires reconciliation (exit 4)', pattern: ['verify', '--batch', '<id>'] },
   { name: 'verify <runId>', status: 'available', inputs: 'stable run id', effects: 'read-only postcondition verification over persisted state; without a connected gate the real gate stays PENDING and success is never stubbed', confirmations: 'none for read-only verification', pattern: ['verify', '<runId>'], hidden: true, canonicalName: 'verify --batch <id>' },
-  { name: 'publish bootstrap', status: 'unsupported', inputs: 'package path and manifest', effects: 'none in this task; future Stage-first write', confirmations: 'future Stage-first risk confirmation', pattern: ['publish', 'bootstrap'] },
-  { name: 'publish direct', status: 'unsupported', inputs: 'package path and manifest', effects: 'none in this task; future direct publish write', confirmations: 'future separate direct-publish confirmation', pattern: ['publish', 'direct'] },
-  { name: 'publish stage', status: 'unsupported', inputs: 'package path and manifest', effects: 'none in this task; future Stage write', confirmations: 'future Stage publish confirmation', pattern: ['publish', 'stage'] },
+  { name: 'publish bootstrap', status: 'available', inputs: 'local package directory used only as a non-secret label for the recording-only candidate; evidence and confirmations arrive through the CLI edge', effects: 'prepares an in-memory frozen candidate and runs the pure Stage-first workflow with recording/trapping stage and registry boundaries; the default stops at NEEDS_USER_ACTION (exit 4) with zero writes; no remote write, no real npm publish, and no native Stage capability; real Stage writes stay a manual gate', confirmations: 'verified first-Stage placeholder consequence plus an explicit placeholderConsequence confirmation is required before any write; native npm-exec catalog entries remain unsupported', pattern: ['publish', 'bootstrap', '<dir>'] },
+  { name: 'publish direct', status: 'available', inputs: 'local package directory used only as a non-secret label for the recording-only candidate; evidence and confirmations arrive through the CLI edge', effects: 'prepares an in-memory frozen candidate and runs the pure direct-first workflow with a trapping write boundary and registry read-back stand-in; the default stops at NEEDS_USER_ACTION (exit 4) with zero writes; no remote write, no real npm publish, and no native direct-publish capability; real writes stay a manual gate', confirmations: 'direct-first requires an explicit mode choice and a separate directRisk confirmation before any write; native npm-exec catalog entries remain unsupported', pattern: ['publish', 'direct', '<dir>'] },
+  { name: 'publish stage', status: 'available', inputs: 'local package directory used only as a non-secret label for the recording-only candidate; evidence and confirmations arrive through the CLI edge', effects: 'prepares an in-memory frozen candidate and runs the pure Stage-first workflow with recording/trapping stage and registry boundaries; the public CLI treats each Stage publish as a possible first write and stops at NEEDS_USER_ACTION (exit 4) with zero writes; no remote write, no real npm publish, and no native Stage capability; real Stage writes stay a manual gate', confirmations: 'verified first-Stage placeholder consequence plus an explicit placeholderConsequence confirmation is required before any write; native npm-exec catalog entries remain unsupported', pattern: ['publish', 'stage', '<dir>'] },
   { name: 'stage list', status: 'planned', inputs: 'account and package context', effects: 'none in this task; future read-only Stage list', confirmations: 'none for read-only inspection', pattern: ['stage', 'list'] },
   { name: 'stage inspect', status: 'planned', inputs: 'Stage id or package reference', effects: 'none in this task; future read-only inspect', confirmations: 'none for read-only inspection', pattern: ['stage', 'inspect', '<id>'] },
   { name: 'stage approve', status: 'planned', inputs: 'Stage id and manifest digest', effects: 'none in this task; future Stage approval write', confirmations: 'future approval summary confirmation', pattern: ['stage', 'approve', '<id>'] },
@@ -566,6 +588,52 @@ function routeCancel(context: RouteContext): RouteResult {
   return { exitCode: EXIT_CODES.success, stdout: `${lines.join('\n')}\n`, stderr: '' };
 }
 
+/**
+ * C-10 publish routes. The edge builds the request, runs the pure workflow and
+ * precomputes a redacted report; this module only renders it. No process,
+ * registry, or filesystem write boundary is reachable from here.
+ */
+function routePublish(mode: 'bootstrap' | 'stage' | 'direct', context: RouteContext): RouteResult {
+  const label = `PUBLISH ${mode.toUpperCase()}`;
+  if (context.publishResult === undefined) {
+    const exitCode = context.publishInputsExitCode ?? EXIT_CODES.usageError;
+    const prefix = exitCode === EXIT_CODES.policyBlock
+      ? `${label} POLICY BLOCK`
+      : exitCode === EXIT_CODES.userActionRequired
+        ? `${label} NEEDS USER ACTION`
+        : `${label} USAGE ERROR`;
+    return {
+      exitCode,
+      stdout: '',
+      stderr: `${prefix}: ${redact(context.publishInputsError ?? 'no publish request was configured')}\nUse --help for command shapes.\n`
+    };
+  }
+  const result = context.publishResult;
+  const lines = [
+    `${label} RECORDING RESULT: state=${redact(result.state)} exitCode=${result.exitCode}`,
+    `message=${redact(result.message)}`,
+    ...(result.stageId === undefined ? [] : [`stageId=${redact(result.stageId)}`]),
+    `writeAttempts=${result.writeAttempts}`,
+    `realWrite=${redact(result.realWrite)}`,
+    `manualGate=${redact(result.manualGate)}`,
+    `note=${redact(result.note)}`,
+    ...result.audit.map((item) => `audit: step=${redact(item.step)} detail=${redact(item.detail)}`)
+  ];
+  return { exitCode: result.exitCode, stdout: `${lines.join('\n')}\n`, stderr: '' };
+}
+
+function routePublishBootstrap(context: RouteContext): RouteResult {
+  return routePublish('bootstrap', context);
+}
+
+function routePublishStage(context: RouteContext): RouteResult {
+  return routePublish('stage', context);
+}
+
+function routePublishDirect(context: RouteContext): RouteResult {
+  return routePublish('direct', context);
+}
+
 function findCommand(args: readonly string[]): CommandSpec | undefined {
   return COMMANDS.find((command) => matchPattern(command.pattern, args));
 }
@@ -625,6 +693,11 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
     return routeScan(context);
   }
 
+  // `publish <shape> --help` is help, not a package directory named --help.
+  if (first === 'publish' && sanitizedArgs.length === 3 && ['--help', '-h'].includes(sanitizedArgs[2] ?? '')) {
+    return { exitCode: EXIT_CODES.success, stdout: renderHelp(), stderr: '' };
+  }
+
   // `setup` accepts exactly one inline JSON argument. Extra arguments are a usage
   // error (consistent with `doctor extra`) rather than an unknown command, and the
   // path stays side-effect free without echoing the payload.
@@ -679,6 +752,15 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
     }
     if (matched.name === 'cancel <id>') {
       return routeCancel(context);
+    }
+    if (matched.name === 'publish bootstrap') {
+      return routePublishBootstrap(context);
+    }
+    if (matched.name === 'publish stage') {
+      return routePublishStage(context);
+    }
+    if (matched.name === 'publish direct') {
+      return routePublishDirect(context);
     }
     if (matched.name === 'status') {
       return routeStatusOverview(context);
