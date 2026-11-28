@@ -13,7 +13,7 @@ import {
   createCancelRouteContext,
   createResumeRouteContext
 } from './scheduler-edge.js';
-import { createStatusRouteContext } from './status-edge.js';
+import { createStatusOverviewInputs, createStatusRouteContext } from './status-edge.js';
 
 export interface CliSinks {
   writeStdout: (text: string) => void;
@@ -36,6 +36,12 @@ function defaultConfigRead(path: string): string | undefined {
 }
 
 const BATCH_APPROVAL_ENV = 'NPM_PASSKEY_BATCH_APPROVAL';
+const CONFIG_PATH_ENV = 'NPM_PASSKEY_CONFIG_PATH';
+
+/** The status overview reads config through the same explicit path boundary as setup. */
+function statusConfigRead(path: string): string | undefined {
+  return defaultConfigRead(process.env[CONFIG_PATH_ENV] || path);
+}
 
 /** The public CLI supplies approval only through an explicit injected env boundary. */
 function approvalFromEnv(): unknown {
@@ -59,13 +65,30 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
   const isExec = args[0] === 'exec' && args[1] === '--' && args.length >= 3;
   const isScan = args[0] === 'scan' && args.length >= 2 && !['--help', '-h'].includes(args[1] ?? '');
   const isBatchPlan = args[0] === 'batch' && args[1] === 'plan' && args.length === 3;
-  // Only the two available read-only shapes may open a state backend. The canonical
-  // no-argument status and verify --batch <id> shapes are planned and must stay side-effect free.
+  // Only the four available read-only shapes may open the state backend, and
+  // every one of them goes through the existing readOnly/fail-closed edge.
+  const isNoArgStatus = args[0] === 'status' && args.length === 1;
   const isStatusInspection =
+    isNoArgStatus ||
     (args[0] === 'status' && args.length === 2) ||
-    (args[0] === 'verify' && args.length === 2 && args[1] !== '--batch');
+    (args[0] === 'verify' && args.length === 2 && args[1] !== '--batch') ||
+    (args[0] === 'verify' && args[1] === '--batch' && args.length === 3);
 
-  if (isStatusInspection) return createStatusRouteContext();
+  if (isStatusInspection) {
+    const statusContext = createStatusRouteContext();
+    if (isNoArgStatus) {
+      // Edge-only snapshot building: pure validation plus local doctor inputs,
+      // no secret access, no process, no registry call, no writable store.
+      return {
+        ...statusContext,
+        statusOverview: createStatusOverviewInputs({
+          configRead: statusConfigRead,
+          doctorInputs: createLocalDoctorInputs()
+        })
+      };
+    }
+    return statusContext;
+  }
   if (isAuth) return createAuthRouteContext();
   if (isExec) return createExecRouteContext(args);
   if (isScan) return createScanRouteContext(args);

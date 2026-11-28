@@ -18,8 +18,8 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const UNSUPPORTED_COMMANDS = [
   ['publish', 'bootstrap'], ['publish', 'direct'], ['publish', 'stage'],
   ['stage', 'list'], ['stage', 'inspect', 'stage-1'], ['stage', 'approve', 'stage-1'], ['stage', 'reject', 'stage-1'],
-  ['trust', 'apply'], ['trust', 'list'], ['trust', 'verify', 'trust-1'], ['trust', 'revoke', 'trust-1'], ['status'],
-  ['verify', '--batch', 'batch-1'], ['workflow', 'generate'],
+  ['trust', 'apply'], ['trust', 'list'], ['trust', 'verify', 'trust-1'], ['trust', 'revoke', 'trust-1'],
+  ['workflow', 'generate'],
   ['token'], ['package'], ['profile']
 ];
 
@@ -85,7 +85,10 @@ test('help variants and no arguments exit 0 with full command-family matrix', ()
       assert.match(stdout, new RegExp(`^- ${escaped} \\[(${command.status})\\]$`, 'm'));
     }
     assert.match(stdout, /^- setup \[available\]$/m);
+    assert.match(stdout, /^- status \[available\]$/m);
+    assert.match(stdout, /^- verify --batch <id> \[available\]$/m);
     assert.match(stdout, /^- exec -- <npm args> \[available\]$/m);
+    assert.doesNotMatch(stdout, /^- verify <runId> \[available\]$/m);
     assert.match(stdout, /Inputs:/);
     assert.match(stdout, /Effects:/);
     assert.match(stdout, /Confirmations:/);
@@ -236,6 +239,23 @@ test('scheduler routes fail closed with exit 2 and never create a missing state 
   const statePath = join(directory, 'absent.db');
   try {
     for (const args of [['batch', 'run'], ['resume', 'run-1'], ['cancel', 'run-1']]) {
+      const result = runCli(args, { [STATUS_STATE_FILE_ENV]: statePath });
+      assert.equal(result.status, 2, JSON.stringify(args));
+      assert.equal(result.stdout, '');
+      assert.match(result.stderr, /USAGE ERROR/);
+      assertNoSentinels(result.stdout + result.stderr);
+    }
+    assert.equal(existsSync(statePath), false);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('canonical status and verify --batch fail closed with exit 2 and create no missing state database', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'npm-passkey-c9-cli-missing-'));
+  const statePath = join(directory, 'absent.db');
+  try {
+    for (const args of [['status'], ['verify', '--batch', 'batch-1']]) {
       const result = runCli(args, { [STATUS_STATE_FILE_ENV]: statePath });
       assert.equal(result.status, 2, JSON.stringify(args));
       assert.equal(result.stdout, '');

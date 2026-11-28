@@ -278,6 +278,44 @@ export class SchedulerStore {
     return rows.map((row) => row['run_id'] as string);
   }
 
+  /** Read-only account references for the C-9 no-argument status overview. */
+  public listAccountReferences(): Array<{
+    account: string;
+    registryUrl: string;
+    lastRunId?: string;
+    firstSeenAt?: string;
+  }> {
+    const rows = this.connection
+      .prepare('SELECT account, registry_url, last_run_id, first_seen_at FROM account_references ORDER BY first_seen_at, account')
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((row) => ({
+      account: row['account'] as string,
+      registryUrl: row['registry_url'] as string,
+      ...(row['last_run_id'] === null ? {} : { lastRunId: row['last_run_id'] as string }),
+      firstSeenAt: row['first_seen_at'] as string
+    }));
+  }
+
+  /** Read-only Trust records for the C-9 no-argument status overview. */
+  public listTrustConfigs(): Array<{
+    packageName: string;
+    repository?: string;
+    workflow?: string;
+    lastAppliedAt?: string;
+    lastRunId?: string;
+  }> {
+    const rows = this.connection
+      .prepare('SELECT package_name, repository, workflow, last_applied_at, last_run_id FROM trust_configs ORDER BY package_name')
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((row) => ({
+      packageName: row['package_name'] as string,
+      ...(row['repository'] === null ? {} : { repository: row['repository'] as string }),
+      ...(row['workflow'] === null ? {} : { workflow: row['workflow'] as string }),
+      ...(row['last_applied_at'] === null ? {} : { lastAppliedAt: row['last_applied_at'] as string }),
+      ...(row['last_run_id'] === null ? {} : { lastRunId: row['last_run_id'] as string })
+    }));
+  }
+
   public setRunStatus(runId: string, status: RunStatus): void {
     assertNoSecret(runId, 'runId');
     if (!(RUN_STATUSES as readonly string[]).includes(status)) {

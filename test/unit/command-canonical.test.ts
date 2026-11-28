@@ -61,8 +61,7 @@ test('canonical planned commands fail closed with no side effects', () => {
     ['stage reject', ['stage', 'reject', 'stage-1']],
     ['trust list', ['trust', 'list']],
     ['trust verify', ['trust', 'verify', 'trust-1']],
-    ['trust revoke', ['trust', 'revoke', 'trust-1']],
-    ['verify --batch <id>', ['verify', '--batch', 'batch-1']]
+    ['trust revoke', ['trust', 'revoke', 'trust-1']]
   ];
   for (const [name, args] of canonicalPlanned) {
     const command = commandNamed(name);
@@ -112,42 +111,49 @@ test('help matrix exactly reflects visible registry entries including status inp
   }
 });
 
-test('canonical no-argument status fails closed without contacting a status backend', () => {
+test('canonical no-argument status is available and fails closed without a local state backend', () => {
   const command = commandNamed('status');
-  assert.equal(command.status, 'planned');
-  assert.match(command.effects, /none/i);
+  assert.equal(command.status, 'available');
+  assert.match(command.effects, /read-only/i);
+  assert.doesNotMatch(command.effects, /none in this task/i);
+  const help = renderHelp();
+  assert.match(help, /^- status \[available\]$/m);
   const result = routeCommand(['status']);
-  assert.equal(result.exitCode, EXIT_CODES.userActionRequired);
-  assert.match(result.stdout, /UNSUPPORTED: status is planned but not implemented/);
-  assert.equal(result.stderr, '');
+  assert.equal(result.exitCode, EXIT_CODES.usageError);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /STATUS USAGE ERROR:/);
   const viaCli = cli(['status']);
-  assert.equal(viaCli.exitCode, EXIT_CODES.userActionRequired);
-  assert.match(viaCli.stdout, /UNSUPPORTED: status is planned but not implemented/);
-  assert.equal(viaCli.stderr, '');
+  assert.equal(viaCli.exitCode, EXIT_CODES.usageError);
+  assert.equal(viaCli.stdout, '');
+  assert.match(viaCli.stderr, /STATUS USAGE ERROR:/);
 });
 
-test('verify --batch is a planned no-side-effect command while verify runId remains available', () => {
+test('verify --batch is available while the legacy verify runId alias stays hidden', () => {
   const batch = commandNamed('verify --batch <id>');
   const run = commandNamed('verify <runId>');
-  assert.equal(batch.status, 'planned');
+  assert.equal(batch.status, 'available');
+  assert.match(batch.effects, /read-only/i);
+  assert.doesNotMatch(batch.effects, /none in this task/i);
   assert.equal(run.status, 'available');
   assert.equal(run.hidden, true);
   assert.equal(run.canonicalName, 'verify --batch <id>');
-  assert.match(batch.effects, /none/i);
+  const help = renderHelp();
+  assert.match(help, /^- verify --batch <id> \[available\]$/m);
+  assert.doesNotMatch(help, /^- verify <runId> \[available\]$/m);
   const batchResult = routeCommand(['verify', '--batch', 'batch-1']);
-  assert.equal(batchResult.exitCode, EXIT_CODES.userActionRequired);
-  assert.match(batchResult.stdout, /UNSUPPORTED: verify --batch <id> is planned but not implemented/);
-  assert.equal(batchResult.stderr, '');
+  assert.equal(batchResult.exitCode, EXIT_CODES.usageError);
+  assert.equal(batchResult.stdout, '');
+  assert.match(batchResult.stderr, /VERIFY USAGE ERROR:/);
   const viaCli = cli(['verify', '--batch', 'batch-1']);
-  assert.equal(viaCli.exitCode, EXIT_CODES.userActionRequired);
-  assert.match(viaCli.stdout, /UNSUPPORTED: verify --batch <id> is planned but not implemented/);
-  assert.equal(viaCli.stderr, '');
+  assert.equal(viaCli.exitCode, EXIT_CODES.usageError);
+  assert.equal(viaCli.stdout, '');
+  assert.match(viaCli.stderr, /VERIFY USAGE ERROR:/);
 });
 
 test('legacy verify runId shape stays routable but is hidden from canonical help', () => {
   const help = renderHelp();
   assert.ok(!/^- verify <runId> \[available\]$/m.test(help));
-  assert.match(help, /^- verify --batch <id> \[planned\]$/m);
+  assert.match(help, /^- verify --batch <id> \[available\]$/m);
   const result = routeCommand(['verify', 'run-1']);
   assert.equal(result.exitCode, EXIT_CODES.usageError);
   assert.match(result.stderr, /VERIFY USAGE ERROR:/);

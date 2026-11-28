@@ -361,6 +361,248 @@ export function runStatus(runId: string, options: StatusWorkflowOptions): Status
 }
 
 /**
+ * C-9 no-argument status overview. The pure core reads only already-injected
+ * non-secret snapshots; it has no file, process, registry or credential
+ * boundary of its own. An absent snapshot is reported as UNAVAILABLE, never
+ * as an empty success: the overall verdict stays DEGRADED (exit 4), and a
+ * config policy block (exit 3) is preserved.
+ */
+
+export interface StatusOverviewAccount {
+  account: string;
+  registryUrl: string;
+  lastRunId?: string;
+  firstSeenAt?: string;
+}
+
+export interface StatusOverviewTrustEntry {
+  packageName: string;
+  repository?: string;
+  workflow?: string;
+  lastAppliedAt?: string;
+  lastRunId?: string;
+}
+
+/** Optional read-only extensions supplied by the durable scheduler store. */
+export interface StatusOverviewReadModel extends StatusReadModel {
+  listRunIds?(): readonly string[];
+  listAccountReferences?(): readonly StatusOverviewAccount[];
+  listTrustConfigs?(): readonly StatusOverviewTrustEntry[];
+}
+
+export interface StatusOverviewConfig {
+  state: 'AVAILABLE' | 'UNAVAILABLE' | 'INVALID' | 'REJECTED';
+  evidenceSource: EvidenceSource | 'none';
+  at: string;
+  registryUrl?: string;
+  publishMode?: string;
+  trustPermission?: string;
+  writeConcurrency?: number;
+  detail?: string;
+  exitCode?: number;
+}
+
+export interface StatusOverviewCredential {
+  name: string;
+  state: string;
+  evidence: string;
+  at: string;
+  detail?: string;
+}
+
+export interface StatusOverviewEdgeInputs {
+  config: StatusOverviewConfig;
+  credentials: readonly StatusOverviewCredential[];
+}
+
+export interface StatusOverviewRun {
+  runId: string;
+  batchId: string;
+  account: string;
+  status: string;
+  updatedAt: string;
+}
+
+export interface StatusOverviewReport {
+  kind: 'status-overview';
+  overall: 'AVAILABLE' | 'DEGRADED';
+  evidenceSource: 'local';
+  generatedAt: string;
+  accounts: StatusOverviewAccount[];
+  config: StatusOverviewConfig;
+  credentials: StatusOverviewCredential[];
+  runs: StatusOverviewRun[];
+  trust: {
+    state: 'AVAILABLE' | 'UNAVAILABLE';
+    entries: StatusOverviewTrustEntry[];
+    evidenceSource: EvidenceSource | 'none';
+    at: string;
+  };
+  degraded: string[];
+}
+
+export interface StatusOverviewOptions {
+  readModel: StatusOverviewReadModel;
+  config?: StatusOverviewConfig;
+  credentials?: readonly StatusOverviewCredential[];
+  clock?: StatusClock;
+}
+
+export type StatusOverviewResult =
+  | { ok: true; report: StatusOverviewReport; output: string; exitCode: number }
+  | { ok: false; error: string; exitCode: number };
+
+function renderStatusOverviewOutput(report: StatusOverviewReport): string {
+  const sectionState = (name: string): string => report.degraded.includes(name) ? 'UNAVAILABLE' : 'AVAILABLE';
+  const lines: string[] = [
+    `STATUS OVERVIEW: overall=${report.overall} config=${sectionState('config')} ` +
+    `credentials=${sectionState('credentials')} accounts=${sectionState('accounts')} ` +
+    `runs=${sectionState('runs')} trust=${report.trust.state} ` +
+    `evidenceSource=${report.evidenceSource} generatedAt=${report.generatedAt}`
+  ];
+  const config = report.config;
+  if (config.state === 'AVAILABLE') {
+    lines.push(
+      `config state=AVAILABLE registry=${config.registryUrl ?? ''} publishMode=${config.publishMode ?? ''} ` +
+      `trustPermission=${config.trustPermission ?? ''} writeConcurrency=${config.writeConcurrency ?? ''} ` +
+      `evidence=${config.evidenceSource}@${config.at}`
+    );
+  } else {
+    lines.push(
+      `config state=${config.state} evidence=${config.evidenceSource}@${config.at}` +
+      (config.detail === undefined ? '' : ` detail=${config.detail}`)
+    );
+  }
+  for (const account of report.accounts) {
+    lines.push(
+      `account account=${account.account} registry=${account.registryUrl} ` +
+      `lastRunId=${account.lastRunId ?? ''} evidence=local@${account.firstSeenAt ?? report.generatedAt}`
+    );
+  }
+  if (report.accounts.length === 0) {
+    lines.push(`account state=NONE evidence=local@${report.generatedAt}`);
+  }
+  for (const credential of report.credentials) {
+    lines.push(
+      `credential ${credential.name} state=${credential.state} evidence=${credential.evidence}@${credential.at}` +
+      (credential.detail === undefined ? '' : ` detail=${credential.detail}`)
+    );
+  }
+  for (const run of report.runs) {
+    lines.push(
+      `batch run ${run.runId} status=${run.status} account=${run.account} batchId=${run.batchId} ` +
+      `evidence=local@${run.updatedAt}`
+    );
+  }
+  lines.push(
+    `trust state=${report.trust.state} entries=${report.trust.entries.length} ` +
+    `evidence=${report.trust.evidenceSource}@${report.trust.at}`
+  );
+  for (const entry of report.trust.entries) {
+    lines.push(
+      `trust entry package=${entry.packageName} repository=${entry.repository ?? ''} ` +
+      `workflow=${entry.workflow ?? ''} lastAppliedAt=${entry.lastAppliedAt ?? ''} ` +
+      `lastRunId=${entry.lastRunId ?? ''} evidence=local@${entry.lastAppliedAt ?? report.generatedAt}`
+    );
+  }
+  if (report.degraded.length > 0) lines.push(`degraded=${report.degraded.join(',')}`);
+  lines.push('note: no remote reads or writes; all evidence is local or candidate');
+  return lines.join('\n');
+}
+
+export function runStatusOverview(options: StatusOverviewOptions): StatusOverviewResult {
+  try {
+    const clock = options.clock ?? systemStatusClock();
+    const generatedAt = clock.now().toISOString();
+    const model = options.readModel;
+    const degraded: string[] = [];
+
+    const config = options.config;
+    if (config === undefined || config.state !== 'AVAILABLE') degraded.push('config');
+    if ((options.credentials?.length ?? 0) === 0) degraded.push('credentials');
+
+    let accounts: StatusOverviewAccount[];
+    try {
+      accounts = [...(model.listAccountReferences?.() ?? [])];
+      if (model.listAccountReferences === undefined) degraded.push('accounts');
+    } catch {
+      accounts = [];
+      degraded.push('accounts');
+    }
+
+    let runs: StatusOverviewRun[];
+    try {
+      runs = (model.listRunIds?.() ?? []).flatMap((runId) => {
+        const run = model.getRun(runId);
+        return run === undefined ? [] : [{
+          runId: run.runId,
+          batchId: run.batchId,
+          account: run.account,
+          status: run.status,
+          updatedAt: run.updatedAt
+        }];
+      });
+      if (model.listRunIds === undefined) degraded.push('runs');
+    } catch {
+      runs = [];
+      degraded.push('runs');
+    }
+
+    let trust: StatusOverviewReport['trust'];
+    try {
+      const entries = model.listTrustConfigs?.();
+      if (entries === undefined) {
+        degraded.push('trust');
+        trust = { state: 'UNAVAILABLE', entries: [], evidenceSource: 'none', at: generatedAt };
+      } else {
+        trust = {
+          state: 'AVAILABLE',
+          entries: [...entries],
+          evidenceSource: 'local',
+          at: generatedAt
+        };
+      }
+    } catch {
+      degraded.push('trust');
+      trust = { state: 'UNAVAILABLE', entries: [], evidenceSource: 'none', at: generatedAt };
+    }
+
+    const overall = degraded.length === 0 ? 'AVAILABLE' : 'DEGRADED';
+    const report = deepRedact<StatusOverviewReport>({
+      kind: 'status-overview',
+      overall,
+      evidenceSource: 'local',
+      generatedAt,
+      accounts,
+      config: config ?? {
+        state: 'UNAVAILABLE',
+        evidenceSource: 'none',
+        at: generatedAt,
+        detail: 'no local config snapshot was supplied'
+      },
+      credentials: [...(options.credentials ?? [])],
+      runs,
+      trust,
+      degraded
+    });
+    const output = redact(renderStatusOverviewOutput(report));
+    const exitCode = config?.exitCode === EXIT_CODES.policyBlock
+      ? EXIT_CODES.policyBlock
+      : overall === 'AVAILABLE'
+        ? EXIT_CODES.success
+        : EXIT_CODES.userActionRequired;
+    return { ok: true, report, output, exitCode };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      ok: false,
+      error: redact(`status overview read failed: ${message}`),
+      exitCode: EXIT_CODES.usageError
+    };
+  }
+}
+
+/**
  * States whose writes never completed a verified publish — including FAILED
  * and NEEDS_USER_ACTION — so no digest check applies and the check label is
  * NOT_REQUIRED; the run-level FAILED verdict is still derived from the

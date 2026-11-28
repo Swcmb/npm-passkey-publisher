@@ -14,9 +14,12 @@ import { redact } from './redact.js';
 import { runScan, type ScanRequest } from './scan.js';
 import {
   runStatus,
+  runStatusOverview,
   systemStatusClock,
   verifyRun,
-  type StatusReadModel
+  type StatusOverviewEdgeInputs,
+  type StatusOverviewReadModel,
+  type VerifyGate
 } from './status-workflow.js';
 
 export type CommandStatus = 'available' | 'planned' | 'unsupported';
@@ -125,9 +128,13 @@ export interface RouteContext {
   disposeSchedulerBackend?: () => void;
   spawn?: (...args: unknown[]) => never;
   registry?: { publish?: (...args: unknown[]) => never; write?: (...args: unknown[]) => never };
-  statusBackend?: StatusReadModel;
+  statusBackend?: StatusOverviewReadModel;
   statusBackendError?: string;
   statusDebug?: boolean;
+  /** Non-secret config/credential snapshots for the no-argument status route. */
+  statusOverview?: StatusOverviewEdgeInputs;
+  /** Optional Registry read-back gate; absent means real postconditions stay PENDING. */
+  verifyGate?: VerifyGate;
   /** Releases the read-only state handle once the route result is produced. */
   disposeStatusBackend?: () => void;
 }
@@ -143,7 +150,7 @@ export const COMMANDS: readonly CommandSpec[] = Object.freeze([
   { name: 'setup', status: 'available', inputs: 'configuration JSON string', effects: 'local config write: validates configuration then writes non-secret JSON to the local config path; no child processes or remote writes', confirmations: 'none; inline JSON is the explicit configuration', pattern: ['setup', '<json>'] },
   { name: 'config validate', status: 'available', inputs: 'injected or default config text', effects: 'none; pure read-only validation', confirmations: 'none for read-only validation', pattern: ['config', 'validate'] },
   { name: 'doctor', status: 'available', inputs: 'none', effects: 'read-only local environment snapshot; no external probes', confirmations: 'none for read-only inspection', pattern: ['doctor'] },
-  { name: 'status', status: 'planned', inputs: 'none', effects: 'none in this task; future read-only status summary', confirmations: 'none for read-only inspection', pattern: ['status'] },
+  { name: 'status', status: 'available', inputs: 'none', effects: 'read-only local overview of account references, validated non-secret config, candidate credential availability, batch runs and Trust records; evidence source and time per section; no remote writes, child processes or secret values', confirmations: 'none for read-only inspection; unavailable local snapshots degrade the report to DEGRADED (exit 4) instead of claiming success', pattern: ['status'] },
   { name: 'status <runId>', status: 'available', inputs: 'stable run id', effects: 'read-only status aggregation over persisted local state; no remote operations', confirmations: 'none for read-only inspection', pattern: ['status', '<runId>'] },
   { name: 'auth test', status: 'available', inputs: 'none; built-in constructed challenge observations', effects: 'read-only local classifier and routing self-check; no child process, browser, credential access, registry call, or real WebAuthn ceremony; real npm WebAuthn challenge stays an explicit user-started manual gate', confirmations: 'none for the read-only self-test; real WebAuthn challenge requires a separate explicit user-started manual gate', pattern: ['auth', 'test'] },
   { name: 'auth list', status: 'available', inputs: 'none', effects: 'read-only provider type inventory from local directory constants; no secret values read, no child processes, no remote writes', confirmations: 'none for read-only inspection', pattern: ['auth', 'list'] },
@@ -153,7 +160,7 @@ export const COMMANDS: readonly CommandSpec[] = Object.freeze([
   { name: 'batch run', status: 'available', inputs: 'approval boundaries supplied by NPM_PASSKEY_BATCH_APPROVAL or programmatically', effects: 'durable local run record only: no authenticated ceremony, registry write, child process, or remote write from the public CLI; real scheduler execution stays programmatic-only', confirmations: 'unexpired capability bound to manifest hash, operation set, and candidate artifact digest; realExecution stays PENDING with a manual gate', pattern: ['batch', 'run'] },
   { name: 'resume <id>', status: 'available', inputs: 'stable run id', effects: 'read-only reconciliation report over durable local state with an injected synchronous registry boundary; no blind retry and no remote write from the public CLI', confirmations: 'UNKNOWN_OUTCOME stays unresolved when the registry is unavailable; non-repeatable operations are listed for explicit user action', pattern: ['resume', '<id>'] },
   { name: 'cancel <id>', status: 'available', inputs: 'stable run id', effects: 'durable local cancellation: queued operations become SKIPPED and no rollback is attempted', confirmations: 'explicit cancellation only; no rollback claimed', pattern: ['cancel', '<id>'] },
-  { name: 'verify --batch <id>', status: 'planned', inputs: 'stable batch id', effects: 'none in this task; future read-only batch verification', confirmations: 'none for read-only verification', pattern: ['verify', '--batch', '<id>'] },
+  { name: 'verify --batch <id>', status: 'available', inputs: 'stable batch run id from local durable state', effects: 'read-only postcondition verification over durable local state; a connected Registry gate is queried for observed postconditions with evidence source and time; without an observed read-back the outcome stays PENDING/UNKNOWN_OUTCOME and success is never stubbed', confirmations: 'none for read-only verification; unavailable read-back requires reconciliation (exit 4)', pattern: ['verify', '--batch', '<id>'] },
   { name: 'verify <runId>', status: 'available', inputs: 'stable run id', effects: 'read-only postcondition verification over persisted state; without a connected gate the real gate stays PENDING and success is never stubbed', confirmations: 'none for read-only verification', pattern: ['verify', '<runId>'], hidden: true, canonicalName: 'verify --batch <id>' },
   { name: 'publish bootstrap', status: 'unsupported', inputs: 'package path and manifest', effects: 'none in this task; future Stage-first write', confirmations: 'future Stage-first risk confirmation', pattern: ['publish', 'bootstrap'] },
   { name: 'publish direct', status: 'unsupported', inputs: 'package path and manifest', effects: 'none in this task; future direct publish write', confirmations: 'future separate direct-publish confirmation', pattern: ['publish', 'direct'] },
@@ -252,7 +259,46 @@ function routeStatusInspection(runId: string, context: RouteContext, kind: 'stat
       clock: systemStatusClock(),
       debug: context.statusDebug === true
     })
-    : verifyRun(runId, { readModel: context.statusBackend, clock: systemStatusClock() });
+    : verifyRun(runId, {
+      readModel: context.statusBackend,
+      clock: systemStatusClock(),
+      ...(context.verifyGate === undefined ? {} : { gate: context.verifyGate })
+    });
+  if (result.ok) {
+    return { exitCode: result.exitCode, stdout: `${result.output}\n`, stderr: '' };
+  }
+  return { exitCode: result.exitCode, stdout: '', stderr: `${result.error}\n` };
+}
+
+/**
+ * C-9 no-argument status route. A missing state backend is a fail-closed
+ * usage error; an available backend plus injected non-secret snapshots produce
+ * a truthful overview whose degraded sections keep exit 4 (or exit 3 for a
+ * config secret policy block) rather than a stubbed success.
+ */
+function routeStatusOverview(context: RouteContext): RouteResult {
+  if (context.statusBackend === undefined) {
+    const detail = context.statusBackendError ??
+      `no state file configured; set ${STATUS_STATE_FILE_ENV} to the scheduler state database path`;
+    return {
+      exitCode: EXIT_CODES.usageError,
+      stdout: '',
+      stderr: renderUsageError(`STATUS USAGE ERROR: ${detail}`)
+    };
+  }
+  if (context.statusOverview === undefined) {
+    return {
+      exitCode: EXIT_CODES.usageError,
+      stdout: '',
+      stderr: renderUsageError('STATUS USAGE ERROR: no local status overview snapshots were configured')
+    };
+  }
+  const result = runStatusOverview({
+    readModel: context.statusBackend,
+    config: context.statusOverview.config,
+    credentials: context.statusOverview.credentials,
+    clock: systemStatusClock()
+  });
   if (result.ok) {
     return { exitCode: result.exitCode, stdout: `${result.output}\n`, stderr: '' };
   }
@@ -634,8 +680,14 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
     if (matched.name === 'cancel <id>') {
       return routeCancel(context);
     }
+    if (matched.name === 'status') {
+      return routeStatusOverview(context);
+    }
     if (matched.name === 'status <runId>') {
       return routeStatusInspection(sanitizedArgs[1] as string, context, 'status');
+    }
+    if (matched.name === 'verify --batch <id>') {
+      return routeStatusInspection(sanitizedArgs[2] as string, context, 'verify');
     }
     if (matched.name === 'verify <runId>') {
       return routeStatusInspection(sanitizedArgs[1] as string, context, 'verify');
