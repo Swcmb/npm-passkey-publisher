@@ -9,17 +9,20 @@ docs/phase-gates.md
 docs/public-file-allowlist.txt
 docs/roadmap.md
 docs/source-notice-template.txt
+docs/superpowers/plans/2026-11-29-auth-broker-totp.md
 docs/superpowers/plans/2026-11-29-keepass-real-adapter.md
 docs/superpowers/plans/2026-11-29-npm-pty-runner.md
 eslint.config.mjs
 package-lock.json
 package.json
+project-context/specs/auth-broker-totp-spec.md
 project-context/specs/keepass-real-adapter-spec.md
 project-context/specs/npm-pty-runner-spec.md
 project-context/specs/production-implementation-spec.md
 scripts/benchmark-doctor.ts
 scripts/check-license.ts
 scripts/check-public-hygiene.ts
+src/auth-broker.ts
 src/auth-edge.ts
 src/auth.ts
 src/batch-plan-edge.ts
@@ -64,6 +67,7 @@ src/trust-evidence.ts
 src/trust-workflow.ts
 src/webauthn-bridge.ts
 src/workflow-edge.ts
+test/contract/auth-broker-contract.test.ts
 test/contract/auth-contract.test.ts
 test/contract/batch-plan-contract.test.ts
 test/contract/batch-run-contract.test.ts
@@ -118,6 +122,7 @@ test/integration/npm-pty-runner.integration.test.ts
 test/integration/scheduler-restart.integration.test.ts
 test/integration/stage-workflow.integration.test.ts
 test/phase-gates/stage-gates.test.ts
+test/security/auth-broker-security.test.ts
 test/security/auth-security.test.ts
 test/security/batch-plan-security.test.ts
 test/security/batch-run-security.test.ts
@@ -142,6 +147,7 @@ test/security/trust-cli-security.test.ts
 test/security/trust-workflow-security.test.ts
 test/security/webauthn-bridge-security.test.ts
 test/security/workflow-cli-security.test.ts
+test/unit/auth-broker.test.ts
 test/unit/auth.test.ts
 test/unit/capability.test.ts
 test/unit/challenge-router.test.ts

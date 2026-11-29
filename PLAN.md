@@ -55,6 +55,7 @@
 - 2026-11-29 · K3 · full 11-gate green (unit 348, contract 185, integration 25, security 169, webauthn 9, phase-gates 4, e2e 47, lint/typecheck/license/public-hygiene OK) · commit `a33de10` · independent review APPROVED · OCR 0 reviewable (all doc/test files, excluded by defaults; host-agent + reviewer covered)
 - 2026-11-29 · Final spec fix · contract 185/185 · commit `021146f` (removed remaining fabricated keepassxc-cli argv tokens)
 - 2026-11-29 · C-16 baseline check · `git ls-tree HEAD` vs baseline allowlist → 4 tracked files missing (PLAN.md, SDD plan, 2 specs); reproduced failure at `970f580`; fixed in K2 allowlist backfill.
+- 2026-11-29 · Task 6b TOTP Broker · spec round 1 FAIL → round 2 PASS; RED 3 files fail → GREEN 15/15 → full 11-gate chain exit 0 (unit 358, contract 193, integration 25+1 skip, security 179, webauthn 9, phase-gates 4, e2e 47, lint/typecheck/license/hygiene OK); OCR PASS · commit `091d65b` (local, not pushed).
 - 2026-11-29 · Whole-branch final review · READY TO MERGE (final-auditor, 0 Critical/High; 11-gate all green re-run). One Medium doc-consistency finding (phase-gates.md:17/:101 stale "KeePassXC unverified") → fixed in the follow-up commit below.
 - 2026-11-29 · Docs consistency fix · docs/phase-gates.md:17/:101 aligned to "keyfile-only local read integration-tested; password-bearing + real-service PENDING"; PLAN.md review statuses unified to APPROVED.
 
@@ -75,5 +76,5 @@
 - Full 11-gate: chain exit 0 — lint/typecheck OK; unit 358/358; contract 193/193; integration 25 pass + 1 opt-in skip; security 179/179; webauthn:contract 9/9; phase-gates 4/4; e2e 47/47; check:license + check:public-hygiene OK (6 new files staged; allowlist missing=0/stale=0).
 - OCR: PASS (Non-DSH Delegation Mode; 1 genuine reviewable `src/auth-broker.ts`; 0 Critical/High/Medium/Low). Evidence: `.superpowers/sdd/cce/review-task6b-auth-broker.txt`.
 - Truth labels: this boundary = `Real TOTP credential-to-code computation boundary (contract/unit/security tested; real-cli TOTP read PENDING)`; live npm 2FA challenge / PTY stdin injection / WebAuthn / Registry writes = `PENDING`.
-- Commit: PENDING (local, next step) · Push: PENDING · PR: none (external writes require explicit authorization).
+- Commit: `091d65b` (local, not pushed) · Push: PENDING · PR: none (external writes require explicit authorization).
 - Next deferred task: PTY stdin writer + npm-output OTP challenge detector (live npm 2FA ceremony), then Passkey/WebAuthn bridge.
