@@ -45,7 +45,7 @@
 - [x] Implement (opt-in `probeMode: local`, offline default)
 - Verification: `npm run test:integration && npm run test:unit && npm run test:security && npm run test:contract && npm run lint && npm run typecheck`
 - Commit: `e9d4e7d` (feat(doctor): [AI] add bounded opt-in real environment probes)
-- Push: `origin/feat/production-integration @ e9d4e7d` (routine push)
+- Push: `origin/feat/production-integration @ 0e80d8f` (routine push; final head after docs hash backfill)
 - Unresolved: none
 
 ### Task 4 — GitHub Actions CI
@@ -69,3 +69,4 @@
 |---|---|---|---|
 | 2026-11-29 | 1b73e67 | Task 1 catalog shapes | origin/feat/production-integration @ 1b73e67 |
 | 2026-11-29 | 4c12ac0 | Task 2 OIDC stage publish | origin/feat/production-integration @ 4c12ac0 |
+| 2026-11-29 | e9d4e7d | Task 3 doctor bounded probes | origin/feat/production-integration @ 0e80d8f |
