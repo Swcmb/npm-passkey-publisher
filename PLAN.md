@@ -130,4 +130,6 @@
 - 集成测试门控: `webauthn-playwright-real.integration.test.ts` 用检测结果决定 channel 与 skip reason，标题动态生成；CI 设 `NPM_PASSKEY_SKIP_REAL_BROWSER=1` → `EXPLICIT_SKIP`（hosted runner **配置为**不跑真实浏览器仪式，hosted 实际行为待绿跑确认），本机有 Edge 时两个真实用例仍执行。
 - TDD: RED（模块缺失 ERR_MODULE_NOT_FOUND，fail 1）→ GREEN（unit 11/11，integration 27 pass / 1 skip，两个真实 Edge 用例通过）。
 - 证据边界: CI 绿标 = Contract-only static gate，不是 real-service evidence；CI **配置为**让真实浏览器测试 `EXPLICIT_SKIP`（hosted 观测待确认），真实 npm challenge / KeePassXC passkey / Registry 写仍 PENDING/BLOCKED。
-- 待回填: 全量 11-gate、OCR、commit/push/PR 状态。
+- 全量 11-gate（Node 24.22.2 / npm 11.19.1，本机有 Edge）: 11 pass / 0 fail — lint/typecheck OK；unit 392、contract 209、integration 27 pass + 1 skip（两个真实 Edge 用例执行）、security 199、webauthn:contract 9、phase-gates 4、e2e 47；check:license + check:public-hygiene OK。
+- OCR: Non-DSH local `ocr` v1.14.4 Delegation Mode；pass 1 FAIL（H1/M1/M2/L1/L2/L3）→ 修复 → pass 2 PASS（2 Low）→ 再修复（PLAN 计数、DEVNOTES 变量表、pathDirectories 宿主分隔符）→ pass 3 **PASS，0 findings**；evidence `.superpowers/sdd/cce/review-task10-ci-baseline.txt`（gitignored）。
+- Commit: `dce40ce` · Push: done（`ci-baseline` remote verified `dce40ce2c3b53355630099b4f03fdaf4211d7f79`）· PR: **#17 OPEN**（stacked，base `agent/task-9-playwright-real-webauthn`）。
