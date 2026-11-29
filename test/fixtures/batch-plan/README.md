@@ -1,6 +1,7 @@
-# batch plan fixture
+# Batch-plan fixture
 
-Offline read-only contract fixture for `batch plan <manifest>`. It contains no
-secret values and authorizes no remote operation: the manifest is read locally,
-validated, hashed canonically and reported as a dry run. No npm pack, child
-process, registry call or write is performed.
+This fixture is used by the offline contract tests for `npm-passkey batch plan`.
+
+The manifest is intentionally local and contains no credentials or secret values. The test reads it, validates the schema, calculates a canonical manifest hash, classifies operation risk, and renders a dry-run plan.
+
+The fixture does not authorize an operation. It does not start a child process, contact npm or a Registry, read KeePassXC, launch a browser, or perform a write.
