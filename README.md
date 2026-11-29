@@ -247,9 +247,9 @@ The next development work should be ordered by dependency and risk, rather than 
 | P1 | Real npm Stage and Trusted Publisher lifecycle | Current Stage/Trust workflows are recording-only | Live disposable-package Stage lifecycle and npm Trust discovery/mutation evidence |
 | P1 | OIDC workflow file installation and end-to-end run | workflow generate returns YAML only; no file is written and no Actions run is performed | Write reviewed workflow to a selected path, validate it, then run a GitHub-hosted Stage-only OIDC test |
 | P1 | Installable CLI distribution | package.json is private and has no bin entry | Add a safe package entrypoint, packaging tests, npm pack verification, and a release plan |
-| P1 | Automated CI | No .github/workflows directory exists in the current tree | CI runs lint, typecheck, every test suite, license and public-hygiene checks on pull requests |
+| P1 | CI with real-service gates | `.github/workflows/ci.yml` runs the full local gate on Linux/Windows; no real Registry/OIDC gate is wired | Add opt-in real npm Registry/OIDC gate jobs to the existing CI workflow |
 | P2 | Remaining npm command families | Most package/profile/token/team/organization shapes are unsupported | Add each operation only with versioned upstream evidence, risk classification and contract + real tests |
-| P2 | Cross-platform support | Only one Windows reference environment is measured | Windows/macOS/Linux test matrix with real KeePassXC and browser coverage |
+| P2 | Cross-platform support | Linux and Windows are covered by the CI full gate; macOS is still unmeasured | Add macOS matrix with real KeePassXC and browser coverage |
 | P2 | Release and upgrade lifecycle | No installable release artifact or compatibility migration policy exists | Reproducible release artifact, version policy, upgrade tests and rollback notes |
 
 A practical next milestone is **one end-to-end authenticated read-only npm operation**, followed by one controlled Stage write against a disposable package. This validates the real process, KeePassXC, and WebAuthn boundaries before enabling destructive or bulk operations.

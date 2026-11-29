@@ -96,7 +96,7 @@ The design separates workflow logic from external adapters. Preserve that seam w
 
 - The visible CLI registry contains 44 command shapes; README is synchronized by test/contract/docs-truth.test.ts.
 - Six hidden compatibility aliases are not part of canonical help.
-- The managed npm catalog contains 24 shapes: three supported and 21 unsupported. Supported means contract-tested argument shape, not a live npm invocation.
+- The managed npm catalog declares 23 entries with 24 exact shapes: three entries are supported and 20 are unsupported (the trust apply entry declares two concrete shapes). Supported means contract-tested argument shape, not a live npm invocation.
 - auth list displays provider types; it does not inspect or export stored credentials.
 - auth test tests local classification and routing; it does not authenticate.
 - exec -- uses a recording runner at the public boundary.
@@ -104,7 +104,7 @@ The design separates workflow logic from external adapters. Preserve that seam w
 - resume reports reconciliation; it does not replay unknown operations.
 - publish, stage and trust routes use recording/trapping boundaries. realWrite=NONE and real-service gates remain PENDING.
 - workflow generate returns a YAML template; it does not write the file or run GitHub Actions.
-- The repository currently has no .github/workflows directory.
+- The repository has `.github/workflows/ci.yml` running the full local gate on Linux and Windows; real Registry/OIDC gates remain PENDING.
 - package.json is marked private and does not expose a package bin command.
 
 For exact command arguments and user-facing effects, read npm run cli -- --help and keep README's command tables synchronized.

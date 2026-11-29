@@ -71,3 +71,12 @@
 | 2026-11-29 | 4c12ac0 | Task 2 OIDC stage publish | origin/feat/production-integration @ 4c12ac0 |
 | 2026-11-29 | e9d4e7d | Task 3 doctor bounded probes (+ cf319bf Windows npm probe fix) | origin/feat/production-integration @ cf319bf |
 | 2026-11-29 | c5f4d60 | Task 4 CI workflow (+ e460f98 cross-platform test fix) | origin/feat/production-integration @ 09ba0b6 |
+| 2026-11-29 | e22b3ae | Final minor accuracy + least-privilege fixes | origin/feat/production-integration @ e22b3ae |
+| 2026-11-29 | 1e09699 | Final-fix: reconcile feature status + tighten review findings | origin/feat/production-integration @ 1e09699 (CI run 46239100718 success both OSes) |
+
+## Final verification (2026-11-29)
+- Full local gate at head 1e09699: 11 commands pass, 782 tests / 0 fail (unit 349, contract 187, integration 22, security 164, webauthn 9, phase-gates 4, e2e 47).
+- CI run 46239100718 (head 1e09699): success on ubuntu-latest + windows-latest.
+- Final whole-branch review round 1 (a841b70..e22b3ae): Important finding = docs truth drift; fixed by 1e09699.
+- Final whole-branch review round 2 (a841b70..1e09699): pending independent auditor.
+- Mandatory OCR gate: Non-DSH local Delegation Mode; final fix 2/2 reviewable files clean; docs/test excluded files covered by full gate.

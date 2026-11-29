@@ -202,13 +202,13 @@ Current catalog truth:
 
 - 44 visible CLI command shapes are documented in README and compared with generated help.
 - The visible command registry includes available, planned and unsupported shapes; availability describes only the declared local/recording boundary.
-- The managed npm execution catalog currently has three supported contract-tested shapes and 21 unsupported shapes.
+- The managed npm execution catalog declares 23 entries with 24 exact shapes: three entries are supported for contract execution and 20 are unsupported (the trust apply entry declares two concrete shapes).
 - Hidden aliases are intentionally omitted from canonical help.
 - No public command currently performs a real authenticated npm Registry write.
 
 Additional missing release gates:
 
-- Add GitHub Actions CI; the current repository tree does not contain .github/workflows.
+- Extend the existing Linux/Windows CI workflow with real-service gates; the current workflow runs only the local gate.
 - Add a package bin entry and define whether/when the package becomes publishable; package.json currently has private: true.
 - Add an installation/upgrade/release test.
 - Run real integration coverage on supported OS and tool versions.
