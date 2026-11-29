@@ -38,7 +38,10 @@ test('help includes every documented command family with a status and high-level
   for (const name of ['stage list', 'stage inspect', 'stage approve', 'stage reject']) {
     assert.match(help, new RegExp(`^- ${name} \\[available\\]$`, 'm'), name);
   }
-  for (const alias of ['inspect', 'approve', 'reject']) {
+  for (const name of ['trust apply <package>', 'trust list', 'trust verify <package>', 'trust revoke <package>']) {
+    assert.match(help, new RegExp(`^- ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\[available\\]$`, 'm'), name);
+  }
+  for (const alias of ['inspect', 'approve', 'reject', 'list', 'revoke']) {
     assert.doesNotMatch(help, new RegExp(`^- ${alias} \\[`, 'm'), alias);
   }
   assert.match(help, /experimental-only-unsupported/);

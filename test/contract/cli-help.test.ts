@@ -16,7 +16,6 @@ const CLI_PATH = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 const UNSUPPORTED_COMMANDS = [
-  ['trust', 'apply'], ['trust', 'list'], ['trust', 'verify', 'trust-1'], ['trust', 'revoke', 'trust-1'],
   ['workflow', 'generate'],
   ['token'], ['package'], ['profile']
 ];
@@ -92,7 +91,10 @@ test('help variants and no arguments exit 0 with full command-family matrix', ()
     for (const name of ['stage list', 'stage inspect', 'stage approve', 'stage reject']) {
       assert.match(stdout, new RegExp(`^- ${name} \\[available\\]$`, 'm'), name);
     }
-    for (const alias of ['inspect', 'approve', 'reject']) {
+    for (const name of ['trust apply <package>', 'trust list', 'trust verify <package>', 'trust revoke <package>']) {
+      assert.match(stdout, new RegExp(`^- ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\[available\\]$`, 'm'), name);
+    }
+    for (const alias of ['inspect', 'approve', 'reject', 'list', 'revoke']) {
       assert.doesNotMatch(stdout, new RegExp(`^- ${alias} \\[`, 'm'), alias);
     }
     assert.match(stdout, /experimental-only-unsupported/);

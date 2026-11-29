@@ -10,10 +10,10 @@ const CANONICAL_NAMES = [
   'stage inspect',
   'stage approve',
   'stage reject',
-  'trust apply',
+  'trust apply <package>',
   'trust list',
-  'trust verify',
-  'trust revoke',
+  'trust verify <package>',
+  'trust revoke <package>',
   'verify --batch <id>'
 ] as const;
 
@@ -55,34 +55,54 @@ test('canonical command registry contains the HTML section 12 shapes', () => {
 
 test('canonical planned commands fail closed with no side effects', () => {
   const canonicalPlanned: Array<[string, string[]]> = [
-    ['trust list', ['trust', 'list']],
-    ['trust verify', ['trust', 'verify', 'trust-1']],
-    ['trust revoke', ['trust', 'revoke', 'trust-1']]
+    ['workflow generate', ['workflow', 'generate']],
+    ['token', ['token']],
+    ['package', ['package']],
+    ['profile', ['profile']]
   ];
   for (const [name, args] of canonicalPlanned) {
     const command = commandNamed(name);
-    assert.equal(command.status, 'planned', `${name} must not claim an implementation`);
-    assert.match(command.effects, /none/i);
+    assert.notEqual(command.status, 'available', `${name} must not claim an implementation`);
     const result = routeCommand(args);
     assert.equal(result.exitCode, EXIT_CODES.userActionRequired, name);
-    assert.match(result.stdout, new RegExp(`UNSUPPORTED: ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} is planned but not implemented`));
+    assert.match(result.stdout, new RegExp(`UNSUPPORTED: ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} is (planned|unsupported) but not implemented`));
     assert.equal(result.stderr, '');
   }
 });
 
 test('legacy bare-word aliases route to canonical commands but stay out of canonical help', () => {
-  const planned: Array<[string, string, string[]]> = [
-    ['list', 'trust list', ['list']],
-    ['revoke', 'trust revoke', ['revoke']]
+  const aliases: Array<[string, string]> = [
+    ['list', 'trust list'],
+    ['revoke', 'trust revoke <package>']
   ];
   const help = renderHelp();
-  for (const [alias, canonical, args] of planned) {
+  for (const [alias, canonical] of aliases) {
     assert.ok(!COMMANDS.some((command) => command.name === alias && !command.hidden), `${alias} must be hidden`);
     assert.ok(!new RegExp(`^- ${alias} \\[`, 'm').test(help), `${alias} leaked into help`);
     assert.match(help, new RegExp(`^- ${canonical.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\[`, 'm'));
+  }
+});
+
+test('trust lifecycle commands are available canonical shapes; hidden word aliases migrate too', () => {
+  const shapes: Array<[string, string[]]> = [
+    ['trust apply <package>', ['trust', 'apply', 'pkg']],
+    ['trust list', ['trust', 'list']],
+    ['trust verify <package>', ['trust', 'verify', 'pkg']],
+    ['trust revoke <package>', ['trust', 'revoke', 'pkg']]
+  ];
+  for (const [name, args] of shapes) {
+    const command = commandNamed(name);
+    assert.equal(command.status, 'available', name);
+    assert.doesNotMatch(command.effects, /none in this task/i, name);
     const result = routeCommand(args);
-    assert.equal(result.exitCode, EXIT_CODES.userActionRequired, alias);
-    assert.match(result.stdout, new RegExp(`UNSUPPORTED: ${canonical.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} is planned but not implemented`));
+    assert.doesNotMatch(result.stdout, /UNSUPPORTED/, name);
+  }
+  for (const alias of ['list', 'revoke']) {
+    const command = commandNamed(alias);
+    assert.equal(command.status, 'available', alias);
+    assert.equal(command.hidden, true, alias);
+    assert.equal(command.canonicalName, `trust ${alias}`, alias);
+    assert.doesNotMatch(renderHelp(), new RegExp(`^- ${alias} \\[`, 'm'), alias);
   }
 });
 

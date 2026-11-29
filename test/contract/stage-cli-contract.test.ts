@@ -369,8 +369,11 @@ test('registry marks stage lifecycle commands available and keeps npm-exec catal
     assert.equal(command.hidden, true, name);
     assert.equal(command.canonicalName, `stage ${name}`, name);
   }
+  // C-12 turned the bare `list` alias into the available hidden Trust list alias.
   const bareList = COMMANDS.find((candidate) => candidate.name === 'list');
-  assert.equal(bareList?.status, 'planned', 'bare list belongs to C-12');
+  assert.equal(bareList?.status, 'available', 'bare list is the hidden Trust list alias as of C-12');
+  assert.equal(bareList?.hidden, true, 'bare list stays hidden');
+  assert.equal(bareList?.canonicalName, 'trust list');
 
   const help = renderHelp();
   for (const name of Object.keys(shapes)) {
