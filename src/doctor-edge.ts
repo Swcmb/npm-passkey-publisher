@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import type { Config } from './config.js';
 import {
+  createRealDoctorInputs,
   type DoctorProbeInputs,
   type DoctorProbeResult
 } from './doctor.js';
@@ -143,5 +145,18 @@ export function createLocalDoctorInputs(
       'run the separately authorized real challenge gate',
       'candidate'
     )
+  };
+}
+
+/** Offline inputs by default; opt-in real results overlay only probed components. */
+export function createDoctorInputs(
+  config: Config,
+  env: EdgeEnvironment = process.env,
+  nodeVersion: string = process.version,
+  nodePath: string = process.execPath
+): DoctorProbeInputs {
+  return {
+    ...createLocalDoctorInputs(env, nodeVersion, nodePath),
+    ...createRealDoctorInputs(config)
   };
 }

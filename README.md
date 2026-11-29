@@ -11,7 +11,7 @@ npm-passkey-publisher is an experimental local-first project for safer npm authe
 | Area | Current implementation | Evidence boundary |
 | --- | --- | --- |
 | CLI and configuration | Command registry, help, config validation, local setup | Local execution + contract tests |
-| Environment inspection | Local environment snapshot and compatibility evidence model | Local/contract; external components are not probed |
+| Environment inspection | Local snapshot plus opt-in bounded local process probes and compatibility evidence model | Local/integration; probes off by default, no network or credential access |
 | Package scan | Local package preflight and sanitized inventory | Local/contract |
 | Authentication | Provider inventory and challenge-routing self-test | Contract only; no real authentication ceremony |
 | KeePassXC | Injectable, read-only adapter boundary | Contract only; no live KDBX operation verified |
@@ -64,6 +64,8 @@ Other operating systems and versions remain unverified. KeePassXC CLI, a real br
     npm run cli -- auth test
 
 The repository does not currently define a package bin entry and package.json has private: true. Therefore the supported invocation is npm run cli -- ... from a checkout; npm-passkey is not yet an installable global command.
+
+The `doctor` command is offline by default and spawns no process. Add `"probeMode": "local"` to the validated config to opt into bounded version probes of node, npm, KeePassXC CLI, chrome, and git. Each probe uses `execFileSync` without a shell and a 5-second timeout; it records `source=<command>; observedAt=<ISO>` evidence, never reads credentials, and never calls the network. A failed probe (for example `chrome --version` on Windows) is reported as `NOT_CONFIGURED` with `probeFailed: true`. These checks are local-process evidence only, not real-service verification.
 
 ### Run checks
 
@@ -119,7 +121,7 @@ Every write-capable command below is local/recording-only. The public CLI curren
 | --- | --- | --- |
 | `setup` | available | Validates and writes non-secret local JSON configuration |
 | `config validate` | available | Pure read-only config validation |
-| `doctor` | available | Read-only local environment snapshot; no external component probes |
+| `doctor` | available | Read-only local snapshot; opt-in bounded local version probes via config `probeMode: "local"` |
 | `status` | available | Read-only local overview of configuration, account references, batch runs and Trust records |
 | `status <runId>` | available | Read-only status aggregation over persisted local state |
 | `auth test` | available | Local challenge-classifier and routing self-test; no browser or authentication ceremony |

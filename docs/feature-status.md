@@ -18,7 +18,7 @@ This page describes the behavior present in the repository, not the eventual pro
 |---|---|---|---|
 | CLI registry and help | 44 visible command shapes are registered and routed | Local + contract | Keep README matrix synchronized with generated help |
 | Setup and config validation | Writes validated non-secret local JSON and validates configuration | Local + contract | Add guided setup only when the configuration model is stable |
-| Doctor | Builds an offline snapshot from provided observations; public command performs no external probes | Local + contract | Connect bounded OS, Node/npm, KeePassXC, browser, and Registry probes |
+| Doctor | Offline snapshot by default; opt-in bounded local version probes (node/npm/KeePassXC CLI/chrome/git) with 5s timeout, no shell, no network, no credential access | Local + integration | Real-service verification remains out of scope; Registry/auth probes still pending |
 | Status and verify | Reads local persisted state and reports missing external evidence as PENDING/unknown | Local + contract | Connect real postcondition and evidence sources |
 | Auth provider inventory | Lists provider types and runs a local challenge-classifier self-check | Local + contract | Connect provider implementations and real npm challenge flow |
 | KeePassXC | Injectable read-only adapter and secure-input policy are modeled | Contract only | Run real CLI against an isolated test KDBX; verify unlock and approved field reads |

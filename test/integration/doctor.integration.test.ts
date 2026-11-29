@@ -4,6 +4,7 @@ import test from 'node:test';
 import * as doctorModule from '../../src/doctor.js';
 import * as edgeModule from '../../src/doctor-edge.js';
 import { routeCommand, type RouteContext } from '../../src/commands.js';
+import type { Config } from '../../src/config.js';
 import { EXIT_CODES } from '../../src/exit-codes.js';
 
 type DoctorState =
@@ -41,10 +42,17 @@ type DoctorProbeInputs = Record<DoctorComponentName, DoctorProbeResult>;
 interface DoctorApi {
   DOCTOR_COMPONENT_NAMES: readonly DoctorComponentName[];
   EMPTY_COMPATIBILITY_REGISTRY: readonly unknown[];
+  createRealDoctorInputs(config: Config): Partial<DoctorProbeInputs>;
 }
 
 interface EdgeApi {
   createLocalDoctorInputs(
+    env?: Record<string, string | undefined>,
+    nodeVersion?: string,
+    nodePath?: string
+  ): DoctorProbeInputs;
+  createDoctorInputs(
+    config: Config,
     env?: Record<string, string | undefined>,
     nodeVersion?: string,
     nodePath?: string
@@ -163,4 +171,34 @@ test('edge inputs are derived from environment only and never invoke external pr
   assert.equal(inputs.passkeyMetadata.state, 'NEEDS_USER_ACTION');
   assert.equal(inputs.credentialChallenge.state, 'NEEDS_USER_ACTION');
   assert.equal(inputs.credentialChallenge.evidence, 'candidate');
+});
+
+test('real probes report node version with evidence', () => {
+  const inputs = doctor.createRealDoctorInputs({ probeMode: 'local' } as unknown as Config);
+  const node = inputs.node;
+  assert.ok(node);
+  assert.equal(node.state, 'READY');
+  assert.match(node.detail, new RegExp(process.version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(node.evidence ?? '', /^source=.*observedAt=\d{4}-\d{2}-\d{2}T/);
+  assert.deepEqual(Object.keys(inputs).sort(), ['browser', 'git', 'keepassCli', 'node', 'npm']);
+});
+
+test('offline mode performs no process spawn', () => {
+  const inputs = doctor.createRealDoctorInputs({} as unknown as Config);
+  assert.deepEqual(inputs, {});
+  assert.deepEqual(doctor.createRealDoctorInputs({ probeMode: 'offline' } as unknown as Config), {});
+});
+
+test('doctor inputs overlay real probes only when opted in', () => {
+  const env = {
+    npm_config_user_agent: 'npm/12.1.0 node/v24.1.0',
+    npm_execpath: 'C:/npm-cli.js',
+    npm_config_registry: 'https://registry.example.invalid/'
+  };
+  const offline = edge.createDoctorInputs({} as unknown as Config, env, 'v24.22.2', 'C:/node.exe');
+  assert.deepEqual(offline, edge.createLocalDoctorInputs(env, 'v24.22.2', 'C:/node.exe'));
+
+  const optedIn = edge.createDoctorInputs({ probeMode: 'local' } as unknown as Config, env, 'v24.22.2', 'C:/node.exe');
+  assert.match(optedIn.node.detail, new RegExp(process.version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.equal(optedIn.registry.detail, offline.registry.detail);
 });

@@ -16,6 +16,8 @@ export interface Config {
   publishMode: string;
   trustPermission: string;
   writeConcurrency: number;
+  /** Opt-in doctor probe boundary; omission means offline. */
+  probeMode?: 'offline' | 'local';
 }
 
 export type ConfigRead = (path: string) => string | undefined;
@@ -31,7 +33,8 @@ const CONFIG_FIELD_ORDER = [
   'providerPreference',
   'publishMode',
   'trustPermission',
-  'writeConcurrency'
+  'writeConcurrency',
+  'probeMode'
 ] as const;
 
 /** Serialize a validated config in the FR-C2 field order only. */
@@ -56,7 +59,8 @@ const ALLOWED_KEYS = new Set([
   'providerPreference',
   'publishMode',
   'trustPermission',
-  'writeConcurrency'
+  'writeConcurrency',
+  'probeMode'
 ]);
 
 const SECRET_KEY_PATTERN = /(password|passwd|token|otp|privatekey|secret|cookie|assertion|credential|apikey|accesstoken|refreshtoken|bearer)/i;
@@ -67,7 +71,8 @@ const ENUMS: Record<string, readonly string[]> = {
   profilePolicy: ['managed', 'isolated'],
   providerPreference: ['passkey', 'external'],
   publishMode: ['stage', 'direct'],
-  trustPermission: ['stage-only', 'publish']
+  trustPermission: ['stage-only', 'publish'],
+  probeMode: ['offline', 'local']
 };
 
 const DEFAULTS = Object.freeze({
@@ -190,6 +195,9 @@ function validateObject(value: unknown): ConfigResult {
       value[field] = DEFAULTS[field as keyof typeof DEFAULTS];
     }
     const enumValue = value[field];
+    // probeMode is optional: omission means offline and must stay undefined so
+    // serialized configs for existing files remain byte-identical.
+    if (field === 'probeMode' && enumValue === undefined) continue;
     if (typeof enumValue !== 'string' || !allowed.includes(enumValue)) {
       return failure(
         EXIT_CODES.usageError,

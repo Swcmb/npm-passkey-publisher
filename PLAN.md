@@ -42,8 +42,8 @@
 - Unresolved: none
 
 ### Task 3 — Doctor real bounded probes
-- [ ] Implement (opt-in `probeMode: local`, offline default)
-- Verification: `npm run test:integration && npm run test:unit && npm run test:security`
+- [x] Implement (opt-in `probeMode: local`, offline default)
+- Verification: `npm run test:integration && npm run test:unit && npm run test:security && npm run test:contract && npm run lint && npm run typecheck`
 - Commit: _pending_
 - Push: _pending_
 - Unresolved: none
