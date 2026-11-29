@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { validateConfigText } from '../../src/config.js';
+import { serializeConfig, validateConfigText } from '../../src/config.js';
 import { EXIT_CODES } from '../../src/exit-codes.js';
 
 const VALID_CONFIG = {
@@ -43,6 +43,27 @@ test('valid versioned config is accepted with effective defaults addressed', () 
     assert.equal(typeof result.effectiveConfigPath, 'string');
     assert.ok(result.effectiveConfigPath.length > 0);
   }
+});
+
+test('serializeConfig emits exactly the FR-C2 non-secret field set', () => {
+  const result = parse(JSON.stringify(VALID_CONFIG));
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  const serialized = serializeConfig(result.config);
+  assert.deepEqual(Object.keys(JSON.parse(serialized)), [
+    'schemaVersion',
+    'registryUrl',
+    'keepassCliPath',
+    'databasePath',
+    'entryReference',
+    'browserEngine',
+    'profilePolicy',
+    'providerPreference',
+    'publishMode',
+    'trustPermission',
+    'writeConcurrency'
+  ]);
+  assert.ok(!serialized.includes('token'));
 });
 
 test('malformed JSON is rejected as a usage error without exposing raw input', () => {

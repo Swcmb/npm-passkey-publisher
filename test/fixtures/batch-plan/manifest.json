@@ -1,0 +1,43 @@
+{
+  "manifestVersion": 1,
+  "batchId": "batch-plan-fixture",
+  "registry": {
+    "url": "https://registry.npmjs.org/",
+    "account": "fixture-publisher"
+  },
+  "packages": [
+    {
+      "path": "./packages/core",
+      "identity": {
+        "name": "@fixture/core",
+        "version": "1.0.0"
+      }
+    }
+  ],
+  "operations": [
+    {
+      "id": "op-version",
+      "catalogId": "npm-version",
+      "package": "@fixture/core",
+      "dependsOn": []
+    },
+    {
+      "id": "op-publish",
+      "catalogId": "npm-publish",
+      "package": "@fixture/core",
+      "dependsOn": ["op-version"],
+      "status": "planned"
+    }
+  ],
+  "modes": {
+    "interactive": false,
+    "publishMode": "stage"
+  },
+  "review": {
+    "requestedBy": "release-engineer",
+    "reviewedBy": "reviewer",
+    "summary": "offline read-only contract fixture",
+    "confirmedAt": "2026-01-01T00:00:00.000Z",
+    "note": "no secrets and no remote writes"
+  }
+}

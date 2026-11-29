@@ -1,9 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { createAuthRouteContext } from './auth-edge.js';
+import { createBatchPlanRouteContext } from './batch-plan-edge.js';
 import { effectiveConfigPath } from './config.js';
 import { routeCommand, type RouteContext, type RouteResult } from './commands.js';
 import { createLocalDoctorInputs } from './doctor-edge.js';
-import { createStatusRouteContext } from './status-edge.js';
+import { createExecRouteContext } from './exec-edge.js';
+import { createPublishRouteContext } from './publish-edge.js';
+import { createScanRouteContext } from './scan-edge.js';
+import {
+  createStageApproveRouteContext,
+  createStageInspectRouteContext,
+  createStageListRouteContext,
+  createStageRejectRouteContext
+} from './stage-edge.js';
+import {
+  createBatchRunRouteContext,
+  createCancelRouteContext,
+  createResumeRouteContext
+} from './scheduler-edge.js';
+import { createStatusOverviewInputs, createStatusRouteContext } from './status-edge.js';
+import {
+  createTrustApplyRouteContext,
+  createTrustListRouteContext,
+  createTrustRevokeRouteContext,
+  createTrustVerifyRouteContext
+} from './trust-edge.js';
+import { createWorkflowGenerateRouteContext } from './workflow-edge.js';
 
 export interface CliSinks {
   writeStdout: (text: string) => void;
@@ -25,20 +49,116 @@ function defaultConfigRead(path: string): string | undefined {
   }
 }
 
-export function runCli(args: readonly string[], sinks: CliSinks = defaultSinks()): number {
+const BATCH_APPROVAL_ENV = 'NPM_PASSKEY_BATCH_APPROVAL';
+const CONFIG_PATH_ENV = 'NPM_PASSKEY_CONFIG_PATH';
+
+/** The status overview reads config through the same explicit path boundary as setup. */
+function statusConfigRead(path: string): string | undefined {
+  return defaultConfigRead(process.env[CONFIG_PATH_ENV] || path);
+}
+
+/** The public CLI supplies approval only through an explicit injected env boundary. */
+function approvalFromEnv(): unknown {
+  const raw = process.env[BATCH_APPROVAL_ENV];
+  if (raw === undefined || raw === '') return undefined;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+function buildRouteContext(args: readonly string[]): RouteContext | undefined {
+  const isSetup = args[0] === 'setup' && args.length >= 2 && !['--help', '-h'].includes(args[1] ?? '');
   const isConfigValidate = args[0] === 'config' && args[1] === 'validate';
+  const isBatchRun = args[0] === 'batch' && args[1] === 'run' && args.length === 2;
+  const isResume = args[0] === 'resume' && args.length === 2;
+  const isCancel = args[0] === 'cancel' && args.length === 2;
   const isDoctor = args[0] === 'doctor' && args.length === 1;
-  const isStatusInspection = (args[0] === 'status' || args[0] === 'verify') && args.length === 2;
-  const context: RouteContext | undefined = isStatusInspection
-    ? createStatusRouteContext()
-    : isConfigValidate
-      ? {
-        configRead: defaultConfigRead,
-        effectiveConfigPath: effectiveConfigPath()
+  const isAuth = args[0] === 'auth' && (args[1] === 'list' || args[1] === 'test');
+  const isExec = args[0] === 'exec' && args[1] === '--' && args.length >= 3;
+  const isScan = args[0] === 'scan' && args.length >= 2 && !['--help', '-h'].includes(args[1] ?? '');
+  const isBatchPlan = args[0] === 'batch' && args[1] === 'plan' && args.length === 3;
+  const isPublish = args[0] === 'publish'
+    && args.length === 3
+    && ['bootstrap', 'stage', 'direct'].includes(args[1] ?? '')
+    && !['--help', '-h'].includes(args[2] ?? '');
+  const isStageList = args[0] === 'stage' && args[1] === 'list' && args.length === 2;
+  const isStageWithId = (operation: 'inspect' | 'approve' | 'reject'): boolean => (
+    (args[0] === 'stage' && args[1] === operation && args.length === 3 && !['--help', '-h'].includes(args[2] ?? ''))
+    || (args[0] === operation && args.length === 2 && !['--help', '-h'].includes(args[1] ?? ''))
+  );
+  const isTrustList = (args[0] === 'trust' && args[1] === 'list' && args.length === 2)
+    || (args[0] === 'list' && args.length === 1);
+  const isTrustWithPackage = (operation: 'apply' | 'verify' | 'revoke'): boolean => (
+    (args[0] === 'trust' && args[1] === operation && args.length === 3 && !['--help', '-h'].includes(args[2] ?? ''))
+    || (args[0] === operation && args.length === 2 && !['--help', '-h'].includes(args[1] ?? ''))
+  );
+  const isWorkflowGenerate = args[0] === 'workflow' && args[1] === 'generate' && args.length === 2;
+  // Only the four available read-only shapes may open the state backend, and
+  // every one of them goes through the existing readOnly/fail-closed edge.
+  const isNoArgStatus = args[0] === 'status' && args.length === 1;
+  const isStatusInspection =
+    isNoArgStatus ||
+    (args[0] === 'status' && args.length === 2) ||
+    (args[0] === 'verify' && args.length === 2 && args[1] !== '--batch') ||
+    (args[0] === 'verify' && args[1] === '--batch' && args.length === 3);
+
+  if (isStatusInspection) {
+    const statusContext = createStatusRouteContext();
+    if (isNoArgStatus) {
+      // Edge-only snapshot building: pure validation plus local doctor inputs,
+      // no secret access, no process, no registry call, no writable store.
+      return {
+        ...statusContext,
+        statusOverview: createStatusOverviewInputs({
+          configRead: statusConfigRead,
+          doctorInputs: createLocalDoctorInputs()
+        })
+      };
+    }
+    return statusContext;
+  }
+  if (isAuth) return createAuthRouteContext();
+  if (isExec) return createExecRouteContext(args);
+  if (isScan) return createScanRouteContext(args);
+  if (isBatchPlan) return createBatchPlanRouteContext(args);
+  if (isPublish) return createPublishRouteContext(args);
+  if (isStageList) return createStageListRouteContext(args);
+  if (isStageWithId('inspect')) return createStageInspectRouteContext(args);
+  if (isStageWithId('approve')) return createStageApproveRouteContext(args);
+  if (isStageWithId('reject')) return createStageRejectRouteContext(args);
+  if (isTrustList) return createTrustListRouteContext(args);
+  if (isTrustWithPackage('apply')) return createTrustApplyRouteContext(args);
+  if (isTrustWithPackage('verify')) return createTrustVerifyRouteContext(args);
+  if (isTrustWithPackage('revoke')) return createTrustRevokeRouteContext(args);
+  if (isWorkflowGenerate) return createWorkflowGenerateRouteContext(args);
+  if (isBatchRun) return createBatchRunRouteContext(args, { approval: approvalFromEnv() });
+  if (isResume) return createResumeRouteContext(args);
+  if (isCancel) return createCancelRouteContext(args);
+  if (isSetup) {
+    return {
+      configPath: effectiveConfigPath(process.env.NPM_PASSKEY_CONFIG_PATH),
+      configWrite: (path, text) => {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, text, 'utf8');
       }
-      : isDoctor
-        ? { doctorInputs: createLocalDoctorInputs() }
-        : undefined;
+    };
+  }
+  if (isConfigValidate) {
+    return {
+      configRead: defaultConfigRead,
+      effectiveConfigPath: effectiveConfigPath()
+    };
+  }
+  if (isDoctor) {
+    return { doctorInputs: createLocalDoctorInputs() };
+  }
+  return undefined;
+}
+
+export function runCli(args: readonly string[], sinks: CliSinks = defaultSinks()): number {
+  const context: RouteContext | undefined = buildRouteContext(args);
   const result: RouteResult = routeCommand(args, context);
   try {
     if (result.stdout) sinks.writeStdout(result.stdout);
@@ -50,6 +170,11 @@ export function runCli(args: readonly string[], sinks: CliSinks = defaultSinks()
     // already-computed exit code, so they are swallowed deliberately.
     try {
       context?.disposeStatusBackend?.();
+    } catch {
+      // ignore: exit code must survive dispose errors
+    }
+    try {
+      context?.disposeSchedulerBackend?.();
     } catch {
       // ignore: exit code must survive dispose errors
     }

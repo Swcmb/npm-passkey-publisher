@@ -4,13 +4,23 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 CLI-first open-source npm authentication broker and release orchestrator.
 
-Current state: the CLI is implemented and locally verified. Read-only inspection
-commands (`config validate`, `doctor`, `status`, `verify`) are available today.
-All write-capable commands are catalogued as `planned` or `unsupported` and
-perform no side effects. Every real-service capability (real npm Passkey
-challenge, real Stage publish, real Trusted Publisher mutation, real OIDC
-publish) remains explicitly PENDING behind a separate user-authorized manual
-gate; contract and mock results are never presented as real evidence.
+Current state: the CLI is implemented and locally verified. The full command
+registry (44 visible shapes) is derived from `src/commands.ts` and mirrored in
+the [supported command matrix](#supported-command-matrix). Inspection commands
+(`setup`, `config validate`, `doctor`, `status`, `verify`), the local planners
+and read-only workflows (`auth test`, `auth list`, `scan`, `batch plan`/`run`/
+`resume`/`cancel`, `exec --`, `publish *`, `stage *`, `trust *`, `workflow
+generate`) are `available` at their local/contract boundary only. The public
+CLI performs no real remote write: every write-capable workflow stops at a
+user-action gate (exit 4) or reaches a recording/trapping boundary that refuses
+the write, and always reports `realWrite=NONE` with a PENDING manual gate.
+Native npm shapes lacking verified upstream evidence stay explicitly
+`unsupported` (exit 4, zero side effects), including `token`, `package`,
+`profile` management and the 15 concrete native npm families added for
+coverage. Every real-service capability (real npm Passkey challenge, real
+Stage publish, real Trusted Publisher mutation, real OIDC publish) remains
+explicitly PENDING behind a separate user-authorized manual gate; contract and
+mock results are never presented as real evidence.
 
 ## Setup
 
@@ -98,35 +108,61 @@ block, 4 user action/unresolved.
 
 ### CLI commands (`npm-passkey <command>`)
 
+Every command below is `available` at its local/recording boundary only; the
+public CLI performs no real remote write. `planned`/`unsupported` shapes have
+no side effects and exit 4. Exact inputs/effects/confirmations are in `npm run
+cli -- --help`.
+
 | Command | Status | Effects |
 | --- | --- | --- |
-| `config validate` | available | read-only schema validation |
+| `setup` | available | local config write: validates then writes non-secret JSON; no child process or remote write |
+| `config validate` | available | pure read-only config validation |
 | `doctor` | available | read-only local environment snapshot; no external probes |
-| `status <runId>` | available | read-only aggregation over persisted local state |
-| `verify <runId>` | available | read-only postcondition verification; without a connected gate the real gate stays PENDING |
-| `setup` | planned | no side effects today |
-| `auth test` | planned | no side effects today |
-| `auth list` | planned | no side effects today |
-| `scan <dir>` | planned | no side effects today |
-| `batch plan <manifest>` | planned | no side effects today |
-| `resume <id>` | planned | no side effects today |
-| `cancel <id>` | planned | no side effects today |
-| `stage list` | planned | no side effects today |
-| `inspect` | planned | no side effects today |
-| `approve` | planned | no side effects today |
-| `reject` | planned | no side effects today |
-| `list` | planned | no side effects today |
-| `revoke` | planned | no side effects today |
+| `status` | available | read-only local overview of account references, config, credentials, batch runs and Trust records; no remote writes |
+| `status <runId>` | available | read-only status aggregation over persisted local state |
+| `auth test` | available | read-only local classifier/routing self-check; no child process, browser or WebAuthn ceremony |
+| `auth list` | available | read-only provider type inventory; no secrets, child processes or remote writes |
+| `exec -- <npm args>` | available | mock/contract npm-exec boundary with a recording stand-in runner; no real npm process or registry write |
+| `scan <dir>` | available | read-only local preflight with `npm pack --dry-run`; writes sanitized inventory only to an explicit local `--output` path |
+| `batch plan <manifest>` | available | read-only manifest validation, canonical hash, risk classification and dry-run report |
+| `batch run` | available | durable local run record only; real scheduler execution stays programmatic-only |
+| `resume <id>` | available | read-only reconciliation verdict of an existing run; no blind retry |
+| `cancel <id>` | available | marks queued operations SKIPPED; no rollback claim |
+| `verify --batch <id>` | available | read-only postcondition verification; without a connected gate the real gate stays PENDING |
+| `publish bootstrap` | available | in-memory frozen candidate + pure Stage-first workflow; stops at NEEDS_USER_ACTION (exit 4), zero writes |
+| `publish direct` | available | in-memory frozen candidate + pure direct-first workflow; stops at NEEDS_USER_ACTION (exit 4), zero writes |
+| `publish stage` | available | in-memory frozen candidate + pure Stage-first workflow; stops at NEEDS_USER_ACTION (exit 4), zero writes |
+| `stage list` | available | read-only Stage list via recording boundary; zero remote writes |
+| `stage inspect` | available | read-only per-ID Stage inspect via recording boundary; zero remote writes |
+| `stage approve` | available | re-hash + six-field approval summary, then a trapping write boundary; default exit 4, zero writes |
+| `stage reject` | available | per-ID rejection behind a separate destructive confirmation; default exit 4, zero writes |
+| `trust apply <package>` | available | stage-only Trust apply via recording boundary + conflict stop; default exit 2, zero writes; `--allow-publish` never generated |
+| `trust list` | available | read-only Trust list via recording boundary; zero remote writes |
+| `trust verify <package>` | available | read-only Trust verify via recording boundary; zero remote writes |
+| `trust revoke <package>` | available | FR-19 read-only findings — never mutates existing Trust; default exit 2, zero writes |
+| `workflow generate` | available | pure local least-privilege OIDC workflow template from caller-supplied reviewed full SHAs; no file write or real publish |
 | `token` | planned | no side effects today |
 | `package` | planned | no side effects today |
 | `profile` | planned | no side effects today |
-| `exec -- <npm args>` | unsupported | explicitly excluded from managed allowlist |
-| `batch run` | unsupported | future remote writes; requires manifest-bound approval token |
-| `publish bootstrap` | unsupported | future Stage-first write |
-| `publish direct` | unsupported | future direct publish write |
-| `publish stage` | unsupported | future Stage write |
-| `trust apply` | unsupported | future Trust write; stage-only |
-| `workflow generate` | unsupported | future least-privilege workflow generation |
+| `token list` | unsupported | declared for coverage only; no upstream evidence, exit 4 |
+| `token create` | unsupported | FR-20 forbids long-lived npm write tokens; exit 4 |
+| `token revoke` | unsupported | declared for coverage only; no upstream evidence, exit 4 |
+| `package access` | unsupported | declared for coverage only; exit 4 |
+| `package owner` | unsupported | declared for coverage only; exit 4 |
+| `package deprecate` | unsupported | declared for coverage only; exit 4 |
+| `package dist-tag` | unsupported | declared for coverage only; exit 4 |
+| `package unpublish` | unsupported | destructive and declared for coverage only; exit 4 |
+| `profile get` | unsupported | declared for coverage only; exit 4 |
+| `profile set` | unsupported | declared for coverage only; exit 4 |
+| `2fa enable` | unsupported | declared for coverage only; exit 4 |
+| `owner ls` | unsupported | declared for coverage only; exit 4 |
+| `team create` | unsupported | declared for coverage only; exit 4 |
+| `org members ls` | unsupported | declared for coverage only; exit 4 |
+| `view dist-tags` | unsupported | beyond supported view-version shape; exit 4 |
+
+Legacy hidden aliases (`verify <runId>`, bare `inspect`/`approve`/`reject`/
+`list`/`revoke`) still route to their canonical `available` commands but stay
+out of help. They are omitted from this table intentionally.
 
 ### Managed npm execution catalog (`exec --` allowlist, catalog v2)
 
@@ -232,9 +268,9 @@ Real-service testing must never touch production accounts or packages:
    production account, package, or registry scope.
 2. Use an isolated KeePassXC test database and test entry if (and only if) a
    user-authorized KeePassXC gate is being exercised.
-3. Stay offline by default: run only `doctor`, `config validate`,
-   `status <runId>`, `verify <runId>`, and the test suite. These never perform
-   network probes or writes.
+3. Stay offline by default: run only `doctor`, `config validate`, `status`,
+   `status <runId>`, `verify --batch <id>`, and the test suite. These never
+   perform network probes or writes.
 4. A real npm challenge, Stage write, Trust mutation, or OIDC publish runs only
    after an explicit, separately authorized manual decision, with sanitized
    evidence recorded and compared against the documented postconditions.

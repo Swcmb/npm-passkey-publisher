@@ -63,7 +63,14 @@ export type NpmSpawnFunction = (
 
 function defaultNpmSpawn(npmExecutable: string, args: readonly string[], cwd: string, env: Record<string, string>): SpawnOutcome {
   const usesShell = process.platform === 'win32';
-  const result = spawnSync(npmExecutable, [...args], {
+  // Node 24 emits DEP0190 when an argv array is passed with shell:true. On
+  // win32 the shell is still required to reach npm.cmd, so compose the already
+  // shell-validated command line explicitly; this keeps spawned CLI stderr
+  // free of deprecation noise. POSIX keeps the argv array with shell:false.
+  const head = npmExecutable.includes(' ') ? `"${npmExecutable}"` : npmExecutable;
+  const command = usesShell ? [head, ...args].join(' ') : npmExecutable;
+  const spawnArgs = usesShell ? [] : [...args];
+  const result = spawnSync(command, spawnArgs, {
     cwd,
     env,
     encoding: 'utf8',

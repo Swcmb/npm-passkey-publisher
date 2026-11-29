@@ -1,0 +1,8 @@
+{
+  "name": "@fixture/scan-sample",
+  "version": "1.0.0-local",
+  "license": "GPL-3.0-or-later",
+  "repository": "https://github.com/Swcmb/npm-passkey-publisher.git",
+  "private": false,
+  "description": "Offline read-only scan fixture; contains no secrets."
+}
