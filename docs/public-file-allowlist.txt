@@ -13,6 +13,7 @@ docs/superpowers/plans/2026-11-29-auth-broker-totp.md
 docs/superpowers/plans/2026-11-29-keepass-real-adapter.md
 docs/superpowers/plans/2026-11-29-npm-otp-injection.md
 docs/superpowers/plans/2026-11-29-npm-pty-runner.md
+docs/superpowers/plans/2026-11-29-webauthn-headless-poc.md
 eslint.config.mjs
 package-lock.json
 package.json
@@ -21,6 +22,7 @@ project-context/specs/keepass-real-adapter-spec.md
 project-context/specs/npm-otp-injection-spec.md
 project-context/specs/npm-pty-runner-spec.md
 project-context/specs/production-implementation-spec.md
+project-context/specs/webauthn-headless-poc-spec.md
 scripts/benchmark-doctor.ts
 scripts/check-license.ts
 scripts/check-public-hygiene.ts
@@ -69,6 +71,7 @@ src/trust-edge.ts
 src/trust-evidence.ts
 src/trust-workflow.ts
 src/webauthn-bridge.ts
+src/webauthn-headless-poc.ts
 src/workflow-edge.ts
 test/contract/auth-broker-contract.test.ts
 test/contract/auth-contract.test.ts
@@ -86,6 +89,7 @@ test/contract/npm-exec.test.ts
 test/contract/npm-otp-injection-contract.test.ts
 test/contract/npm-pty-runner-contract.test.ts
 test/contract/oidc-workflow-contract.test.ts
+test/contract/webauthn-headless-poc-contract.test.ts
 test/contract/placeholder.test.ts
 test/contract/preflight-local-fixture.test.ts
 test/contract/publish-contract.test.ts
@@ -152,6 +156,7 @@ test/security/status-overview-security.test.ts
 test/security/trust-cli-security.test.ts
 test/security/trust-workflow-security.test.ts
 test/security/webauthn-bridge-security.test.ts
+test/security/webauthn-headless-poc-security.test.ts
 test/security/workflow-cli-security.test.ts
 test/unit/auth-broker.test.ts
 test/unit/auth.test.ts
@@ -175,6 +180,7 @@ test/unit/oidc-workflow.test.ts
 test/unit/preflight-edge.test.ts
 test/unit/preflight.test.ts
 test/unit/public-file-allowlist.test.ts
+test/unit/webauthn-headless-poc.test.ts
 test/unit/redact.test.ts
 test/unit/route.test.ts
 test/unit/scan.test.ts
