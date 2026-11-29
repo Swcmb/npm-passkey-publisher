@@ -1,3 +1,4 @@
+.github/workflows/ci.yml
 .gitignore
 LICENSE
 PLAN.md
@@ -136,6 +137,7 @@ test/unit/capability.test.ts
 test/unit/challenge-router.test.ts
 test/unit/check-license.test.ts
 test/unit/check-public-hygiene.test.ts
+test/unit/ci-workflow.test.ts
 test/unit/cli.test.ts
 test/unit/command-canonical.test.ts
 test/unit/config-command.test.ts

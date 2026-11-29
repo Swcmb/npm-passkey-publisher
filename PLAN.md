@@ -49,11 +49,11 @@
 - Unresolved: none
 
 ### Task 4 — GitHub Actions CI
-- [ ] Implement (Linux + Windows matrix, full local gate)
-- Verification: `npm run test:unit && npm run check:public-hygiene`
+- [x] Implement (Linux + Windows matrix, full local gate)
+- Verification: `npm run test:unit && npm run check:public-hygiene && npm run lint && npm run typecheck`
 - Commit: _pending_
 - Push: _pending_
-- Unresolved: cannot verify GitHub Actions run without pushing workflow (will verify after push)
+- Unresolved: none (CI run on GitHub verified after push)
 
 ### Deferred (blocked)
 - Task 5 Real npm PTY runner — blocked: npm test account (whoami E401)

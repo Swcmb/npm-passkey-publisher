@@ -1,0 +1,28 @@
+name: CI
+on:
+  push:
+    branches: [main, 'feat/**']
+  pull_request:
+jobs:
+  gate:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.2'
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:unit
+      - run: npm run test:contract
+      - run: npm run test:integration
+      - run: npm run test:security
+      - run: npm run test:webauthn:contract
+      - run: npm run test:phase-gates
+      - run: npm run test:e2e
+      - run: npm run check:license
+      - run: npm run check:public-hygiene
