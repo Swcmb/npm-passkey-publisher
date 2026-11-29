@@ -2,116 +2,111 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 # npm-passkey-publisher
 
-CLI-first open-source npm authentication broker and release orchestrator.
+CLI-first npm authentication broker and release orchestrator, designed around npm CLI, KeePassXC, WebAuthn, Stage-first publishing, and Trusted Publisher/OIDC.
 
-Current state: the CLI is implemented and locally verified. The full command
-registry (44 visible shapes) is derived from `src/commands.ts` and mirrored in
-the [supported command matrix](#supported-command-matrix). Inspection commands
-(`setup`, `config validate`, `doctor`, `status`, `verify`), the local planners
-and read-only workflows (`auth test`, `auth list`, `scan`, `batch plan`/`run`/
-`resume`/`cancel`, `exec --`, `publish *`, `stage *`, `trust *`, `workflow
-generate`) are `available` at their local/contract boundary only. The public
-CLI performs no real remote write: every write-capable workflow stops at a
-user-action gate (exit 4) or reaches a recording/trapping boundary that refuses
-the write, and always reports `realWrite=NONE` with a PENDING manual gate.
-Native npm shapes lacking verified upstream evidence stay explicitly
-`unsupported` (exit 4, zero side effects), including `token`, `package`,
-`profile` management and the 15 concrete native npm families added for
-coverage. Every real-service capability (real npm Passkey challenge, real
-Stage publish, real Trusted Publisher mutation, real OIDC publish) remains
-explicitly PENDING behind a separate user-authorized manual gate; contract and
-mock results are never presented as real evidence.
+> **Project status: local prototype, not an end-to-end publishing tool.**
+>
+> The repository contains command routing, deterministic workflow logic, local state handling, security policies, and extensive unit/contract tests. The public CLI does not currently complete a real npm Passkey ceremony, invoke a real authenticated npm process, perform a real Registry write, configure a real Trusted Publisher, or publish through OIDC. All real-service gates remain PENDING. Do not use this prototype with production accounts or packages.
 
-## Setup
+## What exists today
 
-Requirements (see [Compatibility](#compatibility-matrix) for the tested matrix):
+- A typed CLI registry with 44 visible command shapes and explicit status/effect reporting.
+- Local configuration validation, offline doctor snapshots, local status, and read-only verification.
+- Challenge classification, provider inventory, secret redaction, fail-closed policy checks, and manifest-bound approval models.
+- Package scan and publish preflight logic, including package metadata, Git remote checks, dry-run pack evidence, and candidate digest handling.
+- Batch manifest planning and a durable scheduler state model.
+- Stage, Trusted Publisher, OIDC, and publish workflow logic with explicit recording/trapping boundaries.
+- Unit, contract, integration, security, WebAuthn-contract, phase-gate, and end-to-end test suites.
 
-1. Install Node.js and npm matching the tested versions below.
-2. Clone this repository, then run:
+These capabilities are local implementation and contract evidence. The current state of each subsystem is detailed in [Feature status](docs/feature-status.md) and [Architecture](docs/architecture.md).
+
+## Quick start
+
+### Requirements
+
+The only measured reference environment currently recorded by this repository is:
+
+- Windows 11 x64 (win32 10.0.26100)
+- Node.js v24.22.2
+- npm 11.19.1
+
+Other operating systems and versions are unverified. KeePassXC CLI and browser/WebAuthn integration have not been exercised in the reference environment.
+
+### Install dependencies
+
+Clone the repository and run:
 
 ```sh
 npm ci
 ```
 
-3. Verify the local environment:
+### Run the CLI from the checkout
 
 ```sh
-npm run cli -- doctor          # read-only environment snapshot, no external probes
-npm run cli -- config validate # read-only config schema validation
-npm run cli -- --help          # command list and exit-code semantics
+npm run cli -- --help
+npm run cli -- doctor
+npm run cli -- config validate
+npm run cli -- status
 ```
 
-All listed scripts (`cli`, `lint`, `typecheck`, `test:*`, `check:*`,
-`benchmark:doctor`) run fully offline. No script contacts npm, a registry, a
-browser, KeePassXC, or any remote service.
+The package is currently marked `private: true` and does not define a distributable `bin` entry or release build. Use the repository npm script; global installation and end-user package distribution are not available yet.
+
+### Offline behavior
+
+The scripts listed below are local/offline checks. They do not authenticate with npm, launch a browser, unlock a real KeePassXC database, call a Registry endpoint, invoke GitHub Actions, or perform a remote write.
+
+The `scan` path may run local package inspection and `npm pack --dry-run`. The public `exec --` route uses a recording runner, not a real npm child process.
 
 ## Compatibility matrix
 
-Only the versions below have actually been measured in this repository's
-reference Windows environment. Everything else is **untested/unverified** and
-is never claimed to work.
+Only the versions below have been measured in the reference Windows environment. Everything else is untested/unverified.
 
-| Component | Tested version | Evidence |
-| --- | --- | --- |
-| Node.js | v24.22.2 | measured locally; `engines` field in `package.json`; `npm run benchmark:doctor` output |
-| npm | 11.19.1 | measured locally; `engines` field in `package.json`; `npm run benchmark:doctor` output |
-| OS | Windows 11 (win32 10.0.26100, x64) | measured locally; `npm run benchmark:doctor` output |
-| KeePassXC CLI | untested/unverified | not exercised on the reference environment (`keepassxc-cli` was not found on PATH); adapter is contract-tested with an injected fake only |
-| Browser (WebAuthn bridge) | untested/unverified | headless bridge is contract-tested with typed stubs; no real browser challenge ran |
-| Playwright | untested/unverified | no Playwright dependency is installed; the experimental bridge design targets a later Playwright integration |
+| Component | Measured version/state | Evidence |
+|---|---|---|
+| Node.js | v24.22.2 | Local reference environment; package engine pin; doctor benchmark |
+| npm | 11.19.1 | Local reference environment; package engine pin; doctor benchmark |
+| OS | Windows 11 (win32 10.0.26100, x64) | Local reference environment |
+| KeePassXC CLI | Untested/unverified | Not found on the reference PATH; adapter tests use an injected fake |
+| KeePassXC database | Untested/unverified | No real KDBX unlock/read test recorded |
+| Browser / WebAuthn | Untested/unverified | Bridge tests use injected dependencies; no real challenge completed |
+| Playwright | Not installed | No Playwright runtime integration is shipped |
+| Linux / macOS | Untested/unverified | No platform integration evidence recorded |
 
-Candidates under consideration (not promises, never advertised as supported):
-Node.js 24.x minor updates, npm 12.x, Playwright 1.61 or later. Each candidate
-becomes supported only after the same measured evidence exists.
+Node.js 24.x minor updates, npm 12.x, and Playwright 1.61+ are candidates for later verification, not currently supported versions.
 
 ## Doctor performance baseline
 
-Measured on the reference Windows environment (offline-local mode, 50
-samples, `npm run benchmark:doctor`; one run on 2026-11-28):
+One offline-local benchmark run on 2026-11-28 used 50 samples on the reference Windows environment:
 
-```
-benchmark:doctor mode=offline-local
+```text
+mode=offline-local
 sample_count=50
 median_ms=0.0264
 p95_ms=0.0812
 min_ms=0.0206
 max_ms=0.6077
-environment: os=win32 10.0.26100 arch=x64 node=v24.22.2 npm=11.19.1
+environment: win32 10.0.26100 x64, Node v24.22.2, npm 11.19.1
 threshold: assumed 5s - NOT YET ACCEPTED
-manual-windows-gate: PENDING
-network-probes: disabled; no npm account, Passkey, KeePassXC, browser, OIDC, or remote write probe ran
+network-probes: disabled
 ```
 
-The 5-second latency target is an assumption. It is accepted or revised by the
-maintainer only after measurement plus a recorded decision; it is NOT yet an
-accepted threshold. A same-day re-run measured median 0.0229 ms, p95 0.1001 ms,
-min 0.0203 ms, max 0.6635 ms — per-run values vary at this scale, so a single
-run's numbers evidence the magnitude, not a fixed constant. (An earlier
-2026-11 run on the same environment measured median ~0.0165 ms, p95 ~0.0680
-ms; all runs are far below the assumed target, but no acceptance decision has
-been recorded.)
+A same-day rerun measured median 0.0229 ms and p95 0.1001 ms. These figures describe an offline snapshot operation, not the time required to probe or authenticate against external services. The 5-second target remains an assumption pending an explicit maintainer decision.
 
 ## Supported command matrix
 
-Derived from the CLI registry in `src/commands.ts` and the versioned npm
-command catalog in `src/npm-exec.ts` (`NPM_COMMAND_CATALOG`, catalog version
-2). This is an explicit, partial catalog; no universal npm-command coverage is
-claimed or implied.
+Command status is defined by the source registry in `src/commands.ts`. The README matrix is checked against generated CLI help by `test/contract/docs-truth.test.ts`.
 
-Status labels: `available` = implemented and locally verified; `planned` /
-`unsupported` = no side effects, exits with code 4 (user action / unresolved);
-`unsupported` additionally means the command shape is explicitly excluded from
-the managed execution allowlist.
+Status meanings:
 
-Exit codes: 0 success, 1 operational failure, 2 usage/config error, 3 policy
-block, 4 user action/unresolved.
+- `available`: local or recording-boundary implementation exists. It does not imply real npm, browser, KeePassXC, Registry, or GitHub integration.
+- `planned`: declared command family with no implementation.
+- `unsupported`: the exact shape is rejected without automated side effects and exits with code 4.
+
+Exit codes: 0 success, 1 operational failure, 2 usage/config error, 3 policy block, 4 user action/unresolved.
 
 ### CLI commands (`npm-passkey <command>`)
 
-Every command below is `available` at its local/recording boundary only; the
-public CLI performs no real remote write. `planned`/`unsupported` shapes have
-no side effects and exit 4. Exact inputs/effects/confirmations are in `npm run
-cli -- --help`.
+Every command marked `available` below is available only at its local/recording boundary. The public CLI performs no real remote write. `planned` and `unsupported` shapes have no side effects and exit 4. Run `npm run cli -- --help` for exact inputs and confirmation requirements.
 
 | Command | Status | Effects |
 | --- | --- | --- |
@@ -147,32 +142,27 @@ cli -- --help`.
 | `token list` | unsupported | declared for coverage only; no upstream evidence, exit 4 |
 | `token create` | unsupported | FR-20 forbids long-lived npm write tokens; exit 4 |
 | `token revoke` | unsupported | declared for coverage only; no upstream evidence, exit 4 |
-| `package access` | unsupported | declared for coverage only; exit 4 |
-| `package owner` | unsupported | declared for coverage only; exit 4 |
-| `package deprecate` | unsupported | declared for coverage only; exit 4 |
-| `package dist-tag` | unsupported | declared for coverage only; exit 4 |
+| `package access` | unsupported | declared for coverage only; no upstream evidence, exit 4 |
+| `package owner` | unsupported | declared for coverage only; no upstream evidence, exit 4 |
+| `package deprecate` | unsupported | declared for coverage only; no upstream evidence, exit 4 |
+| `package dist-tag` | unsupported | declared for coverage only; no upstream evidence, exit 4 |
 | `package unpublish` | unsupported | destructive and declared for coverage only; exit 4 |
-| `profile get` | unsupported | declared for coverage only; exit 4 |
-| `profile set` | unsupported | declared for coverage only; exit 4 |
-| `2fa enable` | unsupported | declared for coverage only; exit 4 |
-| `owner ls` | unsupported | declared for coverage only; exit 4 |
-| `team create` | unsupported | declared for coverage only; exit 4 |
-| `org members ls` | unsupported | declared for coverage only; exit 4 |
+| `profile get` | unsupported | declared for coverage only; no upstream evidence, exit 4 |
+| `profile set` | unsupported | declared for coverage only; no upstream evidence, exit 4 |
+| `2fa enable` | unsupported | declared for coverage only; no upstream evidence, exit 4 |
+| `owner ls` | unsupported | declared for coverage only; no upstream evidence, exit 4 |
+| `team create` | unsupported | declared for coverage only; no upstream evidence, exit 4 |
+| `org members ls` | unsupported | declared for coverage only; no upstream evidence, exit 4 |
 | `view dist-tags` | unsupported | beyond supported view-version shape; exit 4 |
 
-Legacy hidden aliases (`verify <runId>`, bare `inspect`/`approve`/`reject`/
-`list`/`revoke`) still route to their canonical `available` commands but stay
-out of help. They are omitted from this table intentionally.
+Legacy hidden aliases (`verify <runId>`, bare `inspect`/`approve`/`reject`/`list`/`revoke`) route to canonical commands but are not listed in generated help.
 
 ### Managed npm execution catalog (`exec --` allowlist, catalog v2)
 
-`supported` below means the exact argument shape is allowlisted for the managed
-execution boundary and contract-tested against an injected process runner. No
-real npm session, registry call, or authenticated challenge has been executed;
-that evidence is PENDING (see [Experimental gates](#experimental-gates)).
+`supported` means the exact argument shape is allowlisted and contract-tested against an injected process runner. No real npm process, authenticated session, Registry call, or WebAuthn challenge has been executed through this boundary. Unsupported shapes fail closed.
 
 | npm command | Family | Status | Auth | Risk class |
-| --- | --- | --- | --- | --- |
+|---|---|---|---|---|
 | `npm --version` | metadata | supported (contract-tested) | none | read-only |
 | `npm view <package> version` | registry-reads | supported (contract-tested) | none | read-only |
 | `npm whoami` | identity | supported (contract-tested) | native-session | read-only |
@@ -198,107 +188,59 @@ that evidence is PENDING (see [Experimental gates](#experimental-gates)).
 | `npm org members ls <org>` | organizations | unsupported | native-session | read-only |
 | `npm view <package> dist-tags` | registry-reads | unsupported | none | read-only |
 
-Catalog entries carry upstream source references to the npm 11.19.1 CLI
-documentation (`https://docs.npmjs.com/cli/v11/commands/...`). Supported
-entries are contract-tested. Unsupported entries cannot execute automatically:
-the managed boundary rejects them, and the only way to run such a shape is the
-manual-only pass-through with a valid exact per-action confirmation (which is
-an explicitly user-confirmed decision, not an automated path).
+Catalog entries carry upstream source references to the npm 11.19.1 CLI documentation. Only the three entries labeled supported are available through the managed contract boundary. The manual-only execution design is not exposed as an automated public CLI path.
 
-## Threat model summary
+## Security model
 
-The implemented boundaries (all locally verified by the security and contract
-suites; none of them has met a real attacker or real service yet):
+The current code and tests enforce these local boundaries:
 
-- **Fail-closed challenge routing.** Unknown challenge kinds fail closed with a
-  policy block (exit 3); no manual fallback and no provider selection is
-  attempted. Disabled broker automation never falls back to another provider.
-- **Secret channel isolation.** Secret-bearing argv values and environment
-  variable names/values are rejected before any child process is created
-  (exit 3). Child environments are restricted to a fixed allowlist; npm global
-  config access is disabled and config mutation forbidden for managed child
-  processes. Output lines are redacted before they reach the CLI surface. The
-  KeePassXC adapter accepts unlock input only via an injected, masked secure
-  prompt; secrets never reach argv, child environment, stdin, logs, or state.
-- **Frozen tarball digest authorization.** Preflight builds an immutable
-  candidate tarball and evidence; the publish path requires an approved digest
-  matching that candidate. Post-write read-back verification turns an
-  unavailable read-back into `UNKNOWN_OUTCOME` and a confirmed digest mismatch
-  into `POSTCONDITION_MISMATCH` with no automatic retry, rollback, or
-  republish.
-- **Stage/Direct disabled absent proof.** The first Stage write is blocked
-  unless placeholder behavior and byte-identity (no-repack) behavior are proven
-  from current official evidence; Stage and Direct publish paths stay disabled
-  until separately authorized real runs provide that evidence.
-- **Trust conflict stop and stage-only mutation.** Trust discovery and mutation
-  are conservative: conflicts stop the workflow, mutation is restricted to the
-  Stage path, and destructive Trust actions require explicit user confirmation.
-- **OIDC least privilege.** Generated GitHub Actions workflow templates are
-  statically checked for least-privilege permissions (parse-strict,
-  multi-block aware); real OIDC publish evidence is a separate pending gate.
-- **Read-only status edge.** `status`/`verify` are read-only over persisted
-  local state; without a connected verification gate the real gate is reported
-  PENDING, and success is never stubbed.
-- **Explicit command catalog.** Unlisted or unsupported npm command shapes are
-  rejected automatically by the managed boundary; unsupported catalogued
-  entries cannot execute automatically. The only path to executing them is the
-  explicitly confirmed manual-only pass-through, which requires an exact
-  per-action confirmation (action, package, account, registry, effect,
-  destructiveness) and performs no broker or provider automation.
+- **Fail-closed challenge routing:** unknown challenge kinds are policy-blocked (exit 3); no automatic provider fallback is attempted.
+- **Secret-channel isolation:** secret-bearing argv and environment values are rejected before managed process creation; child environments are allowlisted; output is redacted.
+- **KeePassXC secret handling:** the adapter accepts unlock input only through an injected masked prompt; live KeePassXC operation remains unverified.
+- **Frozen artifact authorization:** publish workflows bind approvals to an immutable candidate digest; missing read-back yields UNKNOWN_OUTCOME, and digest mismatch blocks automatic retry/rollback/republish.
+- **Stage/Direct gates:** writes remain disabled until first-Stage placeholder behavior and no-repack evidence are established and a real test is separately authorized.
+- **Trust policy:** conflicts stop automation; the design is stage-only; existing Trust entries are not automatically revoked.
+- **OIDC least privilege:** generated templates require GitHub-hosted runners, minimal permissions, reviewed full Action SHAs, and no persistent npm write token.
+- **Explicit command catalog:** unsupported or unlisted npm command shapes are rejected by the managed boundary.
+
+These controls have been exercised by local tests with injected dependencies. They have not been validated against a real external attacker or live service.
 
 ## Experimental gates
 
-Each gate below is implemented and contract-tested locally, but its real
-outcome is PENDING a user-authorized manual run. None of these is a pass, and
-none may be inferred from mocks or contract tests:
+Every real-service outcome below is PENDING. Contract tests, recording outputs, and generated templates cannot satisfy these gates.
 
-| Gate | Local state | Real-service status |
-| --- | --- | --- |
-| Passkey (headless WebAuthn bridge) | experimental bridge contracts green | PENDING: real npm WebAuthn challenge with sanitized evidence (Origin, RP ID, challenge freshness, credential identity, cleanup) |
-| Stage publish | Stage-first workflow + read-back digest gates contract-tested | PENDING: placeholder evidence, no-repack contract, and real Stage write with observed Registry read-back |
-| Direct publish | path exists behind Stage; disabled absent proof | PENDING: separate direct-publish authorization and real run |
-| Trust (Trusted Publisher) | conservative discovery + stage-only mutation contract-tested | PENDING: real Trust discovery and mutation against npm; first-success deadline recorded only if verified |
-| OIDC publish | least-privilege workflow templates + static checks green | PENDING: user-authorized GitHub-hosted real OIDC Stage publish verifying its Registry postcondition |
+| Gate | Local evidence | Real-service status |
+|---|---|---|
+| Passkey / WebAuthn | Injected challenge validation and cleanup contracts | PENDING: real npm WebAuthn challenge with sanitized Origin, RP ID, freshness, credential, and cleanup evidence |
+| KeePassXC | Injected adapter and secure-input policy tests | PENDING: real KeePassXC CLI with isolated KDBX |
+| npm process/auth | Catalog and recording-runner contract tests | PENDING: real npm child process with TTY semantics and a disposable account |
+| Stage publish | Candidate digest and Stage workflow contracts | PENDING: official placeholder/no-repack evidence plus real Stage write and Registry read-back |
+| Direct publish | Separate direct-first policy path | PENDING: separate user authorization and real disposable-package test |
+| Trusted Publisher | Conflict handling and stage-only policy contracts | PENDING: real Trust discovery and configuration |
+| OIDC | Local template generation and static policy checks | PENDING: GitHub-hosted OIDC Stage publish with Registry postcondition |
 
-## Safe-test procedure
+## Safe test procedure
 
-Real-service testing must never touch production accounts or packages:
+Real-service tests must use disposable npm accounts, disposable packages, and isolated KeePassXC test databases. Never use a production package or account for initial integration.
 
-1. Use a disposable npm test account and a disposable test package; never a
-   production account, package, or registry scope.
-2. Use an isolated KeePassXC test database and test entry if (and only if) a
-   user-authorized KeePassXC gate is being exercised.
-3. Stay offline by default: run only `doctor`, `config validate`, `status`,
-   `status <runId>`, `verify --batch <id>`, and the test suite. These never
-   perform network probes or writes.
-4. A real npm challenge, Stage write, Trust mutation, or OIDC publish runs only
-   after an explicit, separately authorized manual decision, with sanitized
-   evidence recorded and compared against the documented postconditions.
-5. On `UNKNOWN_OUTCOME` or `POSTCONDITION_MISMATCH`: stop, record evidence,
-   reconcile manually. Never retry an unknown outcome blindly; the workflow
-   performs no automatic retry, rollback, or republish.
+1. Keep offline/local checks as the default.
+2. Start a real-service test only after a separate explicit user authorization.
+3. Capture sanitized evidence with source and timestamp.
+4. Verify Registry postconditions after any possible write.
+5. On UNKNOWN_OUTCOME or POSTCONDITION_MISMATCH, stop and reconcile manually. Never blindly retry, rollback, or republish.
 
-## Phase gates
+## Documentation map
 
-The seven-phase delivery checklist — entry conditions, exit evidence pointers
-(real commits and test suites), and downstream failure behavior — is in
-[docs/phase-gates.md](docs/phase-gates.md).
+- [Feature status](docs/feature-status.md): what works, what is contract-only, and what is missing.
+- [Architecture](docs/architecture.md): current module and process boundaries, plus production adapter requirements.
+- [Implementation roadmap](docs/roadmap.md): prioritized implementation work and definition of done.
+- [Phase gates](docs/phase-gates.md): phase entry/exit evidence and PENDING real-service gates.
+- [Public file allowlist](docs/public-file-allowlist.txt): every tracked public repository file.
+- [Source notice template](docs/source-notice-template.txt): GPL source header.
 
-## Public file allowlist
+## Development and verification
 
-The explicit allowlist is in `docs/public-file-allowlist.txt`. Local agent
-rules, prompts, implementation source HTML, `.agents/`, machine-specific files,
-personal data, and secrets are excluded.
-
-## Source notices
-
-Hand-written source files must carry `SPDX-License-Identifier: GPL-3.0-or-later`.
-See `docs/source-notice-template.txt` for the required header.
-
-## Contributing
-
-1. Set up with `npm ci` (see [Setup](#setup)).
-2. Before submitting changes, run the full local gate; every command must exit 0:
+Install with `npm ci`, then run the local gates:
 
 ```sh
 npm run lint
@@ -314,14 +256,20 @@ npm run check:license
 npm run check:public-hygiene
 ```
 
-3. Every new hand-written source file carries the SPDX header above.
-4. Do not add files outside the public allowlist (`docs/public-file-allowlist.txt`);
-   do not commit secrets, personal data, or machine-specific paths.
-5. Documentation truth rule: never present mock, contract, or local evidence as
-   real npm/Passkey/Registry/KeePassXC/OIDC evidence. Unavailable real gates are
-   listed as PENDING, never as passed.
-6. Commit messages follow Conventional Commits with an `[AI]` trailer on
-   agent-authored changes.
+All commands must exit 0 before a documentation or implementation PR is considered ready. These suites validate local code and injected boundaries; they do not execute the real-service gates listed above.
+
+There is currently no GitHub Actions workflow in the repository. The full gate is therefore a maintainer-run local procedure, not an automatically enforced pull-request check.
+
+## Contributing
+
+1. Keep each change small and independently testable.
+2. Run the relevant test before committing a task; run the full local gate before opening a PR.
+3. Add the GPL SPDX header to every hand-written source file.
+4. Update the public file allowlist whenever tracked files are added, moved, or deleted.
+5. Keep the README command matrix synchronized with generated CLI help and the source npm catalog.
+6. Never describe a mock, contract test, local recording, or template as real npm/Passkey/Registry/KeePassXC/OIDC evidence.
+7. Use Conventional Commits with an `[AI]` trailer for agent-authored changes.
+8. Push verified commits regularly. Do not force-push or rewrite public history without explicit authorization.
 
 ## License
 
