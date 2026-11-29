@@ -14,7 +14,7 @@ npm-passkey-publisher is an experimental local-first project for safer npm authe
 | Environment inspection | Local environment snapshot and compatibility evidence model | Local/contract; external components are not probed |
 | Package scan | Local package preflight and sanitized inventory | Local/contract |
 | Authentication | Provider inventory and challenge-routing self-test | Contract only; no real authentication ceremony |
-| KeePassXC | Injectable, read-only adapter boundary | Contract only; no live KDBX operation verified |
+| KeePassXC | Injectable read-only adapter plus real local CLI/KDBX keyfile-only read | Integration-tested (real local CLI/KDBX, keyfile-only read); Passkey/Registry PENDING |
 | WebAuthn | Validation bridge and security contracts | Contract only; automation disabled |
 | npm execution | Versioned command catalog and recording process boundary | Contract only; no real npm child process from the public CLI |
 | Batch | Manifest planning, durable local records, reconciliation reports | Local/contract; no real operation executor |
@@ -46,7 +46,7 @@ The only measured reference environment currently recorded by the project is:
 - Node.js 24.22.2
 - npm 11.19.1
 
-Other operating systems and versions remain unverified. KeePassXC CLI, a real browser WebAuthn flow, Playwright, and live npm integration have not been verified in the reference environment.
+Other operating systems and versions remain unverified. A real KeePassXC CLI keyfile-only read against an isolated local KDBX is integration-tested in the reference environment; a password-bearing DB path, a real browser WebAuthn flow, Playwright, and live npm integration have not been verified.
 
 ### Install development dependencies
 
@@ -90,7 +90,7 @@ Only measured environments are described as tested. Candidates are not compatibi
 | OS | Windows 11, win32 10.0.26100, x64 | Reference environment |
 | Node.js | v24.22.2 | Measured locally |
 | npm | v11.19.1 | Measured locally |
-| KeePassXC CLI | Untested | No live CLI/database session verified |
+| KeePassXC CLI | 2.8.0 (measured) | Integration-tested: real keyfile-only read against an isolated local KDBX; password-bearing path not verified |
 | KeePassXC Browser Integration | Untested | No browser extension handshake verified |
 | Chromium | Untested | No live WebAuthn browser ceremony verified |
 | Playwright | Not installed / unverified | No Playwright runtime dependency in the repository |
@@ -239,7 +239,7 @@ The next development work should be ordered by dependency and risk, rather than 
 | Priority | Missing capability | Why it matters | Completion evidence |
 | --- | --- | --- | --- |
 | P0 | Real npm process adapter with TTY/PTY or ConPTY preservation | The current exec boundary uses a recording runner; native npm authentication cannot happen | Spawn the measured npm binary in an isolated test and prove TTY, exit code, signal, output and config isolation |
-| P0 | Live KeePassXC integration | The adapter is injected and read-only; no real KDBX session or credential lookup is verified | Test a disposable KDBX database with a real KeePassXC CLI; prove secure unlock input and redaction |
+| P0 | Password-bearing KeePassXC unlock path | Keyfile-only reads are integration-tested against an isolated local KDBX; the stdin/prompt path is BLOCKED/out of scope for Task 6 | Test password-bearing unlock through a documented secure TTY prompt with no secret persistence; prove redaction |
 | P0 | Real WebAuthn ceremony | Passkey automation is disabled; no Playwright dependency or browser ceremony is verified | User-authorized disposable npm account succeeds in headless Chromium with Origin/RP ID/challenge/credential checks |
 | P0 | Real Registry read/write adapters | Publish, Stage and Trust edges currently trap writes and return no real service result | Separate opt-in integration tests prove read-back, digest identity and safe UNKNOWN_OUTCOME handling |
 | P0 | Batch operation executor | batch run persists local state; it does not execute a real authenticated operation queue | Restart/resume test with an isolated Registry adapter and no blind retry |
@@ -268,7 +268,7 @@ Implemented policy boundaries, verified locally or through contract tests:
 - OIDC templates enforce least-privilege workflow permissions and do not generate persistent npm write tokens.
 - Unknown post-write outcomes are not retried, rolled back, or republished automatically.
 
-These tests verify local program behavior. They are not a production security audit and do not prove real KeePassXC, browser, npm, Registry, or GitHub behavior.
+These tests verify local program behavior. They are not a production security audit and do not prove password-bearing KeePassXC, browser, npm, Registry, or GitHub behavior; keyfile-only KeePassXC reads are integration-tested against an isolated local CLI/KDBX.
 
 Never store KDBX passwords, Passkey private keys, TOTP secrets, OTP values, npm tokens, WebAuthn assertions, cookies, or OIDC tokens in repository files, manifests, logs, argv, environment variables, or persistent application state.
 

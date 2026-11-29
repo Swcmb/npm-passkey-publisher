@@ -108,6 +108,7 @@ test/fixtures/scan-sample/README.md
 test/fixtures/scan-sample/package.json
 test/fixtures/scheduler-plan.ts
 test/integration/doctor.integration.test.ts
+test/integration/keepass-real.integration.test.ts
 test/integration/scheduler-restart.integration.test.ts
 test/integration/stage-workflow.integration.test.ts
 test/phase-gates/stage-gates.test.ts

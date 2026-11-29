@@ -21,7 +21,7 @@ This page describes the behavior present in the repository, not the eventual pro
 | Doctor | Builds an offline snapshot from provided observations; public command performs no external probes | Local + contract | Connect bounded OS, Node/npm, KeePassXC, browser, and Registry probes |
 | Status and verify | Reads local persisted state and reports missing external evidence as PENDING/unknown | Local + contract | Connect real postcondition and evidence sources |
 | Auth provider inventory | Lists provider types and runs a local challenge-classifier self-check | Local + contract | Connect provider implementations and real npm challenge flow |
-| KeePassXC | Injectable read-only adapter and secure-input policy are modeled | Contract only | Run real CLI against an isolated test KDBX; verify unlock and approved field reads |
+| KeePassXC | Injectable read-only adapter plus keyfile-only real local CLI/KDBX read (integration-tested) | Integration-tested (real local CLI/KDBX, keyfile-only read) | Password-bearing DB stdin/prompt path is BLOCKED/out of scope for Task 6; Passkey signing remains PENDING/manual-confirm |
 | Passkey / WebAuthn | Origin, RP ID, challenge freshness, credential identity, and cleanup rules are modeled with injected dependencies | Contract only; real gate PENDING | Integrate a supported browser/authenticator path and pass a real npm WebAuthn challenge |
 | npm exec | Exact command catalog and output-redaction policies exist; public route uses a recording runner | Contract only | Implement a real child-process runner with TTY/PTY/ConPTY semantics and real npm tests |
 | Native npm catalog | Three exact read-only shapes are contract-supported; 21 catalog entries are unsupported | Contract only | Verify upstream behavior and add one command shape at a time |
@@ -45,6 +45,6 @@ The full command/effect matrix is maintained in the README and checked against t
 
 ## Release-readiness statement
 
-The repository is not yet an end-to-end npm authentication or publishing product. Do not use it against production accounts or packages. No real Passkey assertion, real KeePassXC unlock, real authenticated npm process, real Stage write, real Trust mutation, or real OIDC publish is evidenced by the current test suite.
+The repository is not yet an end-to-end npm authentication or publishing product. Do not use it against production accounts or packages. Keyfile-only KeePassXC reads are integration-tested against an isolated local CLI/KDBX. No real Passkey assertion, password-bearing KeePassXC unlock, real authenticated npm process, real Stage write, real Trust mutation, or real OIDC publish is evidenced by the current test suite.
 
 See [architecture.md](architecture.md) for the as-built boundaries, [roadmap.md](roadmap.md) for the ordered implementation work, and [phase-gates.md](phase-gates.md) for the evidence required to change a PENDING status.
