@@ -1,81 +1,135 @@
-# DEVNOTES: npm-passkey-publisher
+# Developer notes — npm-passkey-publisher
 
-> Developer notes. Not part of the published documentation.
-> Language note: this file is written in Chinese while the public repository
-> documentation is English; it is not a published documentation surface.
-> Translation (or rewrite in English) is a maintainer decision, deferred by
-> the T-17 implementer.
-> Snapshot: 2026-11-29 | branch agent/t-1-public-safe-scaffold | base commit 82fa8eb | OS Windows 11 (win32 10.0.26100, x64) | runtime Node v24.22.2, npm 11.19.1
+> Maintainer-facing repository notes. Keep public-facing behavior claims in README.md and docs/feature-status.md.
+> Snapshot: 2026-11-29. Documentation work is isolated on docs/rewrite-project-documentation; source baseline: main at 7c939686b3fdbbdcffd773658d0aafb6f78956e0.
 
-## 1. Local setup
+## 1. Project state
 
-- 依赖与服务：无外部服务依赖。开发依赖仅 devDependencies（eslint、tsx、typescript 等），`npm ci` 全离线可恢复。
-- 安装命令：`npm ci`（使用提交的 package-lock.json）。
-- 启动命令：`npm run cli -- <command>`；全部测试 `npm run test:unit` 等（脚本名见 package.json）。
-- 端口与数据目录：无端口；状态读取依赖 `NPM_PASSKEY_STATE_FILE` 指向的本地 scheduler 状态数据库（可选，仅 status/verify 命令需要）。
-- 前置条件：Node v24.22.2 / npm 11.19.1（tested 矩阵见 README）。
+The repository is a local-first CLI prototype. The local command registry, pure workflows, security checks, scheduler state model, and injected-boundary tests are present. The end-to-end npm authentication and release path is not operational.
 
-## 2. Environment
+Current critical restrictions:
 
-| 变量 | 用途 | 本地来源 | 是否必需 |
-|---|---|---|---|
-| `NPM_PASSKEY_STATE_FILE` | status/verify 只读状态的数据库路径 | 调用方显式设置 | 仅 status/verify 需要 |
-| 其余 | 无；托管子进程环境走固定 allowlist（src/npm-exec.ts `NPM_CHILD_ENV_ALLOWLIST`） | — | 否 |
+- Public CLI commands do not perform real remote writes.
+- exec -- routes through a recording process runner, not a real npm child process.
+- doctor is offline and observation-driven; it does not actively probe installed components.
+- auth test is a local challenge-classifier self-check, not a WebAuthn ceremony.
+- KeePassXC and WebAuthn remain contract-only.
+- Stage, Trust, and publish workflows use recording/trapping boundaries.
+- workflow generate returns a template and checks it locally; it does not write a file or invoke GitHub Actions.
+- batch run persists a local run record; public CLI scheduler execution remains unconnected.
+- No GitHub Actions workflow, package bin entry, build, or release pipeline is present.
 
-只写变量名与用途；仓库内无任何 secret 文件（`.env*` 已 git-ignore，check:public-hygiene 禁止 secrets/ 目录）。
+See docs/feature-status.md for the full capability matrix and docs/phase-gates.md for real-service exit conditions.
 
-## 3. Architecture notes
+## 2. Reference environment
 
-- 入口：`src/cli.ts` → `src/commands.ts` 注册表路由（44 条可见命令：26 available / 3 planned / 15 unsupported，planned/unsupported 无副作用退出 4）。`available` 全为本地/recording 边界，公共 CLI 无真实远程写；C-1～C-14 逐命令新增同步 edge facade（setup/auth/exec/scan/batch/publish/stage/trust/workflow）。真实命令名/状态以 `npm run cli -- --help` 为准，并由 `test/contract/docs-truth.test.ts` 锁定 README 矩阵与 help 一致。
-- 主要组件：doctor（环境快照+基准）、config（fail-before-side-effect 校验）、keepass-adapter（只读、注入式 secure prompt）、npm-exec（目录 v2 托管边界+redaction）、challenge-router（fail-closed）、manifest/capability（计划+能力授权）、scheduler（SQLite 持久化+串行）、preflight/stage-workflow（冻结 tarball+回读摘要门禁）、trust-workflow / oidc-workflow、status-workflow（只读+审计）。
-- 数据流：本地纯读路径（doctor/status/verify）不触网；写路径全部在 Stage 门禁后且真实服务证据 PENDING。
-- 本地特有替身：所有真实服务边界用注入 fake/typed stub（`test/fakes/`、`test/webauthn-contract/`）。
-- 与公开架构的差异：无；DEVNOTES 仅补充本地视角。
+| Component | Recorded state |
+|---|---|
+| OS | Windows 11 (win32 10.0.26100, x64) |
+| Node.js | v24.22.2 |
+| npm | 11.19.1 |
+| KeePassXC CLI | Not found on reference PATH; real adapter unverified |
+| Browser | No real WebAuthn run recorded |
+| Playwright | Not installed |
+| Linux / macOS | Not tested |
 
-## 4. Decisions
+Only the Windows/Node/npm combination above is a measured baseline. Candidate versions such as npm 12.x or Playwright 1.61+ are not supported until measured.
 
-| 日期 | 决定 | 备选 | 理由 | 复查 |
-|---|---|---|---|---|
-| 2026-11-27 | 包管理用 npm（npm ci + package-lock.json） | bun（通用空项目规则默认） | 已批准 PLAN 明确规定 npm 脚本名与 npm ci；具体计划优先于通用规则 | 无需 |
-| 2026-11-27 | 公开文档分两轨：README 公开、devnotes/DEVNOTES.md 随仓备份 | 单一 README | 本机 local-dev-docs 规则；公开 README 不链接 devnotes | 文档站化时复查 |
-| 2026-11-28 | 兼容矩阵只写实测基线；Node 24.x/npm 12.x/Playwright 1.61+ 仅列候选 | 写推荐版本矩阵 | AC-19 禁止推断；候选须同证据才转支持 | 每次升级后复查 |
-| 2026-11-28 | doctor 5s 阈值保持 NOT YET ACCEPTED | 依据 T-4/T-17 数据直接接受 | AC-20 要求测量+维护者决策两步；决策未记录 | 维护者决策后更新 |
-| 2026-11-28 | push 留作用户门，T-17 只记录 commit | push 后记录 | 计划规定 push 为用户门 | 用户授权后 |
+## 3. Architecture map
 
-## 5. Experiments and failures
+- CLI entry: src/cli.ts.
+- Command registry and route dispatch: src/commands.ts.
+- Configuration validation: src/config.ts.
+- Offline doctor aggregation: src/doctor.ts, src/doctor-edge.ts.
+- Provider inventory and challenge classifier: src/auth.ts, src/challenge-router.ts.
+- Injectable KeePassXC inspection: src/keepass-adapter.ts.
+- Injected WebAuthn ceremony model: src/webauthn-bridge.ts.
+- npm command catalog and recording execution boundary: src/npm-exec.ts, src/exec-edge.ts.
+- Local package scanning and preflight: src/scan.ts, src/preflight.ts.
+- Manifest and capability model: src/manifest.ts, src/capability.ts.
+- Scheduler persistence and reconciliation model: src/scheduler.ts, src/scheduler-state.ts, src/scheduler-store.ts.
+- Stage, Trust, and OIDC workflows: src/stage-workflow.ts, src/trust-workflow.ts, src/oidc-workflow.ts.
+- Status and verification: src/status-workflow.ts, src/status-edge.ts.
+- Security helpers: src/redact.ts, src/evidence-gate.ts.
 
-| 日期 | 尝试 | 结果 | 失败原因 | 下一步 |
-|---|---|---|---|---|
-| 2026-11-27 | npmmirror 拉依赖 | 改用显式 registry.npmjs.org | 镜像停滞（观察性，无正确性影响） | 网络恢复可再试镜像 |
-| 2026-11-28 | 参考环境探测 keepassxc-cli | PATH 上未找到 | 环境未装/未配置 | 兼容矩阵据此标 untested；真实 KeePassXC 门禁保持 PENDING |
-| 2026-11-28 | T-17 复跑 benchmark:doctor（两次） | 成功：median 0.0264ms/p95 0.0812ms 与 median 0.0229ms/p95 0.1001ms（各 50 样本，离线） | — | 单次数值有波动，仅作量级证据；阈值决策仍 PENDING（维护者） |
+The architecture intentionally separates pure policy/workflow logic from external effects. Production work should add reviewed boundary adapters without weakening pure workflow checks.
 
-历史实现期失败与修复（T-2 变长参数路由、T-3 secret 退出码、T-14 契约细节等）见 `.superpowers/sdd/` 各 task report；全部已关闭，不在公开文档中展开。
+## 4. Package scripts
 
-## 6. Known issues
+Install the locked development dependencies with npm ci.
 
-| 症状 | 可能原因 | 临时处理 | 相关链接 |
-|---|---|---|---|
-| npm 警告 `Unknown user config "minimum-release-age"` | 本机全局 npmrc 用户配置与 npm 11.19.1 不兼容（环境噪音，非仓库问题） | 忽略；下个大版本失效 | T-1 报告 |
-| 遗留 Minor（终审分支评审待处理）：T-1 允许清单非机械强制；T-3 capability.ts 重复 [REDACTED] 追加；T-12 isShellSafePath 控制字符/quoteForShell 冗余替换；T-14 runCapabilityPreflight 快照硬编码、deadline 显示语义、verified 值未用观测快照、list 空串、RED 未单独跑；T-16 disposeStatusBackend close 异常吞退出码、e2e 临时路径未预删 | 各任务评审按成本择优保留 | 终审整分支评审统一分诊 | progress.md 记录 |
-| task report 中个别过期计数/头部（报告卫生） | 修复后未回写旧段落 | 已在修复段标注 superseded | task-1/2/3 报告 |
+- npm run cli -- <args>: invoke the CLI from the checkout.
+- npm run lint: ESLint.
+- npm run typecheck: TypeScript check.
+- npm run test:unit: unit suite.
+- npm run test:contract: contract suite.
+- npm run test:integration: integration suite.
+- npm run test:security: security suite.
+- npm run test:webauthn:contract: WebAuthn contract suite.
+- npm run test:phase-gates: phase-gate suite.
+- npm run test:e2e: CLI workflow suite.
+- npm run check:license: source/license check.
+- npm run check:public-hygiene: tracked-file public hygiene check.
+- npm run benchmark:doctor: offline doctor benchmark.
 
-## 7. TODO
+The package has only development dependencies, is marked private, and does not expose a public executable entry point. There are no .github/workflows files at the inspected source baseline.
 
-- [ ] 终审整分支 review（T-17 后的独立步骤）并分诊遗留 Minor。
-- [ ] 用户授权的真实服务门禁逐项执行（npm Passkey 挑战、Stage 占位证据+no-repack+真实回读、Trust 真实发现/变更+deadline 证据、真实 OIDC 发布）。
-- [ ] 维护者对 5 秒 doctor 阈值做接受/修订决策并记录。
-- [ ] 用户门禁通过后 push 到公开远端，并用 `git ls-remote` 记录远端状态。
-- [ ] KeePassXC CLI / 浏览器（Playwright 1.61+）/npm 12.x 候选：取得同等级实测证据后再入矩阵。
+## 5. Environment variables
 
-## 8. Links
+NPM_PASSKEY_STATE_FILE selects the local state file used by status/verification paths. Other request-specific CLI edge inputs are documented alongside the corresponding source modules and tests; do not add secret values to this file.
 
-- 公开文档：README.md、docs/phase-gates.md、docs/public-file-allowlist.txt
-- 规格/计划：仓库根 SPEC.md / PLAN.md（父检出管理）
-- 过程记录：.superpowers/sdd/（task briefs、reports、review diffs、progress.md）— 不在公开允许清单内，随仓库工作目录存在但按 hygiene 排除
-- 测试基线：unit 341 / contract 178 / security 162 / integration 19 / webauthn 9 / phase-gates 4 / e2e 47（C-1～C-15 增长；全绿，Node 24.22.2）
+Do not commit KDBX master passwords, npm tokens, OTP values, Passkey private keys, assertions, cookies, OIDC tokens, local .env files, or machine-specific paths.
 
-## 9. Local change log
+## 6. Decisions and rationale
 
-- 2026-11-28: T-17 文档收尾提交（README 扩展、docs/phase-gates.md 新增、devnotes/DEVNOTES.md 新增、允许清单更新）；快照基点 949bf8e，本条目所在提交为该基点上的下一个提交（见 git log）。
-- 2026-11-29: C-15 文档 truth 同步。README 命令矩阵按 `npm run cli -- --help` 真值全量重写（44 条：26 available / 3 planned / 15 unsupported），新增 `test/contract/docs-truth.test.ts` 持续锁定 README 矩阵与 help 一致；docs/phase-gates.md 测试计数与 Phase 7 状态更新；DEVNOTES 快照基点推进到 82fa8eb、命令数与测试基线更新。SPEC.md/PLAN.md 为父检出未跟踪的 intended-interface 规格文档，非实现状态声明，保持不动。原有可用的 C-1～C-14 命令仍全部 recording/manual-gate 边界，无真实远程写。
+| Decision | Rationale | Revisit when |
+|---|---|---|
+| Keep the main runtime dependency-free | The current prototype can run its pure workflows and tests with Node built-ins and dev dependencies | A real adapter proves that a runtime dependency is necessary |
+| Keep npm ci and package-lock.json | The repository scripts and exact tested npm baseline use npm | The maintainer approves a package-manager change |
+| Keep external boundaries injected/recording until evidence exists | Prevents contract tests from creating unintended Registry or account mutations | A real adapter passes security and integration gates |
+| Keep unknown challenges fail-closed | Provider fallback could route secrets or approvals to the wrong mechanism | Only a reviewed protocol-specific design can change this |
+| Keep Stage-first as the publish default | Candidate and Registry postconditions should be proven before public release | Current npm Stage semantics and the real lifecycle are validated |
+| Keep Trust permission stage-only | Limits the OIDC workflow's publish authority | A separate user-authorized policy decision explicitly changes scope |
+| Treat doctor 5-second target as unaccepted | Existing benchmark measures an offline snapshot, not actual environment probes | Maintainer records acceptance or a revised measured target |
+
+## 7. Known gaps and next work
+
+1. Add pull-request CI for lint, typecheck, test suites, license, and public-file hygiene.
+2. Implement real environment probes with explicit offline/online modes.
+3. Verify KeePassXC CLI and isolated KDBX behavior.
+4. Complete the real npm WebAuthn proof of concept before enabling automated Passkey.
+5. Add a real npm child-process runner with TTY/PTY/ConPTY semantics.
+6. Connect read-only Registry queries and postcondition verification.
+7. Connect public CLI batch execution to the durable scheduler and reconcile interrupted operations.
+8. Complete Stage-first lifecycle proof and real Registry read-back.
+9. Complete real Trusted Publisher discovery/configuration and OIDC Stage publish.
+10. Decide package distribution, bin entry, build, release, and platform support.
+
+Do not combine these into a single large integration change. Each adapter and user-visible command should be delivered as a small, tested unit.
+
+## 8. Development and Git discipline
+
+- Read the current command registry and relevant tests before changing a workflow.
+- Preserve the single source of truth for command status in src/commands.ts and npm execution status in src/npm-exec.ts.
+- Update README command tables only when source command status changes; docs-truth.test.ts checks the CLI table and catalog counts.
+- Update docs/public-file-allowlist.txt whenever tracked files change.
+- Run the relevant test after each task, then commit the smallest coherent verified change.
+- Push verified commits regularly. The public main branch is already present remotely; do not retain the old note that the initial project push is pending.
+- Do not force-push or rewrite public history without explicit authorization.
+
+## 9. Local evidence and unresolved gates
+
+The previously recorded doctor benchmark is an offline/local benchmark only. Its 5-second target has not been accepted.
+
+No current evidence in this repository proves:
+
+- Real KeePassXC database unlock or Passkey access.
+- A real npm WebAuthn assertion.
+- A real npm child-process session through this CLI.
+- A real npm Stage publish or approval.
+- A real Trusted Publisher mutation.
+- A real GitHub-hosted OIDC publish.
+- Cross-platform runtime support.
+- A distributable npm package or automated release.
+
+Keep every item PENDING until a separately authorized test produces sanitized, reproducible evidence.
