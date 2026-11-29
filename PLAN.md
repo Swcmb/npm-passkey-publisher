@@ -31,14 +31,14 @@
 - [x] Implement (stage view / trust apply github stage-only / remove trust-verify / trust revoke --id)
 - Verification: `npm run test:contract && npm run test:unit && npm run test:security && npm run lint && npm run typecheck`
 - Commit: `1b73e67` (fix(catalog): [AI] align npm stage/trust shapes with official commands)
-- Push: `origin/feat/production-integration @ 1b73e67` (routine push)
+- Push: `origin/feat/production-integration @ 42f1db0` (routine push; final head after docs hash backfill)
 - Unresolved: none
 
 ### Task 2 — OIDC stage publish
 - [x] Implement (`npm stage publish --provenance`, never direct)
 - Verification: `npm run test:unit && npm run test:security && npm run test:contract && npm run typecheck && npm run lint`
 - Commit: `4c12ac0` (fix(oidc): [AI] generate stage-only publish template)
-- Push: `origin/feat/production-integration @ 4c12ac0` (routine push)
+- Push: `origin/feat/production-integration @ 2368808` (routine push; final head after docs hash backfill)
 - Unresolved: none
 
 ### Task 3 — Doctor real bounded probes
