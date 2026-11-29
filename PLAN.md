@@ -116,6 +116,8 @@
 - 交付物: `src/webauthn-playwright-real.ts` —— 实现 Task 8 的 `HeadlessBrowserFactory` 真实版本：`channel: 'chrome' | 'msedge'`（默认 `msedge`）、可选 `executablePath`、显式 `headless` + 隔离 profile、`credentials.create()/install()` + seed/install/navigate/close、`afterNavigate` hook（解决 WebAuthn 异步断言与 session 关闭竞态）；fail-closed，无公共 CLI 接线。
 - 真实浏览器集成测试: `test/integration/webauthn-playwright-real.integration.test.ts` —— 真实 Microsoft Edge 158 + Playwright Credentials 虚拟认证器产生真实 `navigator.credentials.get()` ECDSA P-256 断言，用 `node:crypto.verify('sha256', signedData, spkiKey, signature)` 验签通过，`runHeadlessCeremony` 在真实浏览器下达到 `contract-passed`。RP 页面通过 `page.route()` 离线伪造 —— 不是真实 npm challenge。
 - 修复记录: 签名字段应为 `assertion.response.signature`（非 `assertion.signature`）；`KeyObject` 无 `verify` 方法，改用 `node:crypto.verify`；ceremony 过早 close 页面导致断言读不到，新增 `afterNavigate` hook。
-- 验证: typecheck=PASS、lint=PASS、test:integration=PASS（28 tests / 27 pass / 0 fail / 1 skip，两个真实 Edge 用例通过）。全量 11-gate / OCR / commit / push / PR 待回填。
+- 验证: 全量 11-gate 两次运行均 11 pass / 0 fail（OCR 修复前后各一次）；test:integration 28 tests / 27 pass / 0 fail / 1 skip，两个真实 Edge 用例通过。
+- OCR: PASS — Non-DSH local `ocr` v1.14.4 Delegation Mode；pass 1 发现 1 Medium（`close()` 无 try/finally，context.close() 失败会跳过 browser.close() 导致浏览器进程泄漏）+ 1 Low（测试头注释误称 "REAL Chromium"，实际为系统 Edge 且用户明令禁止 Chromium），均修复；pass 2 最终状态 0 Critical / 0 High / 0 Medium / 0 Low。证据 `.superpowers/sdd/cce/review-task9-playwright-real.txt`（本地 gitignored）。
 - 证据边界: 真实 Edge WebAuthn 断言 = `Integration-tested`；真实 npm `authUrl`/`doneUrl`、真实 KeePassXC passkey read、公共 CLI opt-in wiring = `PENDING/BLOCKED`。不得把离线 RP 页面误称为真实 npm challenge。
-- Next deferred: 全量 11-gate、OCR、commit/push/PR、观察真实 npm `authUrl`/`doneUrl`、真实 KeePassXC passkey read、公共 opt-in 接线。
+- Commit: `25faa1d`（实现：8 files，435 insertions / 10 deletions）。Push: 待回填。PR: 待回填。
+- Next deferred: push/PR、观察真实 npm `authUrl`/`doneUrl`、真实 KeePassXC passkey read、公共 opt-in 接线。
