@@ -1,0 +1,70 @@
+# PLAN.md — Production Integration Progress
+
+> Branch: `feat/production-integration` (from `origin/main` @ `a841b70`)
+> Spec: `project-context/specs/production-implementation-spec.md` (DocReview VERDICT: PASS 2026-11-29)
+> Plan: `docs/superpowers/plans/2026-11-29-production-phase1-baseline.md`
+> Last updated: 2026-11-29
+
+## Environment baseline (verified)
+
+| Item | Value |
+|---|---|
+| Node | v24.22.2 at `D:/ProgramFiles/node24/node-v24.22.2-win-x64` (prepend to PATH; not on global PATH) |
+| npm | 11.19.1 (satisfies Stage/Trust ≥ 11.15.0) |
+| Baseline tests | 343 unit / 180 contract / 19 integration / 162 security / 9 webauthn-contract / 4 phase-gates / 47 e2e = 764 pass, 0 fail |
+| Baseline gates | lint, typecheck, check:license, check:public-hygiene all pass |
+| Real npm read | `npm view isexe version` → 4.0.0 (works); `npm whoami` → E401 (BLOCKED: no test account) |
+| KDBX | `D:/npm-passkey-test-resources/npm-passkey-test.kdbx` + `test-db.keyfile`, entry `npm-test-placeholder` |
+| GitHub test repo | `Swcmb/npm-passkey-publisher-test` (private) |
+
+## Setup (done, no commit — local state only)
+
+- [x] Install Node 24.22.2 / npm 11.19.1 → verified `node -v` / `npm -v`
+- [x] Branch `feat/production-integration` created from `origin/main` and pushed
+- [x] Baseline full gate run → 764 pass
+- [x] Spec written + DocReview PASS
+- [x] Implementation plan written
+
+## Tasks
+
+### Task 1 — Correct npm catalog shapes
+- [ ] Implement (stage view / trust apply github stage-only / remove trust-verify / trust revoke --id)
+- Verification: `npm run test:contract && npm run test:unit && npm run test:security`
+- Commit: _pending_
+- Push: _pending_
+- Unresolved: none
+
+### Task 2 — OIDC stage publish
+- [ ] Implement (`npm stage publish --provenance`, never direct)
+- Verification: `npm run test:unit && npm run test:security && npm run test:contract`
+- Commit: _pending_
+- Push: _pending_
+- Unresolved: none
+
+### Task 3 — Doctor real bounded probes
+- [ ] Implement (opt-in `probeMode: local`, offline default)
+- Verification: `npm run test:integration && npm run test:unit && npm run test:security`
+- Commit: _pending_
+- Push: _pending_
+- Unresolved: none
+
+### Task 4 — GitHub Actions CI
+- [ ] Implement (Linux + Windows matrix, full local gate)
+- Verification: `npm run test:unit && npm run check:public-hygiene`
+- Commit: _pending_
+- Push: _pending_
+- Unresolved: cannot verify GitHub Actions run without pushing workflow (will verify after push)
+
+### Deferred (blocked)
+- Task 5 Real npm PTY runner — blocked: npm test account (whoami E401)
+- Task 6 KeePassXC real CLI — KDBX ready, manual-confirm agreed, can start after baseline
+- Task 7 Batch executor + registry reconciliation — blocked: disposable package
+- Task 8 Stage-first publish adapter — blocked: disposable package
+- Task 9 Trust/OIDC real adapter — blocked: disposable package + repo workflow
+- Task 10 Distribution — blocked: all real gates must pass first
+
+## Git checkpoint log
+
+| Date | Commit | Description | Push |
+|---|---|---|---|
+| 2026-11-29 | _pending_ | Task 1 catalog shapes | _pending_ |
