@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { Config } from './config.js';
 import {
-  createRealDoctorInputs,
   type DoctorProbeInputs,
   type DoctorProbeResult
 } from './doctor.js';
+import {
+  createDoctorRealProbes,
+  type DoctorProbeDeps
+} from './doctor-probes.js';
 
 type EdgeEnvironment = Record<string, string | undefined>;
 
@@ -33,6 +36,56 @@ function absent(detail: string, nextStep: string): DoctorProbeResult {
 function npmVersion(userAgent: string | undefined): string | undefined {
   const match = userAgent?.match(/(?:^|\s)npm\/([^\s]+)/);
   return match?.[1];
+}
+
+/**
+ * Composition-root factory. Offline (the default) reuses createLocalDoctorInputs
+ * unchanged; opt-in switches overlay bounded real probes and a network-policy
+ * block. The caller's injected seams are forwarded, so the whole path is
+ * host-independent under test.
+ */
+function isDoctorProbeDeps(value: DoctorProbeDeps | Config): value is DoctorProbeDeps {
+  const depKeys = ['env', 'exec', 'exists', 'now', 'platform', 'nodePath', 'npmPath'] as const;
+  return depKeys.some((key) => Object.hasOwn(value, key));
+}
+
+/**
+ * Unified composition root. Phase 1 callers inject DoctorProbeDeps
+ * (env/exec/exists/now/platform/paths); the production-integration line passes
+ * (config, env, nodeVersion, nodePath), where config.probeMode === 'local' is an
+ * equivalent opt-in to the env flag. Both paths share the SAME bounded real
+ * probes, evidence chain and network policy — never a second implementation.
+ */
+export function createDoctorInputs(
+  options: DoctorProbeDeps | Config = {},
+  env?: EdgeEnvironment,
+  nodeVersion?: string,
+  nodePath?: string
+): DoctorProbeInputs {
+  const isDepsForm = isDoctorProbeDeps(options);
+  const deps: DoctorProbeDeps = isDepsForm ? options : {};
+  const config = isDepsForm ? undefined : (options as Config);
+  const baseEnv = (deps.env ?? env ?? process.env) as NodeJS.ProcessEnv;
+  const probeEnv: NodeJS.ProcessEnv = config?.probeMode === 'local'
+    ? { ...baseEnv, NPM_PASSKEY_DOCTOR_PROBE_MODE: 'local' }
+    : baseEnv;
+  // The offline snapshot reflects the real host unless the caller explicitly
+  // supplies nodePath; deps.nodePath belongs only to the injected real probes.
+  const offline = createLocalDoctorInputs(
+    baseEnv as EdgeEnvironment,
+    nodeVersion ?? process.version,
+    nodePath ?? process.execPath
+  );
+  const real = createDoctorRealProbes({ ...deps, env: probeEnv });
+  const combined = { ...offline, ...real };
+  // Phase 1's deps-form contract carries evidence metadata; the legacy
+  // config-form callers compare against createLocalDoctorInputs byte-for-byte.
+  if (!isDepsForm) return combined;
+  return {
+    ...combined,
+    probeMode: probeEnv.NPM_PASSKEY_DOCTOR_PROBE_MODE === 'local' ? 'local' : 'offline',
+    networkProbe: probeEnv.NPM_PASSKEY_DOCTOR_NETWORK_PROBE === '1'
+  };
 }
 
 export function createLocalDoctorInputs(
@@ -148,15 +201,3 @@ export function createLocalDoctorInputs(
   };
 }
 
-/** Offline inputs by default; opt-in real results overlay only probed components. */
-export function createDoctorInputs(
-  config: Config,
-  env: EdgeEnvironment = process.env,
-  nodeVersion: string = process.version,
-  nodePath: string = process.execPath
-): DoctorProbeInputs {
-  return {
-    ...createLocalDoctorInputs(env, nodeVersion, nodePath),
-    ...createRealDoctorInputs(config)
-  };
-}

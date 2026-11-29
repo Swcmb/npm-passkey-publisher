@@ -16,6 +16,7 @@ docs/superpowers/plans/2026-11-29-npm-otp-injection.md
 docs/superpowers/plans/2026-11-29-npm-pty-runner.md
 docs/superpowers/plans/2026-11-29-production-phase1-baseline.md
 docs/superpowers/plans/2026-11-29-ci-baseline.md
+docs/superpowers/plans/2026-11-29-phase1-doctor-probes.md
 docs/superpowers/plans/2026-11-29-webauthn-headless-poc.md
 eslint.config.mjs
 package-lock.json
@@ -26,6 +27,7 @@ project-context/specs/npm-otp-injection-spec.md
 project-context/specs/npm-pty-runner-spec.md
 project-context/specs/production-implementation-spec.md
 project-context/specs/ci-baseline-spec.md
+project-context/specs/phase1-doctor-probes-spec.md
 project-context/specs/webauthn-headless-poc-spec.md
 scripts/benchmark-doctor.ts
 scripts/check-license.ts
@@ -42,6 +44,7 @@ src/commands.ts
 src/config.ts
 src/doctor-benchmark.ts
 src/doctor-edge.ts
+src/doctor-probes.ts
 src/doctor.ts
 src/evidence-gate.ts
 src/exec-edge.ts
@@ -86,6 +89,7 @@ test/contract/challenge-router.test.ts
 test/contract/cli-help.test.ts
 test/contract/command-coverage.test.ts
 test/contract/docs-truth.test.ts
+test/contract/doctor-probe-boundary.test.ts
 test/contract/exec-contract.test.ts
 test/contract/keepass-adapter.test.ts
 test/contract/manifest-planner.test.ts
@@ -131,6 +135,7 @@ test/fixtures/scan-sample/README.md
 test/fixtures/scan-sample/package.json
 test/fixtures/scheduler-plan.ts
 test/integration/doctor.integration.test.ts
+test/integration/doctor-probes.integration.test.ts
 test/integration/keepass-real.integration.test.ts
 test/integration/npm-pty-runner.integration.test.ts
 test/integration/scheduler-restart.integration.test.ts
@@ -145,6 +150,7 @@ test/security/batch-run-security.test.ts
 test/security/challenge-router-security.test.ts
 test/security/command-coverage-security.test.ts
 test/security/config-security.test.ts
+test/security/doctor-probe-security.test.ts
 test/security/exec-security.test.ts
 test/security/keepass-adapter-security.test.ts
 test/security/keepass-real-cli-security.test.ts
@@ -177,6 +183,7 @@ test/unit/command-canonical.test.ts
 test/unit/config-command.test.ts
 test/unit/config.test.ts
 test/unit/doctor.test.ts
+test/unit/doctor-probes.test.ts
 test/unit/exit-code-classification.test.ts
 test/unit/exit-codes.test.ts
 test/unit/help.test.ts

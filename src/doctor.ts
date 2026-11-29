@@ -42,17 +42,45 @@ export interface CompatibilityEvidenceRow {
   status: CompatibilityStatus;
 }
 
+/** Provenance of a doctor measurement. Never a real-service claim by itself. */
+export type ProbeEvidenceStatus = 'observed' | 'candidate' | 'unavailable';
+
+export interface DoctorEvidence {
+  /** Fixed command-style label; never a raw path or user-controlled string. */
+  source: string;
+  /** ISO 8601 from the injected clock, or the literal 'unavailable'. */
+  observedAt: string;
+  status: ProbeEvidenceStatus;
+}
+
 export interface DoctorProbeResult {
   state: DoctorState;
   detail: string;
   nextStep?: string;
+  /** Retained for status-edge.ts compatibility. */
   evidence?: string;
+  evidenceDetail?: DoctorEvidence;
   probeFailed?: boolean;
 }
 
-export type DoctorProbeInputs = Record<DoctorComponentName, DoctorProbeResult> & {
+export interface DoctorProbeInputs {
+  node: DoctorProbeResult;
+  npm: DoctorProbeResult;
+  registry: DoctorProbeResult;
+  npmLogin: DoctorProbeResult;
+  npmWhoami: DoctorProbeResult;
+  keepassCli: DoctorProbeResult;
+  keepassGui: DoctorProbeResult;
+  keepassDatabase: DoctorProbeResult;
+  browser: DoctorProbeResult;
+  git: DoctorProbeResult;
+  passkeyMetadata: DoctorProbeResult;
+  credentialChallenge: DoctorProbeResult;
   compatibilityRegistry?: readonly CompatibilityEvidenceRow[];
-};
+  /** Non-component configuration channels; absent means offline, no network probe. */
+  probeMode?: 'offline' | 'local';
+  networkProbe?: boolean;
+}
 
 export interface DoctorComponentState extends DoctorProbeResult {
   name: DoctorComponentName;
@@ -152,12 +180,43 @@ export function writeCompatibilityRegistry(rows: readonly CompatibilityEvidenceR
   return `${JSON.stringify(validation.rows, null, 2)}\n`;
 }
 
+const NETWORK_POLICY_OFFLINE = 'timeout=not-applicable; remote-state=unknown; network probes disabled in offline/local mode';
+const NETWORK_POLICY_OFFLINE_BLOCKED = 'timeout=not-applicable; remote-state=unknown; network probes disabled (policy block: network-probe-not-implemented)';
+const NETWORK_POLICY_LOCAL = 'timeout=5000ms; remote-state=unknown; network probes disabled';
+const NETWORK_POLICY_LOCAL_BLOCKED = 'timeout=5000ms; remote-state=unknown; network probes disabled (policy block: network-probe-not-implemented)';
+
+function deriveNetworkPolicy(inputs: DoctorProbeInputs): string {
+  const local = inputs.probeMode === 'local';
+  const network = inputs.networkProbe === true;
+  if (local) return network ? NETWORK_POLICY_LOCAL_BLOCKED : NETWORK_POLICY_LOCAL;
+  return network ? NETWORK_POLICY_OFFLINE_BLOCKED : NETWORK_POLICY_OFFLINE;
+}
+
+function isIsoTimestamp(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value)) return false;
+  return !Number.isNaN(Date.parse(value));
+}
+
+function isProbeEvidenceStatus(value: unknown): value is ProbeEvidenceStatus {
+  return value === 'observed' || value === 'candidate' || value === 'unavailable';
+}
+
+function sanitizeEvidence(evidence: DoctorEvidence | undefined): DoctorEvidence | undefined {
+  if (evidence === undefined) return undefined;
+  const source = redact(typeof evidence.source === 'string' ? evidence.source : '');
+  if (!isIsoTimestamp(evidence.observedAt) || !isProbeEvidenceStatus(evidence.status)) {
+    return { source, observedAt: 'unavailable', status: 'unavailable' };
+  }
+  return { source, observedAt: evidence.observedAt, status: evidence.status };
+}
+
 function sanitizeProbeResult(name: DoctorComponentName, result: DoctorProbeResult): DoctorComponentState {
   return {
     name,
     state: result.state,
     detail: redact(result.detail),
     evidence: result.evidence === undefined ? undefined : redact(result.evidence),
+    evidenceDetail: sanitizeEvidence(result.evidenceDetail),
     nextStep: result.nextStep === undefined ? undefined : redact(result.nextStep),
     probeFailed: result.probeFailed === true
   };
@@ -273,11 +332,14 @@ export function collectDoctorSnapshot(inputs: DoctorProbeInputs): DoctorSnapshot
       claimPolicy: 'A version is verified only with evidenceSource and an actual testRecord; no untested version is claimed supported.'
     },
     manualWindowsGate: 'PENDING',
-    networkPolicy: 'timeout=not-applicable; remote-state=unknown; network probes disabled in offline/local mode'
+    networkPolicy: deriveNetworkPolicy(inputs)
   };
 }
 
 export function doctorExitCode(snapshot: DoctorSnapshot): number {
+  // Precedence is intentional: a probe that actually ran and failed is an
+  // operational failure (1) even when a policy block is also present. An
+  // offline BLOCKED_BY_POLICY with no failed probe maps to policy block (3).
   if (snapshot.components.some((component) => component.probeFailed === true)) {
     return EXIT_CODES.operationalFailure;
   }
@@ -294,6 +356,18 @@ export function renderDoctorSnapshot(snapshot: DoctorSnapshot): string {
     `compatibility=${snapshot.compatibility.registry.length} evidence rows; no version claimed supported without evidenceSource and testRecord`,
     `compatibility-policy: ${redact(snapshot.compatibility.claimPolicy)}`
   ];
+
+  const probed = snapshot.components.filter((component) => component.evidenceDetail !== undefined);
+  if (probed.length > 0) {
+    lines.push('probes:');
+    for (const component of probed) {
+      const evidence = component.evidenceDetail as DoctorEvidence;
+      lines.push(
+        `component=${redact(component.name)} state=${component.state} `
+        + `source=${redact(evidence.source)} observedAt=${evidence.observedAt} status=${evidence.status}`
+      );
+    }
+  }
 
   for (const component of snapshot.components) {
     lines.push(

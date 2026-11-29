@@ -73,6 +73,9 @@ Only document variable names and purpose. Never put values containing secrets in
 | NPM_PASSKEY_BATCH_APPROVAL | Supplies a serialized approval input to the public batch-run edge; validation and policy gates still apply | No |
 | NPM_PASSKEY_SKIP_REAL_BROWSER | Set to `1` to opt out of the real-browser WebAuthn ceremony in `test:integration` (hermetic CI gate); reports `EXPLICIT_SKIP` and never launches a browser | No |
 | NPM_PASSKEY_REAL_BROWSER_CHANNEL | Pins the real-browser channel to `msedge` or `chrome`; existence is still verified, invalid values fail closed with `INVALID_CHANNEL_OVERRIDE` | No |
+| NPM_PASSKEY_DOCTOR_PROBE_MODE | Set to `local` to enable bounded local version probes (Node/npm/KeePassXC CLI/system browser/Git); any other value fails closed to the offline snapshot | No |
+| NPM_PASSKEY_DOCTOR_NETWORK_PROBE | Set to `1` to request a Registry identity probe; no network call is made — `npmWhoami` becomes `BLOCKED_BY_POLICY` with a fixed reason | No |
+| NPM_PASSKEY_REAL_DOCTOR_PROBES | Set to `1` to run the opt-in `test:integration` real-local-host probe gate `P1-doctor-probe-local`; skipped by default | No |
 
 The managed child-process policy in src/npm-exec.ts uses a fixed environment allowlist. Do not broaden it casually. Do not pass secrets through command-line arguments, environment variables, process output or persisted run state.
 
