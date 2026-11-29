@@ -132,7 +132,7 @@ The first end-to-end authenticated read-only operation is the best next mileston
 | Unknown challenge | Fail closed; no implicit provider fallback |
 | Passkey | Automation disabled until a real WebAuthn gate passes |
 | KeePassXC | Read-only/injected contract until real CLI and KDBX behavior is verified |
-| npm process | No real public CLI process execution through the recording edge |
+| npm process | Public CLI still uses the recording edge; an opt-in real PTY runner exists as a programmatic `NpmProcessRunner` (worker + Atomics, TTY/no-shell/env-allowlist/timeout/redact), not a public default |
 | Publish | No real Registry write from public CLI |
 | Stage | Stage-first logic exists; first-Stage consequence and no-repack evidence remain pending |
 | Trust | Stage-only policy; recording boundary; no real mutation |
@@ -160,6 +160,7 @@ The allowlist and source-notice template are policy artifacts, not narrative doc
 - [ ] Complete an independent review of the current repository state.
 - [ ] Implement and test a real KeePassXC adapter on a disposable database.
 - [ ] Complete the real npm WebAuthn gate before enabling Passkey automation.
+- [x] Implement a real npm PTY process boundary (opt-in `createRealNpmPtyRunner`; worker + Atomics; TTY/no-shell/env-allowlist/timeout/redact; real local `npm --version` PTY test passes under `NPM_PASSKEY_REAL_PTY_INTEGRATION=1`). Public CLI default remains the recording edge.
 - [ ] Implement one authenticated read-only npm operation.
 - [ ] Add real Registry read-back before Stage/Trust write support.
 - [ ] Add GitHub Actions CI.
