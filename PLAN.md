@@ -58,6 +58,7 @@
 - 2026-11-29 · Task 6b TOTP Broker · spec round 1 FAIL → round 2 PASS; RED 3 files fail → GREEN 15/15 → full 11-gate chain exit 0 (unit 358, contract 193, integration 25+1 skip, security 179, webauthn 9, phase-gates 4, e2e 47, lint/typecheck/license/hygiene OK); OCR PASS · commit `091d65b` (local, not pushed).
 - 2026-11-29 · Whole-branch final review · READY TO MERGE (final-auditor, 0 Critical/High; 11-gate all green re-run). One Medium doc-consistency finding (phase-gates.md:17/:101 stale "KeePassXC unverified") → fixed in the follow-up commit below.
 - 2026-11-29 · Docs consistency fix · docs/phase-gates.md:17/:101 aligned to "keyfile-only local read integration-tested; password-bearing + real-service PENDING"; PLAN.md review statuses unified to APPROVED.
+- 2026-11-29 · Task 7a OTP injection · spec round 1 FAIL → round 2 PASS; RED 3 files fail → GREEN 19/19 → full 11-gate chain exit 0 (unit 364, contract 196, integration 25+1 skip, security 189, webauthn 9, phase-gates 4, e2e 47, lint/typecheck/license/hygiene OK); OCR PASS (Non-DSH Delegation Mode; 2 genuine reviewables, 2 self-review fixes applied then gate re-run; 0 Critical/High/Medium/Low) · evidence `.superpowers/sdd/cce/review-task7a-otp-injection.txt`.
 
 ## Task 5 — npm PTY runner (separate branch, merged into Broker line)
 - Branch: `agent/task-5-npm-pty-runner` (from `origin/main` @ `a841b70`); cherry-picked into `agent/task-6-auth-broker-totp` as `3966be7`.
@@ -67,7 +68,7 @@
 - Review: OCR PASS (Non-DSH Delegation Mode; MEDIUM timeout/orphan + LOW unused parentPort found and fixed).
 - Commit: `9e65158` · Push: done (`agent/task-5-npm-pty-runner` remote verified) · PR: #12 OPEN (base `main`, not merged).
 
-## Task 6b — Authentication Broker: KeePassXC TOTP Provider (current)
+## Task 6b — Authentication Broker: KeePassXC TOTP Provider (completed)
 - Branch: `agent/task-6-auth-broker-totp` (from `feat/keepass-real-adapter` @ `8083e4a` + cherry-picked Task 5 @ `3966be7`); base gate verified green.
 - Spec: `project-context/specs/auth-broker-totp-spec.md` — independent review round 1 FAIL (2 Critical + 5 High) → all resolved → round 2 VERDICT PASS; 2 non-blocking Low also fixed.
 - Plan: `docs/superpowers/plans/2026-11-29-auth-broker-totp.md`.
@@ -78,3 +79,14 @@
 - Truth labels: this boundary = `Real TOTP credential-to-code computation boundary (contract/unit/security tested; real-cli TOTP read PENDING)`; live npm 2FA challenge / PTY stdin injection / WebAuthn / Registry writes = `PENDING`.
 - Commit: `091d65b` (local, not pushed) · Push: PENDING · PR: none (external writes require explicit authorization).
 - Next deferred task: PTY stdin writer + npm-output OTP challenge detector (live npm 2FA ceremony), then Passkey/WebAuthn bridge.
+
+## Task 7a — npm OTP injection bridge (current)
+- Branch: `agent/task-7-npm-otp-injection` (from `agent/task-6-auth-broker-totp` @ `d517b4a`); base gate verified green (lint/typecheck).
+- Spec: `project-context/specs/npm-otp-injection-spec.md` — independent review round 1 FAIL (2 Critical: worker did not publish output before META_OTP_SEEN, echoed code into stdout; 4 High) → all resolved → round 2 PASS; round-2 Medium/Low (bare-otp detector contradiction, exported layout, CODE_LEN/READY store order, onExit final publish, terminate-once) resolved.
+- Plan: `docs/superpowers/plans/2026-11-29-npm-otp-injection.md`.
+- Deliverable: `src/npm-otp-injection.ts` — exported `OTP_SAB_LAYOUT` (8-Int32 header + 1 MiB output + 64 B code area), `defaultOtpPromptDetector`, `scrubCode`, `createNpmOtpInjectionRunner`. Eval'd worker publishes raw output + META_LEN on every chunk, built-in regex sets META_OTP_SEEN, setInterval polls CODE_READY and writes one code to PTY stdin; main thread uses short-slice `Atomics.wait`, requires TWO independent gates, reads the broker source once on the main thread, stores CODE_LEN before CODE_READY, fails closed on absent opt-in/unsafe options/source failure, scrubs the exact code and zeroes the code area on DONE/ERROR/timeout.
+- RED: 3 new test files (unit/contract/security) failed with ERR_MODULE_NOT_FOUND. GREEN: 19/19 targeted tests pass via a real-thread scripted fake worker (`test/fakes/strict-otp-worker.ts`) that captures `term.write()` and drives the SAB protocol.
+- Full 11-gate: chain exit 0 — lint/typecheck OK; unit 364/364; contract 196/196; integration 25 pass + 1 opt-in skip; security 189/189; webauthn:contract 9/9; phase-gates 4/4; e2e 47/47; check:license + check:public-hygiene OK (7 new files staged; allowlist missing=0/stale=0).
+- Truth labels: this boundary = `Real npm PTY OTP-injection integration boundary (contract/unit/security tested; live npm 2FA ceremony PENDING; npm prompt text and term.write contract-only assumptions)`; live npm prompt observation / 2FA ceremony / WebAuthn / Registry writes = `PENDING`.
+- Commit: PENDING (not committed). Push/PR: none (external writes require explicit authorization).
+- Next deferred: live npm 2FA ceremony with a real account/prompt and explicit authorization; public CLI/production wiring of the broker automation flags; Passkey/WebAuthn bridge.

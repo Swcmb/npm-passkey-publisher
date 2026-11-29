@@ -11,12 +11,14 @@ docs/roadmap.md
 docs/source-notice-template.txt
 docs/superpowers/plans/2026-11-29-auth-broker-totp.md
 docs/superpowers/plans/2026-11-29-keepass-real-adapter.md
+docs/superpowers/plans/2026-11-29-npm-otp-injection.md
 docs/superpowers/plans/2026-11-29-npm-pty-runner.md
 eslint.config.mjs
 package-lock.json
 package.json
 project-context/specs/auth-broker-totp-spec.md
 project-context/specs/keepass-real-adapter-spec.md
+project-context/specs/npm-otp-injection-spec.md
 project-context/specs/npm-pty-runner-spec.md
 project-context/specs/production-implementation-spec.md
 scripts/benchmark-doctor.ts
@@ -42,6 +44,7 @@ src/keepass-adapter.ts
 src/keepass-real-cli.ts
 src/manifest.ts
 src/npm-exec.ts
+src/npm-otp-injection.ts
 src/npm-pty-runner.ts
 src/oidc-workflow.ts
 src/placeholder-evidence.ts
@@ -80,6 +83,7 @@ test/contract/keepass-adapter.test.ts
 test/contract/manifest-planner.test.ts
 test/contract/npm-command-catalog.test.ts
 test/contract/npm-exec.test.ts
+test/contract/npm-otp-injection-contract.test.ts
 test/contract/npm-pty-runner-contract.test.ts
 test/contract/oidc-workflow-contract.test.ts
 test/contract/placeholder.test.ts
@@ -104,6 +108,7 @@ test/fakes/stage-workflow-fixture.ts
 test/fakes/strict-auth-probe.ts
 test/fakes/strict-keepass-cli.ts
 test/fakes/strict-npm-process-runner.ts
+test/fakes/strict-otp-worker.ts
 test/fakes/strict-preflight-boundaries.ts
 test/fakes/strict-pty-worker.ts
 test/fakes/strict-scheduler-boundaries.ts
@@ -134,6 +139,7 @@ test/security/keepass-adapter-security.test.ts
 test/security/keepass-real-cli-security.test.ts
 test/security/manifest-security.test.ts
 test/security/npm-exec-security.test.ts
+test/security/npm-otp-injection-security.test.ts
 test/security/npm-pty-runner-security.test.ts
 test/security/oidc-workflow-security.test.ts
 test/security/preflight-security.test.ts
@@ -163,6 +169,7 @@ test/unit/exit-codes.test.ts
 test/unit/help.test.ts
 test/unit/keepass-real-cli.test.ts
 test/unit/manifest.test.ts
+test/unit/npm-otp-injection.test.ts
 test/unit/npm-pty-runner.test.ts
 test/unit/oidc-workflow.test.ts
 test/unit/preflight-edge.test.ts
