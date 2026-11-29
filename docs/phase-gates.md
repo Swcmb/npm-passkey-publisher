@@ -1,140 +1,251 @@
 # Phase gates — npm-passkey-publisher
 
-This checklist records the current implementation evidence and the remaining exit conditions for the seven delivery phases. It is subordinate to the source code and test results: update this document when implementation or evidence changes.
+> Review snapshot: 2026-11-29. Repository: [Swcmb/npm-passkey-publisher](https://github.com/Swcmb/npm-passkey-publisher), public default branch: `main`.
+>
+> This document describes implementation evidence in the repository, not the intended product interface. A local or contract gate cannot satisfy a real-service gate.
 
 ## Evidence vocabulary
 
-- **Local:** behavior measured in the reference developer environment.
-- **Contract:** behavior verified against injected fakes, recording runners, or trapping boundaries.
-- **Real:** behavior observed against the actual external service or application.
-- **PENDING:** the required real evidence has not been produced.
+| Label | Meaning |
+| --- | --- |
+| `local` | The behavior was run in the recorded local reference environment. |
+| `contract` | The behavior was verified with injected boundaries, fakes, or deterministic fixtures. |
+| `real` | The behavior was observed against the real external service or product. |
+| `PENDING` | Required evidence has not been collected. It is not a pass. |
+| `BLOCKED` | A prerequisite is absent; dependent capability must remain disabled. |
 
-A green contract test does not satisfy a real-service gate. Do not promote a phase to complete based on mocks, local recording output, or generated configuration.
+The reference environment recorded in README is Windows 11 x64, Node.js v24.22.2, and npm 11.19.1. KeePassXC CLI, browser WebAuthn, Playwright, live npm authentication, Registry writes, and OIDC execution remain unverified.
 
-## Current baseline
+## Overall status
 
-The public repository is on the **main** branch. The inspected source baseline was commit **7c939686b3fdbbdcffd773658d0aafb6f78956e0** (2026-11-29). The repository is public and the main branch is present remotely.
-
-Reference environment recorded in the project documentation: Windows 11 x64, Node.js v24.22.2, npm 11.19.1. KeePassXC CLI was not found on PATH, no Playwright runtime was installed, and no real browser/Registry/npm account challenge was run.
-
-The current source tree has no **.github/workflows** directory. Pull-request CI is not configured. Test suites and local verification commands are defined in **package.json**; maintainers must run them locally until CI is added.
+| Phase | Scope | Local / contract status | Real-service status |
+| --- | --- | --- | --- |
+| 1 | Environment Inspector | Implemented and contract-tested | PENDING: external component probes and compatibility evidence |
+| 2 | Headless WebAuthn PoC | Validation bridge contracts exist; automation disabled | BLOCKED / PENDING: real npm WebAuthn ceremony |
+| 3 | npm Auth Broker | Provider inventory, fail-closed routing, injected adapter contracts | PENDING: real KeePassXC, npm process and interactive challenge |
+| 4 | Command Catalog + Batch Engine | Catalog, manifest planner, durable local scheduler state, reconciliation contracts | PENDING: actual operation executor and Registry reconciliation |
+| 5 | First Publish + Stage | Preflight and frozen-candidate workflows with trapping boundaries | PENDING: placeholder/no-repack evidence and real Stage write/read-back |
+| 6 | OIDC Trust Manager | Trust workflow contracts and static OIDC template validation | PENDING: real npm Trust configuration and GitHub-hosted OIDC Stage run |
+| 7 | Coverage + Hardening | CLI command registry, help, status/verify and documentation truth tests | PENDING: end-to-end service coverage, automated CI and installable release |
 
 ## Phase 1 — Environment Inspector
 
-| Item | Current state |
-|---|---|
-| Implemented | Configuration validation, doctor snapshot aggregation, compatibility-evidence schema, and offline benchmark |
-| Main files | `src/config.ts`, `src/doctor.ts`, `src/doctor-edge.ts`, `src/doctor-benchmark.ts` |
-| Tests | `test/unit/doctor.test.ts`, `test/unit/config*.test.ts`, `test/integration/doctor.integration.test.ts` |
-| Evidence | Local benchmark plus unit/integration contracts |
-| Missing | The public doctor path does not actively probe executable paths, installed versions, KeePassXC, browser, or Registry; it consumes supplied observations |
-| Exit gate | Real bounded environment probes with source/timestamp evidence, timeout behavior, and Windows integration tests |
-| Status | PARTIAL — local snapshot logic exists; full environment inspection gate is PENDING |
+**Status: local/contract implementation present; external integration evidence pending.**
 
-The recorded 5-second doctor target is an assumption, not an accepted performance requirement. The measured offline snapshot benchmark does not measure external probes.
+Implemented:
 
-## Phase 2 — Headless WebAuthn proof of concept
+- Configuration parsing and validation.
+- Local environment snapshot model.
+- Compatibility evidence schema that requires an evidence source and test record before a component can be labeled verified.
+- Doctor benchmark script.
 
-| Item | Current state |
-|---|---|
-| Implemented | Pure injected ceremony model, fixed origin/RP/credential contract, challenge freshness/uniqueness checks, and cleanup behavior |
-| Main file | `src/webauthn-bridge.ts` |
-| Tests | `test/webauthn-contract/webauthn-bridge.test.ts`, `webauthn-gate.test.ts`, `webauthn-validation.test.ts` |
-| Evidence | Contract only |
-| Missing | No installed Playwright runtime, connected Chromium authenticator, real signature operation, KeePassXC Passkey integration, or real npm challenge |
-| Exit gate | A separately authorized real npm WebAuthn challenge succeeds using the intended credential and expected Origin/RP ID; negative cases fail safely |
-| Status | NOT COMPLETE — real WebAuthn gate is PENDING |
+Not yet proven:
 
-If the real challenge cannot be completed, keep automated Passkey support disabled. Do not substitute a virtual/test authenticator result for proof of real KeePassXC interoperability.
+- Live discovery of KeePassXC CLI and browser installations.
+- Live KDBX database unlock and credential metadata access.
+- npm Registry authentication or remote identity.
+- Cross-platform behavior.
 
-## Phase 3 — npm Authentication Broker
+The recorded doctor performance figures are measurements from an offline local run. The 5-second target remains an assumption until the maintainer accepts or revises it in a recorded decision. Benchmark speed does not establish external compatibility.
 
-| Item | Current state |
-|---|---|
-| Implemented | Provider inventory, challenge classification, secret-input policy, npm command catalog, and recording process-runner contract |
-| Main files | `src/auth.ts`, `src/challenge-router.ts`, `src/keepass-adapter.ts`, `src/npm-exec.ts` |
-| Tests | Authentication, KeePass adapter, challenge router, npm execution, and corresponding security/contract tests |
-| Evidence | Contract only |
-| Missing | KeePassXC CLI is not connected to a real test database; public `exec` does not start a real npm process; PTY/ConPTY and real `otplease`/browser-opener behavior have not been tested |
-| Exit gate | Real KeePassXC test plus authenticated npm child process with TTY semantics, secret redaction, and a disposable account |
-| Status | PARTIAL — policy and adapter contracts exist; production authentication broker gate is PENDING |
+**Exit evidence:** local config and doctor tests; a measured reference-environment record; a maintainer decision for any performance threshold.
 
-Unknown challenge kinds must continue to fail closed. No provider fallback may be introduced merely to make a real test pass.
+**Downstream rule:** missing or unverified external components remain NOT_CONFIGURED, UNSUPPORTED, or PENDING; they must not be reported as ready.
 
-## Phase 4 — Command Catalog and Batch Engine
+## Phase 2 — Headless WebAuthn PoC
 
-| Item | Current state |
-|---|---|
-| Implemented | Version-2 command catalog, manifest hashing, risk classification, capability validation, SQLite-backed scheduler state, serialization rules, and reconciliation model |
-| Main files | `src/npm-exec.ts`, `src/manifest.ts`, `src/capability.ts`, `src/scheduler.ts`, `src/scheduler-state.ts`, `src/scheduler-store.ts` |
-| Tests | Catalog/manifest contracts, scheduler unit/security tests, and scheduler restart integration test |
-| Evidence | Contract and local persistence tests |
-| Missing | Only three exact npm command shapes are marked supported for the injected runner; 21 catalog entries remain unsupported. Public `batch run` creates a durable local run record only; real scheduler execution is programmatic-only. There is no live Registry reconciliation adapter |
-| Exit gate | Public CLI executes approved operations through real adapters, survives interruption, reconciles Registry outcomes, and avoids blind retries |
-| Status | PARTIAL — planning and state model exist; real command and batch execution gate is PENDING |
+**Status: contract-only; automated Passkey use is disabled. Real gate is PENDING.**
 
-The catalog has three contract-supported shapes: `npm --version`, `npm view <package> version`, and `npm whoami`. These are not evidence of a real npm process or real Registry session.
+Implemented:
 
-## Phase 5 — First Publish and Stage
+- WebAuthn request and credential metadata validation.
+- RP ID, Origin, challenge and credential identity checks in deterministic contracts.
+- A fail-closed bridge contract with a PENDING real-gate result.
 
-| Item | Current state |
-|---|---|
-| Implemented | Local package preflight, candidate digest model, Stage workflow state machine, approval summary, and postcondition-mismatch handling |
-| Main files | `src/preflight.ts`, `src/preflight-boundaries.ts`, `src/stage-workflow.ts`, `src/stage-boundaries.ts`, `src/placeholder-evidence.ts`, `src/evidence-gate.ts` |
-| Tests | Preflight, Stage contract/security/integration tests, and `test/phase-gates/stage-gates.test.ts` |
-| Evidence | Contract only |
-| Missing | Stage and Registry boundaries record/refuse operations; no real Stage publish, list, download, approve, reject, or Registry read-back exists. First-publish placeholder behavior and no-repack byte identity have not been proven against current npm behavior |
-| Exit gate | Current official evidence for placeholder/no-repack behavior plus a real disposable-package Stage lifecycle with Registry read-back |
-| Status | NOT COMPLETE — all real Stage/write gates are PENDING |
+Missing:
 
-An unavailable post-write read-back must remain `UNKNOWN_OUTCOME`. Never retry, rollback, or republish automatically after an uncertain outcome.
+- Playwright runtime dependency and actual browser launcher.
+- Browser Virtual Authenticator or an equivalent supported signing adapter.
+- Real npm challenge acquisition and completion.
+- Verification against a disposable npm test account and an isolated KeePassXC database.
+- Evidence of browser-context and temporary-state cleanup.
 
-## Phase 6 — Trusted Publisher and OIDC
+**Required real exit evidence:**
 
-| Item | Current state |
-|---|---|
-| Implemented | Trust policy workflow, conflict handling, stage-only constraints, OIDC template generation, and static workflow policy checking |
-| Main files | `src/trust-workflow.ts`, `src/trust-boundaries.ts`, `src/trust-evidence.ts`, `src/oidc-workflow.ts` |
-| Tests | Trust and OIDC unit, contract, and security tests |
-| Evidence | Contract and local static checks |
-| Missing | Trust boundaries are recording/trapping; no live Trust discovery/mutation exists. OIDC generation returns a template string; it does not write a workflow file or start Actions. No real OIDC publish exists |
-| Exit gate | Real Trust configuration and a GitHub-hosted OIDC Stage publish verified by Registry read-back |
-| Status | PARTIAL — local policy/template logic exists; real Trust/OIDC gates are PENDING |
+1. A user-authorized disposable npm test account and package.
+2. An isolated KeePassXC test database and entry.
+3. A real headless browser challenge completed through the npm-supported flow.
+4. Observed Origin, RP ID, challenge freshness and credential identity.
+5. A negative test for wrong Origin and wrong RP ID.
+6. Proof that private key material is not written to disk, argv, environment variables or logs.
+7. Cleanup evidence.
 
-The generator requires caller-supplied reviewed full Action SHAs. Do not invent SHAs or report a generated template as a successful OIDC setup.
+A mock assertion or contract test cannot pass this gate.
 
-## Phase 7 — Coverage, Distribution, and Hardening
+**Failure behavior:** automated Passkey support remains disabled. Passkey-dependent implementation stops pending a revised technical proposal. Independent local planning and documentation work may continue.
 
-| Item | Current state |
-|---|---|
-| Implemented | CLI command registry, generated help, read-only status/verify, docs-truth test, command-coverage tests, source/license and public-hygiene checks |
-| Main files | `src/commands.ts`, `src/status-workflow.ts`, `src/status-edge.ts`, documentation and test suites |
-| Evidence | Local and contract tests; documentation consistency test |
-| Missing | Token/package/profile/owner/team/organization command shapes remain unsupported or planned. No package `bin`, build/release pipeline, GitHub Actions CI, or cross-platform integration evidence exists |
-| Exit gate | Explicit supported command coverage, installable distribution, CI, and declared-platform verification |
-| Status | PARTIAL — command/docs hardening exists; production coverage and distribution gates are PENDING |
+## Phase 3 — npm Auth Broker
 
-## Overall gate ledger
+**Status: architecture and contracts present; native authentication path is PENDING.**
 
-| Gate | Current evidence |
-|---|---|
-| Local CLI and configuration | Implemented and locally testable |
-| Local package preflight and manifest planning | Implemented and contract-tested |
-| Scheduler persistence/state model | Implemented and tested through injected boundaries |
-| KeePassXC integration | PENDING real CLI/database test |
-| Passkey/WebAuthn | PENDING real npm challenge |
-| npm process/authentication | PENDING real child-process/TTY test |
-| Registry and Stage writes | PENDING real disposable-package lifecycle |
-| Trusted Publisher | PENDING real Trust configuration |
-| OIDC | PENDING GitHub-hosted publish and Registry verification |
-| CI | Not configured |
-| Distribution | Not implemented |
-| Git remote | Public `main` branch exists; docs work is maintained separately for review |
+Implemented:
 
-## Rules for updating this document
+- Static provider inventory for Passkey, TOTP, Session, Password, Manual and OIDC.
+- Local challenge-classifier and routing self-test.
+- Fail-closed behavior for unknown and unsupported challenge types.
+- Injectable KeePassXC adapter contract.
+- Versioned npm command catalog and recording process-runner boundary.
 
-1. Link every status change to the exact source file, test, commit, or sanitized real-service evidence.
-2. Record the evidence class: local, contract, or real.
-3. Keep missing real-service evidence PENDING.
-4. Update README and `docs/feature-status.md` in the same documentation change when a phase status changes.
-5. Never promote a phase to complete because a mock, stub, recording boundary, or generated template passed.
+Missing:
+
+- Real KeePassXC CLI execution and secure KDBX unlock.
+- Real credential retrieval through an explicit supported integration path.
+- Native npm process creation with TTY/PTY or ConPTY preservation.
+- npm browser launcher integration and actual interactive challenge handling.
+- Verified provider execution and session lifecycle management.
+
+**Required exit evidence:** a real local KeePassXC test and a real npm authentication flow using the measured npm version. Record provider-specific evidence independently; one provider passing does not validate the others.
+
+**Failure behavior:** disable the failing provider path. Do not silently fall back to another provider or present a local self-test as authentication success.
+
+## Phase 4 — Command Catalog + Batch Engine
+
+**Status: planner and durable local state are implemented; real operation execution is PENDING.**
+
+Implemented:
+
+- Explicit npm command catalog with supported and unsupported argument shapes.
+- Manifest validation, canonical hash and risk classification.
+- Approval capability bound to manifest hash, operation set, candidate digest and expiry.
+- Durable scheduler state and local run records.
+- Resume/reconciliation logic that refuses blind retry when the Registry result is unknown.
+- Cancellation that marks queued work skipped without claiming remote rollback.
+
+Current boundary:
+
+- batch run on the public CLI creates a local run record.
+- Actual scheduler operation execution remains unavailable from the public CLI.
+- Registry reconciliation depends on an injected boundary; no live Registry read-back is connected.
+- The managed npm execution catalog has three supported contract-tested shapes; it has not run a real npm process through the public CLI.
+
+**Required exit evidence:** an isolated test executor, a real read-only npm operation, a restart/reconciliation test, and one separately authorized idempotent or safely repeatable operation. Destructive operations require their own approval path.
+
+**Failure behavior:** unresolved operations stay unresolved; the scheduler must not replay non-repeatable work automatically.
+
+## Phase 5 — First Publish + Stage
+
+**Status: pure workflow logic and safety gates are contract-tested; Registry writes are trapped.**
+
+Implemented:
+
+- Local package preflight model.
+- Frozen candidate and digest-binding workflow.
+- Stage-first and direct-first policy logic.
+- Approval summary and destructive-action confirmation model.
+- Explicit UNKNOWN_OUTCOME and POSTCONDITION_MISMATCH handling.
+- Recording/trapping public CLI boundaries.
+
+Missing:
+
+- A native npm pack/publish/Stage execution adapter.
+- Official-source evidence for first-Stage placeholder consequences for the selected npm version.
+- Proof of no-repack / byte identity for the real npm workflow.
+- Real Registry read-back and tarball digest comparison.
+- A disposable package lifecycle test from preflight through final verification.
+
+**Required real exit evidence:** first establish current official behavior and no-repack semantics; then execute a separately authorized Stage publish to a disposable package, read the result back from the Registry, and compare the observed artifact digest.
+
+**Failure behavior:** no publish when prerequisite evidence is missing. On unavailable read-back or digest mismatch, stop and reconcile manually; never retry, roll back, or republish automatically.
+
+Direct-first publishing remains a separate opt-in gate and is not required for the Stage-first MVP.
+
+## Phase 6 — OIDC Trust Manager
+
+**Status: workflow and Trust policies are contract-tested; real Trust mutation and OIDC execution are PENDING.**
+
+Implemented:
+
+- Conservative Trust conflict handling.
+- Stage-only workflow policy; --allow-publish is not generated by default.
+- Destructive Trust action confirmation model.
+- GitHub Actions YAML string generation.
+- Static least-privilege permission checks.
+
+Missing:
+
+- Native npm Trust discovery and mutation.
+- A workflow generator that writes to a user-selected repository path.
+- Validation of the written workflow in the target repository.
+- Real GitHub-hosted runner OIDC identity exchange.
+- Real Stage publish and Registry postcondition verification.
+- A tested operational policy for Trust configuration limits and deadlines.
+
+**Required real exit evidence:** a disposable npm package, a matching GitHub repository/workflow, explicit Trust setup, a GitHub-hosted Stage-only run, and Registry read-back proving the expected Stage exists.
+
+**Failure behavior:** do not claim OIDC support from YAML generation or static checks. Do not create persistent npm write tokens as a fallback.
+
+## Phase 7 — Coverage + Hardening
+
+**Status: local CLI surface and contract coverage are present; production readiness is not met.**
+
+Implemented:
+
+- Command registry and generated help.
+- Local setup, config validation, doctor, status, scan and manifest planning.
+- Recording workflows for publish, Stage, Trust and workflow generation.
+- A versioned native npm argument catalog.
+- Contract, unit, integration, security, WebAuthn-contract and end-to-end test suites.
+- README/help synchronization test.
+- Public tracked-file allowlist test and public-hygiene checks.
+
+Current catalog truth:
+
+- 44 visible CLI command shapes are documented in README and compared with generated help.
+- The visible command registry includes available, planned and unsupported shapes; availability describes only the declared local/recording boundary.
+- The managed npm execution catalog currently has three supported contract-tested shapes and 21 unsupported shapes.
+- Hidden aliases are intentionally omitted from canonical help.
+- No public command currently performs a real authenticated npm Registry write.
+
+Additional missing release gates:
+
+- Add GitHub Actions CI; the current repository tree does not contain .github/workflows.
+- Add a package bin entry and define whether/when the package becomes publishable; package.json currently has private: true.
+- Add an installation/upgrade/release test.
+- Run real integration coverage on supported OS and tool versions.
+- Complete a whole-repository independent review after the current command-coverage work.
+
+**Failure behavior:** keep unsupported shapes explicitly unsupported. Do not release or advertise a capability that depends on a pending real-service gate.
+
+## Cross-cutting release gates
+
+| Gate | Current state | Required evidence |
+| --- | --- | --- |
+| Public repository | Verified public; default branch is main | GitHub repository metadata |
+| Documentation truth | README command matrix is contract-checked against generated help | npm run test:contract |
+| Public file boundary | Allowlist enumerates tracked files and has a self-check | npm run test:unit |
+| License | GPL-3.0-or-later and source-header check exist | npm run check:license |
+| Public hygiene | Forbidden paths/patterns checked against tracked files | npm run check:public-hygiene |
+| CI | Not configured in the current tree | Add and pass GitHub Actions PR workflows |
+| Installable CLI | Not configured (private: true, no bin) | Packaging and installation tests |
+| Real npm/Passkey/KeePassXC | PENDING | User-authorized disposable integration tests |
+| Real Registry Stage/Trust | PENDING | Read/write plus postcondition evidence |
+| OIDC | PENDING | GitHub-hosted Stage-only OIDC run |
+
+## Verification commands
+
+Run from the repository root:
+
+    npm ci
+    npm run lint
+    npm run typecheck
+    npm run test:unit
+    npm run test:contract
+    npm run test:integration
+    npm run test:security
+    npm run test:webauthn:contract
+    npm run test:phase-gates
+    npm run test:e2e
+    npm run check:license
+    npm run check:public-hygiene
+
+A phase is complete only when its stated exit evidence exists. Passing this local test list proves local/contract behavior only; it cannot promote any real-service gate from PENDING to PASS.
