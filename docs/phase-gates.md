@@ -1,99 +1,140 @@
 # Phase gates — npm-passkey-publisher
 
-> Provenance: this checklist mirrors the phase definitions in SPEC.md
-> ("Phase order and MVP boundary"); SPEC.md is authoritative. Update both
-> together when a phase contract changes.
+This checklist records the current implementation evidence and the remaining exit conditions for the seven delivery phases. It is subordinate to the source code and test results: update this document when implementation or evidence changes.
 
-Checklist of the seven approved delivery phases (SPEC.md "Phase order and MVP
-boundary"). Each phase records its entry condition, its exit evidence pointer
-(real commits and test suites), and the downstream behavior on failure.
+## Evidence vocabulary
 
-Evidence labels: `local` = measured on the reference environment; `contract` =
-verified by mock/injected-boundary tests; `real` = observed against the real
-external service. Real-service gates that have not run are listed as PENDING
-and are never inferred from contract evidence.
+- **Local:** behavior measured in the reference developer environment.
+- **Contract:** behavior verified against injected fakes, recording runners, or trapping boundaries.
+- **Real:** behavior observed against the actual external service or application.
+- **PENDING:** the required real evidence has not been produced.
 
-Reference environment for `local` evidence: Windows 11 (win32 10.0.26100,
-x64), Node.js v24.22.2, npm 11.19.1. Test-suite counts at the time of this
-checklist: unit 341, contract 178, security 162, integration 19, webauthn 9,
-phase-gates 4, e2e 47 — all green (`npm run test:*`, exit 0). The growth from
-the earlier baseline (unit 306, contract 76, security 101, e2e 8) reflects the
-C-1..C-14 CLI coverage work: each command edge added contract/security/e2e
-cases while keeping every real-service write behind a PENDING manual gate.
+A green contract test does not satisfy a real-service gate. Do not promote a phase to complete based on mocks, local recording output, or generated configuration.
 
----
+## Current baseline
+
+The public repository is on the **main** branch. The inspected source baseline was commit **7c939686b3fdbbdcffd773658d0aafb6f78956e0** (2026-11-29). The repository is public and the main branch is present remotely.
+
+Reference environment recorded in the project documentation: Windows 11 x64, Node.js v24.22.2, npm 11.19.1. KeePassXC CLI was not found on PATH, no Playwright runtime was installed, and no real browser/Registry/npm account challenge was run.
+
+The current source tree has no **.github/workflows** directory. Pull-request CI is not configured. Test suites and local verification commands are defined in **package.json**; maintainers must run them locally until CI is added.
 
 ## Phase 1 — Environment Inspector
 
-| Item | Content |
-| --- | --- |
-| Entry condition | Approved specification and available local workspace. |
-| Exit evidence | `src/doctor.ts`, `src/doctor-edge.ts`, `src/doctor-benchmark.ts`; tests `test/unit/doctor.test.ts`, `test/unit/config*.test.ts`, `test/integration/doctor.integration.test.ts`; measured baseline via `npm run benchmark:doctor` (2026-11-28: sample_count=50, median_ms=0.0264, p95_ms=0.0812, min_ms=0.0206, max_ms=0.6077, threshold "assumed 5s - NOT YET ACCEPTED", manual-windows-gate PENDING). Commits: 574bc17 (feat doctor), 2b8ef99 (fix doctor wiring). Evidence labels: doctor/status readiness states `contract`; measured baseline `local`. |
-| Downstream failure | Any required component reported inaccurately blocks Phase 2 and release claims. |
-| Status | Automated evidence green. PENDING: maintainer acceptance decision on the 5-second latency threshold (measurements exist; no acceptance recorded). |
+| Item | Current state |
+|---|---|
+| Implemented | Configuration validation, doctor snapshot aggregation, compatibility-evidence schema, and offline benchmark |
+| Main files | `src/config.ts`, `src/doctor.ts`, `src/doctor-edge.ts`, `src/doctor-benchmark.ts` |
+| Tests | `test/unit/doctor.test.ts`, `test/unit/config*.test.ts`, `test/integration/doctor.integration.test.ts` |
+| Evidence | Local benchmark plus unit/integration contracts |
+| Missing | The public doctor path does not actively probe executable paths, installed versions, KeePassXC, browser, or Registry; it consumes supplied observations |
+| Exit gate | Real bounded environment probes with source/timestamp evidence, timeout behavior, and Windows integration tests |
+| Status | PARTIAL — local snapshot logic exists; full environment inspection gate is PENDING |
 
-## Phase 2 — Headless WebAuthn PoC
+The recorded 5-second doctor target is an assumption, not an accepted performance requirement. The measured offline snapshot benchmark does not measure external probes.
 
-| Item | Content |
-| --- | --- |
-| Entry condition | Phase 1 passes; user separately prepares a disposable npm test account/package and an isolated KeePassXC test entry. |
-| Exit evidence | `src/webauthn-bridge.ts`; tests `test/webauthn-contract/webauthn-bridge.test.ts`, `webauthn-gate.test.ts`, `webauthn-validation.test.ts` (9 tests, `npm run test:webauthn:contract`). Commits: 309f9d4 (feat webauthn), 84b8730 (fix webauthn). Evidence label: `contract` only. |
-| Downstream failure | If the real gate is unavailable or fails, automated Passkey support stays experimental and blocked; Passkey-dependent implementation stops and a revised proposal is requested. Non-Passkey work may proceed only if demonstrably independent and covered by the revised approved plan. |
-| Status | Contract evidence green. PENDING: explicitly user-started real npm WebAuthn challenge with sanitized evidence (Origin, RP ID, challenge freshness, credential identity, cleanup). A mock or contract test cannot pass this gate; this phase's real exit is NOT met. |
+## Phase 2 — Headless WebAuthn proof of concept
 
-## Phase 3 — npm Auth Broker
+| Item | Current state |
+|---|---|
+| Implemented | Pure injected ceremony model, fixed origin/RP/credential contract, challenge freshness/uniqueness checks, and cleanup behavior |
+| Main file | `src/webauthn-bridge.ts` |
+| Tests | `test/webauthn-contract/webauthn-bridge.test.ts`, `webauthn-gate.test.ts`, `webauthn-validation.test.ts` |
+| Evidence | Contract only |
+| Missing | No installed Playwright runtime, connected Chromium authenticator, real signature operation, KeePassXC Passkey integration, or real npm challenge |
+| Exit gate | A separately authorized real npm WebAuthn challenge succeeds using the intended credential and expected Origin/RP ID; negative cases fail safely |
+| Status | NOT COMPLETE — real WebAuthn gate is PENDING |
 
-| Item | Content |
-| --- | --- |
-| Entry condition | Phase 1 passes; automated Passkey paths additionally require Phase 2 to pass. |
-| Exit evidence | `src/keepass-adapter.ts`, `src/npm-exec.ts`, `src/challenge-router.ts`, `src/capability.ts`; tests `test/contract/keepass-adapter.test.ts`, `test/contract/challenge-router.test.ts`, `test/contract/npm-exec.test.ts`, `test/security/keepass-adapter-security.test.ts`, `test/security/npm-exec-security.test.ts`, `test/security/challenge-router-security.test.ts`, plus related unit suites. Commits: 48da863 (feat keepass), df4299a (fix keepass), a98699c (feat exec), 9dac298 (fix exec), b129b56 (feat auth routing), 76a299d (fix TOTP secure prompt), c4274f7 (fix user action on missing prompt). Evidence labels: `contract`. |
-| Downstream failure | Disable the failing provider path and block dependent commands; never silently select another provider. |
-| Status | Provider routing, native npm execution boundary, secure-input boundaries, and unsupported/manual behavior contract-tested. PENDING: real provider evidence (real KeePassXC CLI, real npm session) — each provider labeled by actual evidence only. |
+If the real challenge cannot be completed, keep automated Passkey support disabled. Do not substitute a virtual/test authenticator result for proof of real KeePassXC interoperability.
 
-## Phase 4 — Command Catalog + Batch Engine
+## Phase 3 — npm Authentication Broker
 
-| Item | Content |
-| --- | --- |
-| Entry condition | Phase 3 contract boundary passes and supported commands have source evidence. |
-| Exit evidence | `src/npm-exec.ts` (catalog v2), `src/manifest.ts`, `src/capability.ts`, `src/scheduler.ts`, `src/scheduler-state.ts`, `src/scheduler-store.ts`; tests `test/contract/npm-command-catalog.test.ts`, `test/contract/manifest-planner.test.ts`, `test/unit/manifest.test.ts`, `test/security/manifest-security.test.ts`, `test/unit/scheduler*.test.ts`, `test/security/scheduler-security.test.ts`, `test/integration/scheduler-restart.integration.test.ts`. Commits: 23d1bd0 (feat catalog), 61ef2c6 (fix catalog), 7a1d178 (feat planner), 6b3cfdf (fix planner), b6994d7 (feat scheduler), ad8510d (fix scheduler). Evidence labels: `contract`. |
-| Downstream failure | Stop batch writes; preserve unresolved runs as non-retryable until reconciled. |
-| Status | Catalog schema, dry-run semantics, manifest/tarball authorization, serialized writes, durable state, and reconciliation tested. Unsupported entries cannot execute automatically; execution is only possible through the explicitly confirmed manual-only pass-through (exact per-action confirmation required; the fail-closed automatic boundary stays intact). |
+| Item | Current state |
+|---|---|
+| Implemented | Provider inventory, challenge classification, secret-input policy, npm command catalog, and recording process-runner contract |
+| Main files | `src/auth.ts`, `src/challenge-router.ts`, `src/keepass-adapter.ts`, `src/npm-exec.ts` |
+| Tests | Authentication, KeePass adapter, challenge router, npm execution, and corresponding security/contract tests |
+| Evidence | Contract only |
+| Missing | KeePassXC CLI is not connected to a real test database; public `exec` does not start a real npm process; PTY/ConPTY and real `otplease`/browser-opener behavior have not been tested |
+| Exit gate | Real KeePassXC test plus authenticated npm child process with TTY semantics, secret redaction, and a disposable account |
+| Status | PARTIAL — policy and adapter contracts exist; production authentication broker gate is PENDING |
 
-## Phase 5 — First Publish + Stage
+Unknown challenge kinds must continue to fail closed. No provider fallback may be introduced merely to make a real test pass.
 
-| Item | Content |
-| --- | --- |
-| Entry condition | Phase 4 passes and the user supplies a disposable package/Registry test target. |
-| Exit evidence | `src/preflight.ts`, `src/preflight-edge.ts`, `src/preflight-boundaries.ts`, `src/stage-workflow.ts`, `src/stage-boundaries.ts`, `src/placeholder-evidence.ts`, `src/evidence-gate.ts`; tests `test/contract/preflight-local-fixture.test.ts`, `test/contract/stage-workflow-contract.test.ts`, `test/unit/preflight*.test.ts`, `test/unit/stage-workflow.test.ts`, `test/security/preflight-security.test.ts`, `test/security/stage-workflow-security.test.ts`, `test/integration/stage-workflow.integration.test.ts`, `test/phase-gates/stage-gates.test.ts` (4 gate tests). Commits: 2ba9a85 (feat preflight), c8236dc (fix preflight), 08e7d9c (feat stage), d3d64b2 (fix stage). Evidence labels: `contract` for all publish-path gates. |
-| Downstream failure | Block publish; never retry an unknown outcome blindly. The reported `0.0.0-stage` placeholder behavior is unverified until current official npm documentation/source is checked; if the consequence cannot be verified, stop for user action before the first Stage write. |
-| Status | Preflight, immutable candidate tarball, and Stage lifecycle contract-tested; the four phase gates (placeholder block, no-repack block, UNKNOWN_OUTCOME on unavailable read-back, POSTCONDITION_MISMATCH without auto retry/rollback/republish) are green. PENDING: placeholder evidence from current official sources, no-repack contract proof, and a real Stage write with observed Registry read-back under separate user authorization. |
+## Phase 4 — Command Catalog and Batch Engine
 
-## Phase 6 — OIDC Trust Manager
+| Item | Current state |
+|---|---|
+| Implemented | Version-2 command catalog, manifest hashing, risk classification, capability validation, SQLite-backed scheduler state, serialization rules, and reconciliation model |
+| Main files | `src/npm-exec.ts`, `src/manifest.ts`, `src/capability.ts`, `src/scheduler.ts`, `src/scheduler-state.ts`, `src/scheduler-store.ts` |
+| Tests | Catalog/manifest contracts, scheduler unit/security tests, and scheduler restart integration test |
+| Evidence | Contract and local persistence tests |
+| Missing | Only three exact npm command shapes are marked supported for the injected runner; 21 catalog entries remain unsupported. Public `batch run` creates a durable local run record only; real scheduler execution is programmatic-only. There is no live Registry reconciliation adapter |
+| Exit gate | Public CLI executes approved operations through real adapters, survives interruption, reconciles Registry outcomes, and avoids blind retries |
+| Status | PARTIAL — planning and state model exist; real command and batch execution gate is PENDING |
 
-| Item | Content |
-| --- | --- |
-| Entry condition | Phase 5 contract path passes and the user configures npm Trusted Publisher for the test package/repository/workflow. |
-| Exit evidence | `src/trust-workflow.ts`, `src/trust-boundaries.ts`, `src/trust-evidence.ts`, `src/oidc-workflow.ts`; tests `test/contract/trust-workflow-contract.test.ts`, `test/contract/oidc-workflow-contract.test.ts`, `test/unit/trust-workflow.test.ts`, `test/unit/oidc-workflow.test.ts`, `test/security/trust-workflow-security.test.ts`, `test/security/oidc-workflow-security.test.ts`. Commits: 031a99d (feat trust), 6d0782a (fix oidc checker), eb564ea (feat oidc templates). Evidence labels: `contract` and `local` static checks. |
-| Downstream failure | Do not claim OIDC integration; do not create an implicit persistent npm token. The reported two-day first-success window is unverified until current npm policy/source confirms it; record a deadline only if verified. |
-| Status | Least-privilege workflow generation with parse-strict, multi-block-aware static security checks is green; Trust discovery is conservative and mutation is stage-only. PENDING: real OIDC Stage publish verifying its Registry postcondition (user-authorized, GitHub-hosted); real Trust configuration. |
+The catalog has three contract-supported shapes: `npm --version`, `npm view <package> version`, and `npm whoami`. These are not evidence of a real npm process or real Registry session.
 
-## Phase 7 — Coverage + Hardening
+## Phase 5 — First Publish and Stage
 
-| Item | Content |
-| --- | --- |
-| Entry condition | Prior phases meet their gates or have explicit user-approved exclusions. |
-| Exit evidence | `src/commands.ts` registry and the per-command edge facades (`setup`, `auth`, `exec`, `scan`, `batch`, `publish`, `stage`, `trust`, `workflow`, `status`), `src/status-workflow.ts`, `src/status-edge.ts`; tests `test/unit/status-workflow.test.ts`, `test/unit/route.test.ts`, `test/unit/cli.test.ts`, `test/unit/help.test.ts`, `test/contract/cli-help.test.ts`, `test/contract/docs-truth.test.ts`, `test/contract/command-coverage.test.ts`, `test/e2e/status-verify.e2e.test.ts`, `test/e2e/command-coverage.e2e.test.ts`, plus `docs/phase-gates.md` (this checklist), `README.md`, `devnotes/DEVNOTES.md`. Commits: cb6d32e (feat status/verify), 949bf8e (fix status edge), the T-17 documentation commit, and C-1..C-15 on branch `agent/t-1-public-safe-scaffold`. Evidence labels: `contract`, `local`, and documentation review. |
-| Downstream failure | Leave unsupported commands explicitly unsupported and block release claims that depend on them. |
-| Status | Read-only status/verify with provenance and redacted audit output green; command matrix documented from source and continuously checked against generated help by `test/contract/docs-truth.test.ts`; unresolved real-account gates remain visible in README and this checklist. All 44 visible command shapes are mirrored in the README matrix (26 `available`, 3 `planned`, 15 `unsupported`); no `available` command claims a real remote write. PENDING: all real-service gates listed in README "Experimental gates"; push to the public remote is a user gate and has not been performed. |
+| Item | Current state |
+|---|---|
+| Implemented | Local package preflight, candidate digest model, Stage workflow state machine, approval summary, and postcondition-mismatch handling |
+| Main files | `src/preflight.ts`, `src/preflight-boundaries.ts`, `src/stage-workflow.ts`, `src/stage-boundaries.ts`, `src/placeholder-evidence.ts`, `src/evidence-gate.ts` |
+| Tests | Preflight, Stage contract/security/integration tests, and `test/phase-gates/stage-gates.test.ts` |
+| Evidence | Contract only |
+| Missing | Stage and Registry boundaries record/refuse operations; no real Stage publish, list, download, approve, reject, or Registry read-back exists. First-publish placeholder behavior and no-repack byte identity have not been proven against current npm behavior |
+| Exit gate | Current official evidence for placeholder/no-repack behavior plus a real disposable-package Stage lifecycle with Registry read-back |
+| Status | NOT COMPLETE — all real Stage/write gates are PENDING |
 
----
+An unavailable post-write read-back must remain `UNKNOWN_OUTCOME`. Never retry, rollback, or republish automatically after an uncertain outcome.
 
-## Overall gate ledger (AC-18)
+## Phase 6 — Trusted Publisher and OIDC
 
-| Evidence class | State |
-| --- | --- |
-| Local measured | doctor benchmark (50 samples, 2026-11-28), test suites on reference environment |
-| Contract/mock | all `test:*` suites; provider routing, Stage gates, Trust, OIDC checks |
-| Independent review | per-task reviews recorded in the SDD progress log (T-1..T-17 and C-1..C-14 review clean/approved; see `.superpowers/sdd/cce/review-C-*.txt`); whole-branch final review is a separate final gate |
-| Real | none yet — every real npm/Passkey/KeePassXC/Registry/OIDC outcome is PENDING and listed as such in README "Experimental gates" |
-| Git | local commits recorded on branch `agent/t-1-public-safe-scaffold`; push PENDING (explicit user gate) |
+| Item | Current state |
+|---|---|
+| Implemented | Trust policy workflow, conflict handling, stage-only constraints, OIDC template generation, and static workflow policy checking |
+| Main files | `src/trust-workflow.ts`, `src/trust-boundaries.ts`, `src/trust-evidence.ts`, `src/oidc-workflow.ts` |
+| Tests | Trust and OIDC unit, contract, and security tests |
+| Evidence | Contract and local static checks |
+| Missing | Trust boundaries are recording/trapping; no live Trust discovery/mutation exists. OIDC generation returns a template string; it does not write a workflow file or start Actions. No real OIDC publish exists |
+| Exit gate | Real Trust configuration and a GitHub-hosted OIDC Stage publish verified by Registry read-back |
+| Status | PARTIAL — local policy/template logic exists; real Trust/OIDC gates are PENDING |
+
+The generator requires caller-supplied reviewed full Action SHAs. Do not invent SHAs or report a generated template as a successful OIDC setup.
+
+## Phase 7 — Coverage, Distribution, and Hardening
+
+| Item | Current state |
+|---|---|
+| Implemented | CLI command registry, generated help, read-only status/verify, docs-truth test, command-coverage tests, source/license and public-hygiene checks |
+| Main files | `src/commands.ts`, `src/status-workflow.ts`, `src/status-edge.ts`, documentation and test suites |
+| Evidence | Local and contract tests; documentation consistency test |
+| Missing | Token/package/profile/owner/team/organization command shapes remain unsupported or planned. No package `bin`, build/release pipeline, GitHub Actions CI, or cross-platform integration evidence exists |
+| Exit gate | Explicit supported command coverage, installable distribution, CI, and declared-platform verification |
+| Status | PARTIAL — command/docs hardening exists; production coverage and distribution gates are PENDING |
+
+## Overall gate ledger
+
+| Gate | Current evidence |
+|---|---|
+| Local CLI and configuration | Implemented and locally testable |
+| Local package preflight and manifest planning | Implemented and contract-tested |
+| Scheduler persistence/state model | Implemented and tested through injected boundaries |
+| KeePassXC integration | PENDING real CLI/database test |
+| Passkey/WebAuthn | PENDING real npm challenge |
+| npm process/authentication | PENDING real child-process/TTY test |
+| Registry and Stage writes | PENDING real disposable-package lifecycle |
+| Trusted Publisher | PENDING real Trust configuration |
+| OIDC | PENDING GitHub-hosted publish and Registry verification |
+| CI | Not configured |
+| Distribution | Not implemented |
+| Git remote | Public `main` branch exists; docs work is maintained separately for review |
+
+## Rules for updating this document
+
+1. Link every status change to the exact source file, test, commit, or sanitized real-service evidence.
+2. Record the evidence class: local, contract, or real.
+3. Keep missing real-service evidence PENDING.
+4. Update README and `docs/feature-status.md` in the same documentation change when a phase status changes.
+5. Never promote a phase to complete because a mock, stub, recording boundary, or generated template passed.
