@@ -9,13 +9,14 @@ import {
 } from '../../src/oidc-workflow.js';
 import { COMMANDS, routeCommand, NO_SIDE_EFFECTS } from '../../src/commands.js';
 import { EXIT_CODES } from '../../src/exit-codes.js';
+import { createWorkflowGenerateRouteContext } from '../../src/workflow-edge.js';
 
 /**
  * T-15 contract coverage: FR-20 static acceptance. The generated workflow
  * satisfies every least-privilege policy item, the checker rejects each
- * mandated mutation, the CLI registry keeps `workflow generate`
- * unsupported, and all outputs are labeled generated-template-only with the
- * real OIDC publish gate left PENDING and manual.
+ * mandated mutation, the CLI registry exposes `workflow generate` as an
+ * available local generator (C-13), and all outputs are labeled
+ * generated-template-only with the real OIDC publish gate left PENDING/manual.
  */
 
 const REVIEWED_ACTIONS = Object.freeze([
@@ -85,16 +86,32 @@ test('FR-20: checker rejects an extra permission scope (mandated rejection 5)', 
   assert.equal((result as { field: string }).field, 'permissions');
 });
 
-test('CLI registry keeps workflow generate unsupported (T-13/T-14 pattern)', () => {
+test('C-13: CLI registry exposes workflow generate as an available local generator', () => {
   const spec = COMMANDS.find((command) => command.name === 'workflow generate');
   assert.ok(spec, 'workflow generate must stay in the registry');
-  assert.equal(spec.status, 'unsupported');
+  assert.equal(spec.status, 'available');
+  assert.doesNotMatch(spec.effects, /none in this task/i);
 });
 
-test('routing workflow generate stays unsupported with exit 4 and no side effects', () => {
-  const result = routeCommand(['workflow', 'generate'], NO_SIDE_EFFECTS);
-  assert.equal(result.exitCode, EXIT_CODES.userActionRequired);
-  assert.match(result.stdout, /UNSUPPORTED: workflow generate is planned but not implemented/);
+test('C-13: routing workflow generate with injected input stays local and template-only', () => {
+  const result = routeCommand(
+    ['workflow', 'generate'],
+    createWorkflowGenerateRouteContext(
+      ['workflow', 'generate'],
+      {
+        input: {
+          packageName: 'example-pkg',
+          trigger: { event: 'push', branch: 'main' },
+          reviewedActions: REVIEWED_ACTIONS
+        },
+        env: {}
+      }
+    )
+  );
+  assert.equal(result.exitCode, EXIT_CODES.success);
+  assert.match(result.stdout, /state=generated-template-only/);
+  assert.match(result.stdout, /realWrite=NONE/);
+  assert.match(result.stdout, /manualGate=PENDING/);
 });
 
 test('mock-vs-real: every artifact is generated-template-only and the real gate stays PENDING', () => {
@@ -109,8 +126,8 @@ test('mock-vs-real: every artifact is generated-template-only and the real gate 
   assert.ok(!serialized.includes('oidc publish succeeded'));
 });
 
-test('help output still lists workflow generate as unsupported', () => {
+test('help output lists workflow generate as available', () => {
   const help = routeCommand(['--help'], NO_SIDE_EFFECTS);
   assert.equal(help.exitCode, EXIT_CODES.success);
-  assert.match(help.stdout, /workflow generate \[unsupported\]/);
+  assert.match(help.stdout, /workflow generate \[available\]/);
 });

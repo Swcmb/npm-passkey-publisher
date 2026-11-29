@@ -55,7 +55,6 @@ test('canonical command registry contains the HTML section 12 shapes', () => {
 
 test('canonical planned commands fail closed with no side effects', () => {
   const canonicalPlanned: Array<[string, string[]]> = [
-    ['workflow generate', ['workflow', 'generate']],
     ['token', ['token']],
     ['package', ['package']],
     ['profile', ['profile']]
@@ -68,6 +67,18 @@ test('canonical planned commands fail closed with no side effects', () => {
     assert.match(result.stdout, new RegExp(`UNSUPPORTED: ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} is (planned|unsupported) but not implemented`));
     assert.equal(result.stderr, '');
   }
+});
+
+test('workflow generate is an available canonical local generator', () => {
+  const command = commandNamed('workflow generate');
+  assert.equal(command.status, 'available');
+  assert.deepEqual(command.pattern, ['workflow', 'generate']);
+  assert.doesNotMatch(command.effects, /none in this task/i);
+  assert.match(command.effects, /generated-template-only|no real OIDC publish/i);
+  assert.match(renderHelp(), /^- workflow generate \[available\]$/m);
+  const result = routeCommand(['workflow', 'generate']);
+  assert.equal(result.exitCode, EXIT_CODES.usageError);
+  assert.match(result.stderr, /USAGE ERROR/);
 });
 
 test('legacy bare-word aliases route to canonical commands but stay out of canonical help', () => {

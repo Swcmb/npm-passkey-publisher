@@ -16,7 +16,6 @@ const CLI_PATH = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 const UNSUPPORTED_COMMANDS = [
-  ['workflow', 'generate'],
   ['token'], ['package'], ['profile']
 ];
 
@@ -26,6 +25,7 @@ function runCli(
 ): { status: number | null; stdout: string; stderr: string } {
   const baseEnv = { ...process.env };
   delete baseEnv.NPM_PASSKEY_BATCH_APPROVAL;
+  delete baseEnv.NPM_PASSKEY_WORKFLOW_INPUT;
   const result = spawnSync(process.execPath, [
     '--import', 'tsx',
     CLI_PATH,
@@ -112,6 +112,16 @@ test('all planned and unsupported commands exit 4 with UNSUPPORTED and no side e
     assert.match(stdout, /UNSUPPORTED: .* is planned but not implemented/);
     assert.equal(stderr, '');
   }
+});
+
+test('workflow generate is an available local generator that fails closed without reviewed input', () => {
+  const help = runCli(['--help']);
+  assert.match(help.stdout, /^- workflow generate \[available\]$/m);
+  const result = runCli(['workflow', 'generate']);
+  assert.equal(result.status, 2);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /NPM_PASSKEY_WORKFLOW_INPUT/);
+  assertNoSentinels(result.stdout + result.stderr);
 });
 
 test('stage lifecycle commands route through the real CLI with recording-only boundaries', () => {
