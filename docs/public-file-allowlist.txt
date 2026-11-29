@@ -142,6 +142,7 @@ test/unit/manifest.test.ts
 test/unit/oidc-workflow.test.ts
 test/unit/preflight-edge.test.ts
 test/unit/preflight.test.ts
+test/unit/public-file-allowlist.test.ts
 test/unit/redact.test.ts
 test/unit/route.test.ts
 test/unit/scan.test.ts
