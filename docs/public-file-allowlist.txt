@@ -72,6 +72,7 @@ src/trust-evidence.ts
 src/trust-workflow.ts
 src/webauthn-bridge.ts
 src/webauthn-headless-poc.ts
+src/webauthn-playwright-real.ts
 src/workflow-edge.ts
 test/contract/auth-broker-contract.test.ts
 test/contract/auth-contract.test.ts
@@ -130,6 +131,7 @@ test/integration/keepass-real.integration.test.ts
 test/integration/npm-pty-runner.integration.test.ts
 test/integration/scheduler-restart.integration.test.ts
 test/integration/stage-workflow.integration.test.ts
+test/integration/webauthn-playwright-real.integration.test.ts
 test/phase-gates/stage-gates.test.ts
 test/security/auth-broker-security.test.ts
 test/security/auth-security.test.ts
