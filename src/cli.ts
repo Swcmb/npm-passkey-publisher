@@ -21,6 +21,12 @@ import {
   createResumeRouteContext
 } from './scheduler-edge.js';
 import { createStatusOverviewInputs, createStatusRouteContext } from './status-edge.js';
+import {
+  createTrustApplyRouteContext,
+  createTrustListRouteContext,
+  createTrustRevokeRouteContext,
+  createTrustVerifyRouteContext
+} from './trust-edge.js';
 
 export interface CliSinks {
   writeStdout: (text: string) => void;
@@ -81,6 +87,12 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
     (args[0] === 'stage' && args[1] === operation && args.length === 3 && !['--help', '-h'].includes(args[2] ?? ''))
     || (args[0] === operation && args.length === 2 && !['--help', '-h'].includes(args[1] ?? ''))
   );
+  const isTrustList = (args[0] === 'trust' && args[1] === 'list' && args.length === 2)
+    || (args[0] === 'list' && args.length === 1);
+  const isTrustWithPackage = (operation: 'apply' | 'verify' | 'revoke'): boolean => (
+    (args[0] === 'trust' && args[1] === operation && args.length === 3 && !['--help', '-h'].includes(args[2] ?? ''))
+    || (args[0] === operation && args.length === 2 && !['--help', '-h'].includes(args[1] ?? ''))
+  );
   // Only the four available read-only shapes may open the state backend, and
   // every one of them goes through the existing readOnly/fail-closed edge.
   const isNoArgStatus = args[0] === 'status' && args.length === 1;
@@ -114,6 +126,10 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
   if (isStageWithId('inspect')) return createStageInspectRouteContext(args);
   if (isStageWithId('approve')) return createStageApproveRouteContext(args);
   if (isStageWithId('reject')) return createStageRejectRouteContext(args);
+  if (isTrustList) return createTrustListRouteContext(args);
+  if (isTrustWithPackage('apply')) return createTrustApplyRouteContext(args);
+  if (isTrustWithPackage('verify')) return createTrustVerifyRouteContext(args);
+  if (isTrustWithPackage('revoke')) return createTrustRevokeRouteContext(args);
   if (isBatchRun) return createBatchRunRouteContext(args, { approval: approvalFromEnv() });
   if (isResume) return createResumeRouteContext(args);
   if (isCancel) return createCancelRouteContext(args);
