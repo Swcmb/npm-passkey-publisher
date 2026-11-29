@@ -57,3 +57,23 @@
 - 2026-11-29 · C-16 baseline check · `git ls-tree HEAD` vs baseline allowlist → 4 tracked files missing (PLAN.md, SDD plan, 2 specs); reproduced failure at `970f580`; fixed in K2 allowlist backfill.
 - 2026-11-29 · Whole-branch final review · READY TO MERGE (final-auditor, 0 Critical/High; 11-gate all green re-run). One Medium doc-consistency finding (phase-gates.md:17/:101 stale "KeePassXC unverified") → fixed in the follow-up commit below.
 - 2026-11-29 · Docs consistency fix · docs/phase-gates.md:17/:101 aligned to "keyfile-only local read integration-tested; password-bearing + real-service PENDING"; PLAN.md review statuses unified to APPROVED.
+
+## Task 5 — npm PTY runner (separate branch, merged into Broker line)
+- Branch: `agent/task-5-npm-pty-runner` (from `origin/main` @ `a841b70`); cherry-picked into `agent/task-6-auth-broker-totp` as `3966be7`.
+- Spec: `project-context/specs/npm-pty-runner-spec.md`; plan: `docs/superpowers/plans/2026-11-29-npm-pty-runner.md`.
+- Deliverable: opt-in `createRealNpmPtyRunner` (node-pty, Worker + Atomics, argv-array/no-shell, env allowlist, timeout/kill, ANSI strip, redaction). Public CLI default remains the recording edge.
+- Verified: full 11-gate green; opt-in real local `npm --version` PTY test passes under `NPM_PASSKEY_REAL_PTY_INTEGRATION=1`.
+- Review: OCR PASS (Non-DSH Delegation Mode; MEDIUM timeout/orphan + LOW unused parentPort found and fixed).
+- Commit: `9e65158` · Push: done (`agent/task-5-npm-pty-runner` remote verified) · PR: #12 OPEN (base `main`, not merged).
+
+## Task 6b — Authentication Broker: KeePassXC TOTP Provider (current)
+- Branch: `agent/task-6-auth-broker-totp` (from `feat/keepass-real-adapter` @ `8083e4a` + cherry-picked Task 5 @ `3966be7`); base gate verified green.
+- Spec: `project-context/specs/auth-broker-totp-spec.md` — independent review round 1 FAIL (2 Critical + 5 High) → all resolved → round 2 VERDICT PASS; 2 non-blocking Low also fixed.
+- Plan: `docs/superpowers/plans/2026-11-29-auth-broker-totp.md`.
+- Deliverable: `src/auth-broker.ts` — real RFC 6238 (HMAC-SHA1/256/512 via node:crypto, strict base32 decode, RFC 4226 dynamic truncation), KeePassXC→TOTP code provider with dual fail-closed gates (`verifiedTotp` + adapter's own `verifiedOperations.totp`), `asRouteDependency()` plugs into `challenge-router` without changing it, `safeReason()` secret hygiene.
+- RED: 3 new test files failed with ERR_MODULE_NOT_FOUND (module missing). GREEN: 15/15 targeted tests pass (6 RFC 6238 Appendix B vectors, dual gates, secret sentinels).
+- Full 11-gate: chain exit 0 — lint/typecheck OK; unit 358/358; contract 193/193; integration 25 pass + 1 opt-in skip; security 179/179; webauthn:contract 9/9; phase-gates 4/4; e2e 47/47; check:license + check:public-hygiene OK (6 new files staged; allowlist missing=0/stale=0).
+- OCR: PASS (Non-DSH Delegation Mode; 1 genuine reviewable `src/auth-broker.ts`; 0 Critical/High/Medium/Low). Evidence: `.superpowers/sdd/cce/review-task6b-auth-broker.txt`.
+- Truth labels: this boundary = `Real TOTP credential-to-code computation boundary (contract/unit/security tested; real-cli TOTP read PENDING)`; live npm 2FA challenge / PTY stdin injection / WebAuthn / Registry writes = `PENDING`.
+- Commit: PENDING (local, next step) · Push: PENDING · PR: none (external writes require explicit authorization).
+- Next deferred task: PTY stdin writer + npm-output OTP challenge detector (live npm 2FA ceremony), then Passkey/WebAuthn bridge.

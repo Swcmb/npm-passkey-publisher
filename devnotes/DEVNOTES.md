@@ -80,8 +80,8 @@ The managed child-process policy in src/npm-exec.ts uses a fixed environment all
 | CLI entry and routing | src/cli.ts, src/commands.ts | Real local CLI; command effects are explicitly described in the registry |
 | Configuration | src/config.ts | Local JSON validation and setup |
 | Environment | src/doctor.ts, src/doctor-edge.ts | Local snapshot; no external component probe |
-| Authentication | src/auth.ts, src/challenge-router.ts, src/auth-edge.ts | Static provider inventory and local self-test |
-| KeePassXC | src/keepass-adapter.ts | Injected read-only contract; live database access PENDING |
+| Authentication | src/auth.ts, src/challenge-router.ts, src/auth-edge.ts, src/auth-broker.ts | Static provider inventory, local self-test, plus a real KeePassXC→RFC 6238 TOTP code provider (contract-tested; live npm 2FA PENDING) |
+| KeePassXC | src/keepass-adapter.ts, src/keepass-real-cli.ts | Injected read-only contract plus keyfile-only real local CLI/KDBX read; TOTP seed read remains contract-only assumption |
 | WebAuthn | src/webauthn-bridge.ts | Validation contract; browser automation disabled |
 | npm execution | src/npm-exec.ts, src/exec-edge.ts | Catalog + recording process runner; no real npm spawn from public CLI |
 | Scan/preflight | src/scan.ts, src/preflight.ts, src/candidate.ts | Pure logic over injected local/Registry boundaries |
@@ -99,6 +99,7 @@ The design separates workflow logic from external adapters. Preserve that seam w
 - The managed npm catalog contains 24 shapes: three supported and 21 unsupported. Supported means contract-tested argument shape, not a live npm invocation.
 - auth list displays provider types; it does not inspect or export stored credentials.
 - auth test tests local classification and routing; it does not authenticate.
+- The TOTP provider (`src/auth-broker.ts`) computes a real RFC 6238 code from a KeePassXC seed reached through the injected read-only adapter. It is fail-closed without `verifiedTotp`, and the adapter's own `verifiedOperations.totp` gate is a second independent guard. RFC 6238 Appendix B vectors and secret-hygiene are tested; a real CLI TOTP read and a live npm 2FA challenge are PENDING.
 - exec -- uses a recording runner at the public boundary.
 - batch plan validates and hashes a manifest. batch run creates a local record; no remote operation executor is exposed.
 - resume reports reconciliation; it does not replay unknown operations.
@@ -131,7 +132,8 @@ The first end-to-end authenticated read-only operation is the best next mileston
 | --- | --- |
 | Unknown challenge | Fail closed; no implicit provider fallback |
 | Passkey | Automation disabled until a real WebAuthn gate passes |
-| KeePassXC | Read-only/injected contract until real CLI and KDBX behavior is verified |
+| KeePassXC | Keyfile-only read-only real CLI/KDBX read is integration-tested; TOTP seed read is a contract-only assumption; TOTP provider fails closed without explicit `verifiedTotp` plus the adapter's own `totp` gate |
+| TOTP provider | Real RFC 6238 code computation is contract/unit/security-tested; no seed or code in argv/env/logs/results except `TotpCodeResult.code`; live npm 2FA response is PENDING |
 | npm process | Public CLI still uses the recording edge; an opt-in real PTY runner exists as a programmatic `NpmProcessRunner` (worker + Atomics, TTY/no-shell/env-allowlist/timeout/redact), not a public default |
 | Publish | No real Registry write from public CLI |
 | Stage | Stage-first logic exists; first-Stage consequence and no-repack evidence remain pending |
@@ -161,6 +163,7 @@ The allowlist and source-notice template are policy artifacts, not narrative doc
 - [ ] Implement and test a real KeePassXC adapter on a disposable database.
 - [ ] Complete the real npm WebAuthn gate before enabling Passkey automation.
 - [x] Implement a real npm PTY process boundary (opt-in `createRealNpmPtyRunner`; worker + Atomics; TTY/no-shell/env-allowlist/timeout/redact; real local `npm --version` PTY test passes under `NPM_PASSKEY_REAL_PTY_INTEGRATION=1`). Public CLI default remains the recording edge.
+- [x] Implement a real KeePassXC→RFC 6238 TOTP code provider (`src/auth-broker.ts`) with dual fail-closed gates and secret hygiene; RFC 6238 vectors and contract/security tests pass. Real-cli TOTP read and live npm 2FA remain PENDING.
 - [ ] Implement one authenticated read-only npm operation.
 - [ ] Add real Registry read-back before Stage/Trust write support.
 - [ ] Add GitHub Actions CI.
