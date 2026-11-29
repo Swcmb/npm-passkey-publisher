@@ -15,8 +15,11 @@ and are never inferred from contract evidence.
 
 Reference environment for `local` evidence: Windows 11 (win32 10.0.26100,
 x64), Node.js v24.22.2, npm 11.19.1. Test-suite counts at the time of this
-checklist: unit 306, contract 76, security 101, integration 19, webauthn 9,
-phase-gates 4, e2e 8 — all green (`npm run test:*`, exit 0).
+checklist: unit 341, contract 178, security 162, integration 19, webauthn 9,
+phase-gates 4, e2e 47 — all green (`npm run test:*`, exit 0). The growth from
+the earlier baseline (unit 306, contract 76, security 101, e2e 8) reflects the
+C-1..C-14 CLI coverage work: each command edge added contract/security/e2e
+cases while keeping every real-service write behind a PENDING manual gate.
 
 ---
 
@@ -79,9 +82,9 @@ phase-gates 4, e2e 8 — all green (`npm run test:*`, exit 0).
 | Item | Content |
 | --- | --- |
 | Entry condition | Prior phases meet their gates or have explicit user-approved exclusions. |
-| Exit evidence | `src/commands.ts` registry, `src/status-workflow.ts`, `src/status-edge.ts`; tests `test/unit/status-workflow.test.ts`, `test/unit/route.test.ts`, `test/unit/cli.test.ts`, `test/unit/help.test.ts`, `test/contract/cli-help.test.ts`, `test/e2e/status-verify.e2e.test.ts`, plus `docs/phase-gates.md` (this checklist), `README.md`, `devnotes/DEVNOTES.md`. Commits: cb6d32e (feat status/verify), 949bf8e (fix status edge), and the T-17 documentation commit on branch `agent/t-1-public-safe-scaffold`. Evidence labels: `contract`, `local`, and documentation review. |
+| Exit evidence | `src/commands.ts` registry and the per-command edge facades (`setup`, `auth`, `exec`, `scan`, `batch`, `publish`, `stage`, `trust`, `workflow`, `status`), `src/status-workflow.ts`, `src/status-edge.ts`; tests `test/unit/status-workflow.test.ts`, `test/unit/route.test.ts`, `test/unit/cli.test.ts`, `test/unit/help.test.ts`, `test/contract/cli-help.test.ts`, `test/contract/docs-truth.test.ts`, `test/contract/command-coverage.test.ts`, `test/e2e/status-verify.e2e.test.ts`, `test/e2e/command-coverage.e2e.test.ts`, plus `docs/phase-gates.md` (this checklist), `README.md`, `devnotes/DEVNOTES.md`. Commits: cb6d32e (feat status/verify), 949bf8e (fix status edge), the T-17 documentation commit, and C-1..C-15 on branch `agent/t-1-public-safe-scaffold`. Evidence labels: `contract`, `local`, and documentation review. |
 | Downstream failure | Leave unsupported commands explicitly unsupported and block release claims that depend on them. |
-| Status | Read-only status/verify with provenance and redacted audit output green; command matrix documented from source; unresolved real-account gates remain visible in README and this checklist. PENDING: all real-service gates listed in README "Experimental gates"; push to the public remote is a user gate and has not been performed. |
+| Status | Read-only status/verify with provenance and redacted audit output green; command matrix documented from source and continuously checked against generated help by `test/contract/docs-truth.test.ts`; unresolved real-account gates remain visible in README and this checklist. All 44 visible command shapes are mirrored in the README matrix (26 `available`, 3 `planned`, 15 `unsupported`); no `available` command claims a real remote write. PENDING: all real-service gates listed in README "Experimental gates"; push to the public remote is a user gate and has not been performed. |
 
 ---
 
@@ -91,6 +94,6 @@ phase-gates 4, e2e 8 — all green (`npm run test:*`, exit 0).
 | --- | --- |
 | Local measured | doctor benchmark (50 samples, 2026-11-28), test suites on reference environment |
 | Contract/mock | all `test:*` suites; provider routing, Stage gates, Trust, OIDC checks |
-| Independent review | per-task reviews recorded in the SDD progress log (T-1..T-16 review clean/approved); whole-branch final review is a separate step after T-17 |
+| Independent review | per-task reviews recorded in the SDD progress log (T-1..T-17 and C-1..C-14 review clean/approved; see `.superpowers/sdd/cce/review-C-*.txt`); whole-branch final review is a separate final gate |
 | Real | none yet — every real npm/Passkey/KeePassXC/Registry/OIDC outcome is PENDING and listed as such in README "Experimental gates" |
 | Git | local commits recorded on branch `agent/t-1-public-safe-scaffold`; push PENDING (explicit user gate) |

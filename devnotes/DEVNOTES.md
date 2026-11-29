@@ -5,7 +5,7 @@
 > documentation is English; it is not a published documentation surface.
 > Translation (or rewrite in English) is a maintainer decision, deferred by
 > the T-17 implementer.
-> Snapshot: 2026-11-28 | branch agent/t-1-public-safe-scaffold | base commit 949bf8e | OS Windows 11 (win32 10.0.26100, x64) | runtime Node v24.22.2, npm 11.19.1
+> Snapshot: 2026-11-29 | branch agent/t-1-public-safe-scaffold | base commit 82fa8eb | OS Windows 11 (win32 10.0.26100, x64) | runtime Node v24.22.2, npm 11.19.1
 
 ## 1. Local setup
 
@@ -26,7 +26,7 @@
 
 ## 3. Architecture notes
 
-- 入口：`src/cli.ts` → `src/commands.ts` 注册表路由（27 条命令：4 available / 16 planned / 7 unsupported，planned/unsupported 无副作用退出 4）。
+- 入口：`src/cli.ts` → `src/commands.ts` 注册表路由（44 条可见命令：26 available / 3 planned / 15 unsupported，planned/unsupported 无副作用退出 4）。`available` 全为本地/recording 边界，公共 CLI 无真实远程写；C-1～C-14 逐命令新增同步 edge facade（setup/auth/exec/scan/batch/publish/stage/trust/workflow）。真实命令名/状态以 `npm run cli -- --help` 为准，并由 `test/contract/docs-truth.test.ts` 锁定 README 矩阵与 help 一致。
 - 主要组件：doctor（环境快照+基准）、config（fail-before-side-effect 校验）、keepass-adapter（只读、注入式 secure prompt）、npm-exec（目录 v2 托管边界+redaction）、challenge-router（fail-closed）、manifest/capability（计划+能力授权）、scheduler（SQLite 持久化+串行）、preflight/stage-workflow（冻结 tarball+回读摘要门禁）、trust-workflow / oidc-workflow、status-workflow（只读+审计）。
 - 数据流：本地纯读路径（doctor/status/verify）不触网；写路径全部在 Stage 门禁后且真实服务证据 PENDING。
 - 本地特有替身：所有真实服务边界用注入 fake/typed stub（`test/fakes/`、`test/webauthn-contract/`）。
@@ -73,8 +73,9 @@
 - 公开文档：README.md、docs/phase-gates.md、docs/public-file-allowlist.txt
 - 规格/计划：仓库根 SPEC.md / PLAN.md（父检出管理）
 - 过程记录：.superpowers/sdd/（task briefs、reports、review diffs、progress.md）— 不在公开允许清单内，随仓库工作目录存在但按 hygiene 排除
-- 测试基线：unit 306 / contract 76 / security 101 / integration 19 / webauthn 9 / phase-gates 4 / e2e 8
+- 测试基线：unit 341 / contract 178 / security 162 / integration 19 / webauthn 9 / phase-gates 4 / e2e 47（C-1～C-15 增长；全绿，Node 24.22.2）
 
 ## 9. Local change log
 
 - 2026-11-28: T-17 文档收尾提交（README 扩展、docs/phase-gates.md 新增、devnotes/DEVNOTES.md 新增、允许清单更新）；快照基点 949bf8e，本条目所在提交为该基点上的下一个提交（见 git log）。
+- 2026-11-29: C-15 文档 truth 同步。README 命令矩阵按 `npm run cli -- --help` 真值全量重写（44 条：26 available / 3 planned / 15 unsupported），新增 `test/contract/docs-truth.test.ts` 持续锁定 README 矩阵与 help 一致；docs/phase-gates.md 测试计数与 Phase 7 状态更新；DEVNOTES 快照基点推进到 82fa8eb、命令数与测试基线更新。SPEC.md/PLAN.md 为父检出未跟踪的 intended-interface 规格文档，非实现状态声明，保持不动。原有可用的 C-1～C-14 命令仍全部 recording/manual-gate 边界，无真实远程写。
