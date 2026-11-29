@@ -235,7 +235,9 @@ export function createRealDoctorInputs(config: Config): Partial<DoctorProbeInput
   };
   return {
     node: observe('node', process.execPath, ['--version']),
-    npm: observe('npm', 'npm', ['--version']),
+    npm: process.platform === 'win32'
+      ? observe('npm', process.env.ComSpec ?? 'cmd.exe', ['/c', 'npm --version'])
+      : observe('npm', 'npm', ['--version']),
     keepassCli: observe('keepassCli', 'keepassxc-cli', ['--version']),
     browser: observe('browser', 'chrome', ['--version']),
     git: observe('git', 'git', ['--version'])

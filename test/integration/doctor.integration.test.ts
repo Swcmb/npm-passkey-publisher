@@ -180,6 +180,16 @@ test('real probes report node version with evidence', () => {
   assert.equal(node.state, 'READY');
   assert.match(node.detail, new RegExp(process.version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.match(node.evidence ?? '', /^source=.*observedAt=\d{4}-\d{2}-\d{2}T/);
+
+  const npm = inputs.npm;
+  assert.ok(npm);
+  assert.equal(npm.state, 'READY');
+  const npmSource = process.platform === 'win32'
+    ? `${process.env.ComSpec ?? 'cmd.exe'} /c npm --version`
+    : 'npm --version';
+  assert.ok(npm.evidence?.startsWith(`source=${npmSource}; observedAt=`), npm.evidence);
+  assert.match(npm.evidence ?? '', /source=.*observedAt=\d{4}-\d{2}-\d{2}T/);
+
   assert.deepEqual(Object.keys(inputs).sort(), ['browser', 'git', 'keepassCli', 'node', 'npm']);
 });
 
