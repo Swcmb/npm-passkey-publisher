@@ -31,7 +31,7 @@ Do not promote a feature to real-service verified because a mock, contract test,
 | Browser WebAuthn | Real headless ceremony via system-installed Edge + Playwright Credentials: real `navigator.credentials.get()` ECDSA P-256 assertion produced and crypto-verified (Task 9, Integration-tested); RP page faked offline via `page.route()` | Integration-tested (real Edge + real browser assertion); real npm challenge PENDING |
 | npm Registry | No authenticated write executed | PENDING |
 | GitHub OIDC | Static workflow checks only | PENDING |
-| CI | `.github/workflows/ci.yml` runs the 11-gate chain on push:main + PR (least privilege, pinned actions, no secrets); hosted runners are **configured** to skip the two real-browser webauthn tests via `NPM_PASSKEY_SKIP_REAL_BROWSER=1` (`EXPLICIT_SKIP`); hosted behavior not yet observed | Contract-only static gate; not real-service evidence |
+| CI | `.github/workflows/ci.yml` runs the 11-gate chain on push:main + PR (least privilege, pinned actions, no secrets); hosted runners skip the two real-browser webauthn tests via `NPM_PASSKEY_SKIP_REAL_BROWSER=1` (`EXPLICIT_SKIP`); hosted runs `46286732474` (PR #18), `46286784595` (PR #17) and `46288869713` (PR #19, unified trunk) completed with `gates: success` on both OS matrix legs | Contract-only static gate; not real-service evidence |
 
 Only the measured Windows/Node/npm combination is currently recorded as tested. Treat other versions and operating systems as unverified.
 
@@ -115,7 +115,7 @@ The design separates workflow logic from external adapters. Preserve that seam w
 - resume reports reconciliation; it does not replay unknown operations.
 - publish, stage and trust routes use recording/trapping boundaries. realWrite=NONE and real-service gates remain PENDING.
 - workflow generate returns a YAML template; it does not write the file or run GitHub Actions.
-- `.github/workflows/ci.yml` runs the 11-gate chain on push:main/feat/** + PR across `ubuntu-latest` and `windows-latest` (Node 24.22.2). It is a static gate runner: no secrets, no registry writes, and the two real-browser webauthn tests are **configured** to skip on every hosted runner (`NPM_PASSKEY_SKIP_REAL_BROWSER=1` → `EXPLICIT_SKIP`). Detection (`test/integration/system-browser.ts`) reports only system-installed Chrome/Edge, never bundled Chromium. Hosted runs `46286732474` (phase1-doctor-probes / PR #18) and `46286784595` (ci-baseline / PR #17) completed with `gates: success`; this is static-gate evidence only, NOT real-service verification. Real Registry/OIDC gates remain PENDING.
+- `.github/workflows/ci.yml` runs the 11-gate chain on push:main/feat/** + PR across `ubuntu-latest` and `windows-latest` (Node 24.22.2). It is a static gate runner: no secrets, no registry writes, and the two real-browser webauthn tests are **configured** to skip on every hosted runner (`NPM_PASSKEY_SKIP_REAL_BROWSER=1` → `EXPLICIT_SKIP`). Detection (`test/integration/system-browser.ts`) reports only system-installed Chrome/Edge, never bundled Chromium. Hosted runs `46286732474` (phase1-doctor-probes / PR #18), `46286784595` (ci-baseline / PR #17) and `46288869713` (integration/unified / PR #19) completed with `gates: success`; this is static-gate evidence only, NOT real-service verification. Real Registry/OIDC gates remain PENDING.
 - package.json is marked private and does not expose a package bin command.
 
 For exact command arguments and user-facing effects, read npm run cli -- --help and keep README's command tables synchronized.

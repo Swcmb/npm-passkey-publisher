@@ -63,6 +63,10 @@
 - 2026-11-29 · Docs consistency fix · docs/phase-gates.md:17/:101 aligned to "keyfile-only local read integration-tested; password-bearing + real-service PENDING"; PLAN.md review statuses unified to APPROVED.
 - 2026-11-29 · Task 7a OTP injection · spec round 1 FAIL → round 2 PASS; RED 3 files fail → GREEN 19/19 → full 11-gate chain exit 0 (unit 364, contract 196, integration 25+1 skip, security 189, webauthn 9, phase-gates 4, e2e 47, lint/typecheck/license/hygiene OK); OCR PASS (Non-DSH Delegation Mode; 2 genuine reviewables, 2 self-review fixes applied then gate re-run; 0 Critical/High/Medium/Low) · evidence `.superpowers/sdd/cce/review-task7a-otp-injection.txt`.
 
+- 2026-11-30 · Unified integration hosted CI · run `46288869713` completed/**success** — `gates (ubuntu-latest)` +
+  `gates (windows-latest)` both success, 15/15 steps each, headSha `1c172db`; PR #19 OPEN. Static-gate evidence
+  only; no real-service claim.
+
 ## Task 5 — npm PTY runner (separate branch, merged into Broker line)
 - Branch: `agent/task-5-npm-pty-runner` (from `origin/main` @ `a841b70`); cherry-picked into `agent/task-6-auth-broker-totp` as `3966be7`.
 - Spec: `project-context/specs/npm-pty-runner-spec.md`; plan: `docs/superpowers/plans/2026-11-29-npm-pty-runner.md`.
@@ -241,7 +245,10 @@
 - Commits: `4d2439d` (merge production-integration line) · `d7378ab` (merge Phase 1 line) · Push: done
   (`integration/unified` remote verified; HTTPS reset fell back to SSH).
 - PR: **#19 OPEN** — `integration/unified` → `main`, https://github.com/Swcmb/npm-passkey-publisher/pull/19.
-  Hosted CI verification pending at the time of this backfill; do not claim green until observed.
+- Hosted CI: run `46288869713` **success** — both `gates (ubuntu-latest)` and `gates (windows-latest)` completed
+  with `conclusion: success`; all 15 steps green on each OS (headSha `1c172db`, matching unified HEAD). This is
+  static-gate evidence only: the two real-browser webauthn tests remain `EXPLICIT_SKIP` there, and real-service
+  gates stay PENDING/BLOCKED.
 - Final unified-tree verification: full 11-gate exit 0 (Node 24.22.2 / npm 11.19.1, `NODE_NO_WARNINGS=1`);
   OCR Delegation Mode final verdict PASS / 0 findings after four integration defects were found and fixed
   (Phase 1 dropped from trunk, duplicate `createDoctorInputs`, nodePath leak into offline snapshot,
