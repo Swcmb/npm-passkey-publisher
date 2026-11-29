@@ -24,7 +24,7 @@ This page describes the behavior present in the repository, not the eventual pro
 | KeePassXC | Injectable read-only adapter and secure-input policy are modeled | Contract only | Run real CLI against an isolated test KDBX; verify unlock and approved field reads |
 | Passkey / WebAuthn | Origin, RP ID, challenge freshness, credential identity, and cleanup rules are modeled with injected dependencies | Contract only; real gate PENDING | Integrate a supported browser/authenticator path and pass a real npm WebAuthn challenge |
 | npm exec | Exact command catalog and output-redaction policies exist; public route uses a recording runner | Contract only | Implement a real child-process runner with TTY/PTY/ConPTY semantics and real npm tests |
-| Native npm catalog | Three exact read-only shapes are contract-supported; 21 catalog entries are unsupported | Contract only | Verify upstream behavior and add one command shape at a time |
+| Native npm catalog | Three exact read-only shapes are contract-supported; 20 catalog entries are unsupported | Contract only | Verify upstream behavior and add one command shape at a time |
 | Package scan and preflight | Local metadata, Git remote comparison, dry-run pack, candidate evidence, and fail-closed checks | Local + contract | Connect live Registry availability and retain evidence provenance |
 | Batch planning | Manifest validation, canonical hashing, risk classification, and dry-run reports | Local + contract | Add user-facing approval review and manifest-bound authorization lifecycle |
 | Batch execution | Scheduler state machine and SQLite-backed persistence exist; public CLI run creates a local run record only | Contract / programmatic boundary | Wire a real executor into the public CLI and test interruption/reconciliation with a sandbox Registry |
@@ -34,8 +34,8 @@ This page describes the behavior present in the repository, not the eventual pro
 | OIDC workflow | Generates a local stage-only template (`npm stage publish --provenance`, plus `--access public` for scoped packages) from caller-supplied reviewed Action SHAs; static checks reject any direct `npm publish` | Local + contract; real gate PENDING | Write the reviewed file, add CI validation, and complete a real GitHub-hosted OIDC Stage publish with the separate manual maintainer 2FA approval |
 | Token, package, profile, ownership, team, organization management | Command families are declared but unsupported | Unsupported / planned | Verify current npm CLI evidence, define risk and confirmation policy, implement and test individual shapes |
 | Distribution | CLI is invoked through the repository npm script; package is marked private and has no public bin/release setup | Not implemented | Decide release model, add build/bin/package validation, and publish only after real gates pass |
-| Continuous integration | No GitHub Actions workflow is present in the current repository tree | Not implemented | Add CI for lint, typecheck, tests, license, and public-hygiene checks |
-| Cross-platform support | Only Windows 11 x64 with the recorded Node/npm versions is measured | Local evidence on one environment | Add Linux/macOS and supported Windows-version integration coverage |
+| Continuous integration | `.github/workflows/ci.yml` runs the full local gate (lint, typecheck, 7 test suites, license, public-hygiene) on push/PR across `ubuntu-latest` and `windows-latest` with Node 24.22.2; real GitHub Actions runs succeeded on both OSes (runs 46237881571, 46238063628, 46238575189) | Integration-tested (real GitHub Actions runs on ubuntu-latest and windows-latest) | Real npm Registry/OIDC gates remain PENDING |
+| Cross-platform support | Linux (`ubuntu-latest`) and Windows (`windows-latest`) are covered by the CI full gate; macOS is still unmeasured | Local + integration (GitHub Actions) | Add macOS and supported Windows-version integration coverage |
 
 ## Exact npm command catalog
 

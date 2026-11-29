@@ -229,9 +229,11 @@ test('trust revoke requires an id argument', () => {
 
 test('trust apply uses the real github shape with stage-only opt-in', () => {
   const entry = NPM_COMMAND_CATALOG.find((item) => item.id === 'npm-trust-apply');
-  assert.ok(entry?.shapes.some((shape) => shape[1] === 'github' && shape.includes('--allow-stage-publish')));
+  assert.deepEqual(entry?.shapes, [
+    ['trust', 'github', '--file', '<f>', '--repository', '<r>', '--allow-stage-publish'],
+    ['trust', 'github', '<package>', '--file', '<f>', '--repository', '<r>', '--allow-stage-publish']
+  ]);
   assert.equal(entry?.shapes.some((shape) => shape.includes('--allow-publish')), false);
-  assert.equal(entry?.shapes.some((shape) => shape.includes('[package]')), false);
 });
 
 test('manual-only pass-through is a separate confirmed gate, not an auto-executing catalog entry', () => {

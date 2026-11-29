@@ -7,6 +7,7 @@ permissions:
   contents: read
 jobs:
   gate:
+    timeout-minutes: 15
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
