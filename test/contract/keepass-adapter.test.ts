@@ -125,7 +125,7 @@ test('detection and entry metadata use only read-only argv and record no secret 
   assert.deepEqual(cli.calls[0]?.argv, ['--version']);
   assert.deepEqual(cli.calls[0]?.env, {});
   assert.ok(!('stdin' in (cli.calls[0] as unknown as Record<string, unknown>)));
-  assert.deepEqual(cli.calls[1]?.argv, ['show', '--no-interactive', ROOT.databasePath, ROOT.entryReference]);
+  assert.deepEqual(cli.calls[1]?.argv, ['show', ROOT.databasePath, ROOT.entryReference]);
   assert.deepEqual(cli.calls[1]?.env, {});
   assert.ok(!('stdin' in (cli.calls[1] as unknown as Record<string, unknown>)));
 });
@@ -143,7 +143,7 @@ test('TOTP and protected-attribute reads require verified fake-CLI behavior', ()
   if (result.ok) assert.equal(result.operation, 'totp');
   assert.equal(cli.calls.length, 2);
   assert.deepEqual(cli.calls[1]?.argv, [
-    'show', '--no-interactive', '--attributes', 'Totp', ROOT.databasePath, ROOT.entryReference
+    'show', '-a', 'Totp', ROOT.databasePath, ROOT.entryReference
   ]);
 });
 
@@ -243,5 +243,102 @@ test('CLI stdout sentinel is redacted in the returned result', () => {
   if (result.ok) {
     assert.ok(!JSON.stringify(result).includes(TEST_SENTINELS.github));
     assert.ok(result.stdout.some((line) => line.includes('[REDACTED]')));
+  }
+});
+
+test('keyfile-only entry metadata uses real CLI argv and needs no secure prompt', () => {
+  const keyfilePath = '/home/dev/npm-publisher.keyx';
+  const cli = createStrictKeepassCli({ stdout: 'Title: npm/publisher' });
+  const adapter = createKeepassAdapter();
+  const result = adapter.inspectEntry(baseRequest({
+    root: { ...ROOT, keyfilePath },
+    securePrompt: undefined,
+    cli: cli.run
+  }));
+
+  assert.equal(result.ok, true);
+  assert.equal(cli.calls.length, 2);
+  assert.deepEqual(cli.calls[1]?.argv, [
+    'show', '-k', keyfilePath, '--no-password', ROOT.databasePath, ROOT.entryReference
+  ]);
+  assert.deepEqual(cli.calls[1]?.env, {});
+});
+
+test('password-bearing mode still requires a secure prompt without a keyfile', () => {
+  const cli = createStrictKeepassCli({ stdout: 'Title: npm/publisher' });
+  const adapter = createKeepassAdapter();
+  const result = adapter.inspectEntry(baseRequest({
+    securePrompt: undefined,
+    cli: cli.run
+  }));
+
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.exitCode, 4);
+  assert.deepEqual(cli.calls, []);
+});
+
+test('unsupported legacy argv tokens are rejected before any CLI call', () => {
+  const adapter = createKeepassAdapter();
+  for (const token of ['--no-interactive', 'version', '--username', '--url', '--notes']) {
+    const cli = createStrictKeepassCli({ stdout: 'KeePassXC 2.7.7' });
+    const result = adapter.inspectEntry(baseRequest({ argv: [token], cli: cli.run }));
+
+    assert.equal(result.ok, false, token);
+    if (!result.ok) assert.equal(result.exitCode, 3, token);
+    assert.deepEqual(cli.calls, [], token);
+  }
+});
+
+test('logical field names are mapped to canonical KeePassXC attribute names', () => {
+  const cli = createStrictKeepassCli({ stdout: 'field-value' });
+  const adapter = createKeepassAdapter({ verifiedOperations: VERIFIED });
+  const mappings = [
+    ['username', 'UserName'],
+    ['USERNAME', 'UserName'],
+    ['url', 'URL'],
+    ['notes', 'Notes']
+  ] as const;
+
+  for (const [attribute, expected] of mappings) {
+    const start = cli.calls.length;
+    const result = adapter.inspectEntry(baseRequest({
+      operation: 'protected-attribute',
+      attribute,
+      cli: cli.run
+    }));
+
+    assert.equal(result.ok, true, attribute);
+    assert.deepEqual(cli.calls[start + 1]?.argv, [
+      'show', '-a', expected, ROOT.databasePath, ROOT.entryReference
+    ], attribute);
+  }
+});
+
+test('protected attribute reads are blocked before any CLI call without plaintext in errors', () => {
+  const adapter = createKeepassAdapter({ verifiedOperations: VERIFIED });
+  const plaintext = 'an-arbitrary-database-password-that-redact-cannot-mask';
+  const cases = [
+    { operation: 'protected-attribute' as const, attribute: 'Password' },
+    { operation: 'protected-attribute' as const, attribute: 'password' },
+    { operation: 'protected-attribute' as const, attribute: 'PASSWORD' },
+    { operation: 'entry-metadata' as const, attribute: 'Password' }
+  ];
+
+  for (const { operation, attribute } of cases) {
+    const cli = createStrictKeepassCli({ stdout: plaintext });
+    const result = adapter.inspectEntry(baseRequest({
+      operation,
+      attribute,
+      securePrompt: () => plaintext,
+      cli: cli.run
+    }));
+
+    assert.equal(result.ok, false, attribute);
+    if (!result.ok) {
+      assert.equal(result.exitCode, 3, attribute);
+      assert.match(result.error, /protected attribute/i, attribute);
+      assert.ok(!result.error.includes(plaintext), attribute);
+    }
+    assert.deepEqual(cli.calls, [], attribute);
   }
 });
