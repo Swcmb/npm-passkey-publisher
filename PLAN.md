@@ -45,14 +45,14 @@
 - [x] Implement (opt-in `probeMode: local`, offline default)
 - Verification: `npm run test:integration && npm run test:unit && npm run test:security && npm run test:contract && npm run lint && npm run typecheck`
 - Commit: `e9d4e7d` (feat(doctor): [AI] add bounded opt-in real environment probes)
-- Push: `origin/feat/production-integration @ 0e80d8f` (routine push; final head after docs hash backfill)
+- Push: `origin/feat/production-integration @ cf319bf` (routine push; final head after the Windows-npm-probe fix)
 - Unresolved: none
 
 ### Task 4 — GitHub Actions CI
 - [x] Implement (Linux + Windows matrix, full local gate)
 - Verification: `npm run test:unit && npm run check:public-hygiene && npm run lint && npm run typecheck`
 - Commit: `c5f4d60` (ci: [AI] add full local gate workflow for Linux and Windows); `e460f98` (test: [AI] make pack executor quoting assertion cross-platform)
-- Push: `origin/feat/production-integration @ 6ee48b2` (routine push; final head after docs hash backfill)
+- Push: `origin/feat/production-integration @ 09ba0b6` (routine push; final head after docs hash backfill)
 - Unresolved: none (CI run 46237881571 PASS on both ubuntu-latest and windows-latest)
 
 ### Deferred (blocked)
@@ -69,5 +69,5 @@
 |---|---|---|---|
 | 2026-11-29 | 1b73e67 | Task 1 catalog shapes | origin/feat/production-integration @ 1b73e67 |
 | 2026-11-29 | 4c12ac0 | Task 2 OIDC stage publish | origin/feat/production-integration @ 4c12ac0 |
-| 2026-11-29 | e9d4e7d | Task 3 doctor bounded probes | origin/feat/production-integration @ 0e80d8f |
-| 2026-11-29 | c5f4d60 | Task 4 CI workflow (+ e460f98 cross-platform test fix) | origin/feat/production-integration @ 6ee48b2 |
+| 2026-11-29 | e9d4e7d | Task 3 doctor bounded probes (+ cf319bf Windows npm probe fix) | origin/feat/production-integration @ cf319bf |
+| 2026-11-29 | c5f4d60 | Task 4 CI workflow (+ e460f98 cross-platform test fix) | origin/feat/production-integration @ 09ba0b6 |

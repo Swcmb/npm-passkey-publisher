@@ -117,7 +117,8 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
     const statusContext = createStatusRouteContext();
     if (isNoArgStatus) {
       // Edge-only snapshot building: pure validation plus local doctor inputs,
-      // no secret access, no process, no registry call, no writable store.
+      // no secret access, no registry call, no writable store. Offline doctor
+      // mode spawns no process; opt-in probeMode: 'local' runs bounded probes.
       return {
         ...statusContext,
         statusOverview: createStatusOverviewInputs({
