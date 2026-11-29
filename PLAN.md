@@ -144,4 +144,4 @@
 - 证据边界: 本地版本探针 = `Integration-tested (real local host)`；注入式 unit/contract = `Contract-tested`；Registry identity = `BLOCKED_BY_POLICY`（零网络调用）；真实 npm challenge / KeePassXC passkey read / Registry 写仍 PENDING/BLOCKED。不得把本地版本证据升级为 real-service 或 supported-version 声明。
 - 全量 11-gate（Node 24.22.2 / npm 11.19.1，`NODE_NO_WARNINGS=1`）: 11 pass / 0 fail — lint/typecheck OK；unit 412、contract 211、integration 29 tests / 27 pass + 2 skip（opt-in 本地探针门 + hermetic 浏览器门）、security 202、webauthn:contract 9、phase-gates 4、e2e 47；check:license + check:public-hygiene OK（allowlist missing=0 / stale=0）。
 - OCR: Non-DSH local `ocr` v1.14.4 Delegation Mode；pass 1 FAIL（4 Medium：证据对象缺 §7.1 四字段 / 空跑断言 / 自比较恒等式 / 非字符串 source 崩溃；2 Low：退出码优先级未明 / status 测试名不实）→ 全部修复 → pass 2 **PASS，0 findings**；独立审查者逐项复核并用基线源码实测 golden 一致性。证据 `.superpowers/sdd/cce/review-phase1-doctor-probes.txt`（gitignored）。
-- Commit / push / PR: 进行中。
+- Commit: `3fc8d85` · Push: done（`phase1-doctor-probes` remote verified `3fc8d852ff836eeaa9f0b8a79ab2fb839879bab0`）· PR: **#18 OPEN**（stacked，base `ci-baseline`，https://github.com/Swcmb/npm-passkey-publisher/pull/18）。
