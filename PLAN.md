@@ -37,8 +37,8 @@
 ### Task 2 — OIDC stage publish
 - [x] Implement (`npm stage publish --provenance`, never direct)
 - Verification: `npm run test:unit && npm run test:security && npm run test:contract && npm run typecheck && npm run lint`
-- Commit: _pending_
-- Push: _pending_
+- Commit: `4c12ac0` (fix(oidc): [AI] generate stage-only publish template)
+- Push: `origin/feat/production-integration @ 4c12ac0` (routine push)
 - Unresolved: none
 
 ### Task 3 — Doctor real bounded probes
@@ -68,4 +68,4 @@
 | Date | Commit | Description | Push |
 |---|---|---|---|
 | 2026-11-29 | 1b73e67 | Task 1 catalog shapes | origin/feat/production-integration @ 1b73e67 |
-| 2026-11-29 | _pending_ | Task 2 OIDC stage publish | _pending_ |
+| 2026-11-29 | 4c12ac0 | Task 2 OIDC stage publish | origin/feat/production-integration @ 4c12ac0 |
