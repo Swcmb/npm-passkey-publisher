@@ -119,5 +119,5 @@
 - 验证: 全量 11-gate 两次运行均 11 pass / 0 fail（OCR 修复前后各一次）；test:integration 28 tests / 27 pass / 0 fail / 1 skip，两个真实 Edge 用例通过。
 - OCR: PASS — Non-DSH local `ocr` v1.14.4 Delegation Mode；pass 1 发现 1 Medium（`close()` 无 try/finally，context.close() 失败会跳过 browser.close() 导致浏览器进程泄漏）+ 1 Low（测试头注释误称 "REAL Chromium"，实际为系统 Edge 且用户明令禁止 Chromium），均修复；pass 2 最终状态 0 Critical / 0 High / 0 Medium / 0 Low。证据 `.superpowers/sdd/cce/review-task9-playwright-real.txt`（本地 gitignored）。
 - 证据边界: 真实 Edge WebAuthn 断言 = `Integration-tested`；真实 npm `authUrl`/`doneUrl`、真实 KeePassXC passkey read、公共 CLI opt-in wiring = `PENDING/BLOCKED`。不得把离线 RP 页面误称为真实 npm challenge。
-- Commit: `25faa1d`（实现：8 files，435 insertions / 10 deletions）。Push: 待回填。PR: 待回填。
-- Next deferred: push/PR、观察真实 npm `authUrl`/`doneUrl`、真实 KeePassXC passkey read、公共 opt-in 接线。
+- Commit: `25faa1d`（实现：8 files，435 insertions / 10 deletions）+ `44fa536`（PLAN/OCR 回填）。Push: done — `origin/agent/task-9-playwright-real-webauthn` @ `44fa53655474bae1e1df352a85380fc90dd26075`（HTTPS 推送成功）。PR: #16 OPEN，base `agent/task-8-webauthn-headless-poc`（stacked），https://github.com/Swcmb/npm-passkey-publisher/pull/16。PRs #10–#16 均 OPEN，未合并。
+- Next deferred: 观察真实 npm `authUrl`/`doneUrl`、真实 KeePassXC passkey read、公共 opt-in 接线。
