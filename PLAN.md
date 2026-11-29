@@ -31,11 +31,18 @@
 - Verified: unit 348/348, security 169/169, contract 185/185, lint OK, typecheck OK.
 - Deviations from brief (both approved by controller after verification): (1) `hidden: true` needed for docs-truth; (2) allowlist backfilled 4 baseline-tracked files (PLAN.md, SDD plan, 2 specs) that were missing since `970f580` — C-16 reproduced as failing on baseline HEAD; no content changes to those files.
 
-### K3 — Integration + docs truth
-- [ ] Real keyfile-only reads against isolated KDBX (version, summary, attribute); negatives: missing entry, wrong keyfile, protected attribute disabled.
-- [ ] Evidence labels: real → `Integration-tested (real local CLI/KDBX)`; default → `Contract only`; Passkey/Registry/OIDC → `PENDING`.
-- [ ] Update feature-status.md, README, allowlist.
-- Commit: pending · Push: pending
+### K3 — Integration + docs truth — DONE (review pending)
+- [x] Real keyfile-only reads against isolated KDBX (version, summary, attribute); negatives: missing entry, wrong keyfile, protected attribute disabled.
+- [x] Evidence labels: real → `Integration-tested (real local CLI/KDBX)`; default → `Contract only`; Passkey/Registry/OIDC → `PENDING`.
+- [x] Update feature-status.md, README, allowlist; spec §6.2 removed fabricated `--no-interactive`.
+- Commit: `a33de10` · Push: done (`164e024..a33de10`) · Review: independent reviewer dispatched
+- Verified: full 11-gate green — lint/typecheck OK; unit 348, contract 185, integration 25 (6 real K3 cases executed, 0 skip), security 169, webauthn:contract 9, phase-gates 4, e2e 47; check:license + check:public-hygiene OK. Graceful-skip bidirectional check: missing resources → 6 skip / exit 0.
+- K3 review Low findings: L1 fabricated `--notes`/`--username`/`--url` still in spec §6.2 → FIXED in `021146f`; L2 version hardcoded `2.8.0` (known, non-blocking); L3 adapter note understates real read (known, non-blocking, source file out of K3 scope).
+- Controller verified: docs-truth locked zones (README CLI commands + npm catalog tables) byte-identical to parent; allowlist missing=0/stale=0; 6 integration cases real CLI stderr observed.
+
+### Final fix — spec §6.2 remaining fabricated tokens — DONE
+- Commit: `021146f` · Push: done (`a33de10..021146f`) · contract re-verified 185/185 green.
+- Removed `--notes`/`--username`/`--url`; allowlist now real shapes `-k/--key-file`, `--no-password`, `-a/--attributes`, `-q/--quiet`; logical field names via `-a <name>`.
 
 ## Deferred / blocked
 - stdin password path for password-bearing DB — out of scope (strict fake forbids stdin; no such DB in scope).
@@ -43,6 +50,9 @@
 - npm PTY runner (Task 5), batch executor (7), Stage (8), Trust/OIDC (9), distribution (10) — separate branches/resources.
 
 ## Verification log
-- 2026-11-29 · K1 · contract 185/185, security 162/162, lint OK, typecheck OK · commit `970f580`
-- 2026-11-29 · K2 (implementer-reported, controller re-verification pending) · unit 348/348, security 169/169, contract 185/185, lint OK, typecheck OK · commit `c517439` · Node v24.22.2 / npm 11.19.1
+- 2026-11-29 · K1 · contract 185/185, security 162/162, lint OK, typecheck OK · commit `970f580` · review Approved
+- 2026-11-29 · K2 · unit 348/348, security 169/169, contract 185/185, lint OK, typecheck OK · commit `c517439` · Node v24.22.2 / npm 11.19.1 · independent review APPROVED (0 Critical/High/Medium) · OCR PASS (Non-DSH Delegation Mode)
+- 2026-11-29 · K3 · full 11-gate green (unit 348, contract 185, integration 25, security 169, webauthn 9, phase-gates 4, e2e 47, lint/typecheck/license/public-hygiene OK) · commit `a33de10` · independent review APPROVED · OCR 0 reviewable (all doc/test files, excluded by defaults; host-agent + reviewer covered)
+- 2026-11-29 · Final spec fix · contract 185/185 · commit `021146f` (removed remaining fabricated keepassxc-cli argv tokens)
 - 2026-11-29 · C-16 baseline check · `git ls-tree HEAD` vs baseline allowlist → 4 tracked files missing (PLAN.md, SDD plan, 2 specs); reproduced failure at `970f580`; fixed in K2 allowlist backfill.
+- 2026-11-29 · Whole-branch final review · pending (final-auditor dispatched)
