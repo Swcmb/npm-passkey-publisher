@@ -169,7 +169,7 @@ Hidden compatibility aliases (verify <runId>, bare inspect/approve/reject/list/r
 supported means the exact argument shape is allowlisted and contract-tested against an injected runner. It does **not** mean that the public CLI has launched the real npm process or completed a live Registry request. There are currently three supported shapes and 21 explicitly unsupported shapes.
 
 | npm command | Family | Status | Auth | Risk class |
-| --- | --- | --- | --- | --- |
+|---|---|---|---|---|
 | `npm --version` | metadata | supported (contract-tested) | none | read-only |
 | `npm view <package> version` | registry-reads | supported (contract-tested) | none | read-only |
 | `npm whoami` | identity | supported (contract-tested) | native-session | read-only |
@@ -279,7 +279,7 @@ Never store KDBX passwords, Passkey private keys, TOTP secrets, OTP values, npm 
 - [Source notice template](docs/source-notice-template.txt) — GPL source header.
 - [Developer notes](devnotes/DEVNOTES.md) — architecture, local development, decisions and handover notes.
 
-## Contributing
+## Development and verification
 
 1. Use the measured Node/npm baseline unless a compatibility change is explicitly under test.
 2. Run the full local check list above.
