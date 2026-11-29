@@ -2,8 +2,11 @@
 LICENSE
 README.md
 devnotes/DEVNOTES.md
+docs/architecture.md
+docs/feature-status.md
 docs/phase-gates.md
 docs/public-file-allowlist.txt
+docs/roadmap.md
 docs/source-notice-template.txt
 eslint.config.mjs
 package-lock.json
