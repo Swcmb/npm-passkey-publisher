@@ -76,6 +76,9 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
   const isCancel = args[0] === 'cancel' && args.length === 2;
   const isDoctor = args[0] === 'doctor' && args.length === 1;
   const isAuth = args[0] === 'auth' && (args[1] === 'list' || args[1] === 'test');
+  // Deliberately narrower than isAuth: only the exact two-token shape opens the
+  // opt-in real-reader gate, and it is never swallowed by createAuthRouteContext().
+  const isKeepassRead = args[0] === 'auth' && args[1] === 'keepass-read' && args.length === 2;
   const isExec = args[0] === 'exec' && args[1] === '--' && args.length >= 3;
   const isScan = args[0] === 'scan' && args.length >= 2 && !['--help', '-h'].includes(args[1] ?? '');
   const isBatchPlan = args[0] === 'batch' && args[1] === 'plan' && args.length === 3;
@@ -118,6 +121,14 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
       };
     }
     return statusContext;
+  }
+  if (isKeepassRead) {
+    return {
+      keepassRead: {
+        configText: defaultConfigRead(process.env[CONFIG_PATH_ENV] ?? effectiveConfigPath()),
+        keyfilePath: process.env.NPM_PASSKEY_KEEPASS_KEYFILE
+      }
+    };
   }
   if (isAuth) return createAuthRouteContext();
   if (isExec) return createExecRouteContext(args);

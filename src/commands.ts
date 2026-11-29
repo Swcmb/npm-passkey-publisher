@@ -8,6 +8,8 @@ import {
 import { effectiveConfigPath, serializeConfig, validateConfigText } from './config.js';
 import { runDoctor, type DoctorProbeInputs } from './doctor.js';
 import { EXIT_CODES } from './exit-codes.js';
+import { createKeepassAdapter, type KeepassRoot } from './keepass-adapter.js';
+import { createRealKeepassCliRunner } from './keepass-real-cli.js';
 import { planManifest, type PlanManifestRequest } from './manifest.js';
 import { runNpmExec, type NpmExecRequest } from './npm-exec.js';
 import { redact } from './redact.js';
@@ -172,6 +174,8 @@ export interface RouteContext {
   configPath?: string;
   configWrite?: (path: string, text: string) => void;
   effectiveConfigPath?: string;
+  /** Opt-in real KeePassXC read inputs built by the CLI edge (or by a test). */
+  keepassRead?: { configText?: string; keyfilePath?: string };
   doctorInputs?: DoctorProbeInputs;
   authInventory?: AuthInventory;
   authSelfTest?: AuthSelfTestReport;
@@ -253,6 +257,7 @@ export const COMMANDS: readonly CommandSpec[] = Object.freeze([
   { name: 'status <runId>', status: 'available', inputs: 'stable run id', effects: 'read-only status aggregation over persisted local state; no remote operations', confirmations: 'none for read-only inspection', pattern: ['status', '<runId>'] },
   { name: 'auth test', status: 'available', inputs: 'none; built-in constructed challenge observations', effects: 'read-only local classifier and routing self-check; no child process, browser, credential access, registry call, or real WebAuthn ceremony; real npm WebAuthn challenge stays an explicit user-started manual gate', confirmations: 'none for the read-only self-test; real WebAuthn challenge requires a separate explicit user-started manual gate', pattern: ['auth', 'test'] },
   { name: 'auth list', status: 'available', inputs: 'none', effects: 'read-only provider type inventory from local directory constants; no secret values read, no child processes, no remote writes', confirmations: 'none for read-only inspection', pattern: ['auth', 'list'] },
+  { name: 'auth keepass-read', status: 'available', inputs: 'local validated config and NPM_PASSKEY_KEEPASS_KEYFILE from the parent environment', effects: 'opt-in real local KeePassXC keyfile-only read via keepassxc-cli when keepassRealAdapter config is true; no Registry/Stage/OIDC/network; requires NPM_PASSKEY_KEEPASS_KEYFILE; default (gate off) returns NEEDS_USER_ACTION exit 4 with no CLI call', confirmations: 'none; the explicit keepassRealAdapter=true config gate and parent-supplied keyfile path are required; verification stays user-authorized-manual-gate', pattern: ['auth', 'keepass-read'], hidden: true },
   { name: 'exec -- <npm args>', status: 'available', inputs: 'allowlisted npm arguments after -- from the versioned npm command catalog', effects: 'mock/contract npm-exec boundary only: a recording stand-in process runner; no real npm process, registry write, provider automation, or global/user npm config access', confirmations: 'managed mode is catalog-only with no confirmation; manual-only pass-through is programmatic-only and not exposed on the public CLI', pattern: ['exec', '--', '<npm args>'] },
   { name: 'scan <dir>', status: 'available', inputs: 'package directory and optional --output <file> path', effects: 'read-only local preflight: package.json, Git remote, offline registry availability, publish-path evidence gate and native npm pack --dry-run; writes a sanitized inventory only to the explicitly requested local --output path; zero remote writes', confirmations: 'none for read-only inspection; the --output path is an explicit local write', pattern: ['scan', '<dir>'] },
   { name: 'batch plan <manifest>', status: 'available', inputs: 'local manifest path', effects: 'read-only local manifest read plus pure validation, canonical hashing, risk classification and dry-run report; no npm pack, child process, registry call, or remote write', confirmations: 'none for the read-only dry run; destructive operations are planned-only and require future separate per-action confirmation', pattern: ['batch', 'plan', '<manifest>'] },
@@ -509,6 +514,57 @@ function routeAuthTest(context: RouteContext): RouteResult {
   return {
     exitCode: context.authSelfTest.ok ? EXIT_CODES.success : EXIT_CODES.operationalFailure,
     stdout: renderAuthSelfTest(context.authSelfTest),
+    stderr: ''
+  };
+}
+
+/**
+ * Opt-in real KeePassXC read route. The enablement gate is evaluated before any
+ * adapter or CLI runner is created: gate off, invalid config or a missing
+ * keyfile fail closed with exit 4/2/3 and never reach a child process.
+ */
+function routeKeepassRead(context: RouteContext): RouteResult {
+  const inputs = context.keepassRead;
+  const validation = validateConfigText(inputs?.configText ?? '', () => undefined);
+  if (!validation.ok) {
+    return { exitCode: validation.exitCode, stdout: '', stderr: `${validation.error}\n` };
+  }
+  const config = validation.config;
+  if (config.keepassRealAdapter !== true) {
+    return {
+      exitCode: EXIT_CODES.userActionRequired,
+      stdout: '',
+      stderr: 'KEEPASS NEEDS_USER_ACTION: keepassRealAdapter is off; no KeePassXC CLI call was made. Enable it explicitly in config and supply NPM_PASSKEY_KEEPASS_KEYFILE.\n'
+    };
+  }
+  const keyfilePath = inputs?.keyfilePath;
+  if (keyfilePath === undefined || keyfilePath.length === 0) {
+    return {
+      exitCode: EXIT_CODES.userActionRequired,
+      stdout: '',
+      stderr: 'KEEPASS NEEDS_USER_ACTION: NPM_PASSKEY_KEEPASS_KEYFILE is required for the opt-in keyfile-only read; no CLI call was made.\n'
+    };
+  }
+
+  const root: KeepassRoot = {
+    cliPath: config.keepassCliPath,
+    databasePath: config.databasePath,
+    entryReference: config.entryReference,
+    keyfilePath
+  };
+  const result = createKeepassAdapter({ verification: 'user-authorized-manual-gate' }).inspectEntry({
+    root,
+    operation: 'entry-metadata',
+    argv: [],
+    env: {},
+    cli: createRealKeepassCliRunner()
+  });
+  if (!result.ok) {
+    return { exitCode: result.exitCode, stdout: '', stderr: `${redact(result.error)}\n` };
+  }
+  return {
+    exitCode: result.exitCode,
+    stdout: `${result.stdout.join('\n')}\n`,
     stderr: ''
   };
 }
@@ -1003,6 +1059,9 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
     }
     if (matched.name === 'auth test') {
       return routeAuthTest(context);
+    }
+    if (matched.name === 'auth keepass-read') {
+      return routeKeepassRead(context);
     }
     if (matched.name === 'doctor' && context.doctorInputs !== undefined) {
       return runDoctor(context.doctorInputs);

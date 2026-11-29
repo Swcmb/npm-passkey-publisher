@@ -1,5 +1,6 @@
 .gitignore
 LICENSE
+PLAN.md
 README.md
 devnotes/DEVNOTES.md
 docs/architecture.md
@@ -8,9 +9,12 @@ docs/phase-gates.md
 docs/public-file-allowlist.txt
 docs/roadmap.md
 docs/source-notice-template.txt
+docs/superpowers/plans/2026-11-29-keepass-real-adapter.md
 eslint.config.mjs
 package-lock.json
 package.json
+project-context/specs/keepass-real-adapter-spec.md
+project-context/specs/production-implementation-spec.md
 scripts/benchmark-doctor.ts
 scripts/check-license.ts
 scripts/check-public-hygiene.ts
@@ -30,6 +34,7 @@ src/evidence-gate.ts
 src/exec-edge.ts
 src/exit-codes.ts
 src/keepass-adapter.ts
+src/keepass-real-cli.ts
 src/manifest.ts
 src/npm-exec.ts
 src/oidc-workflow.ts
@@ -114,6 +119,7 @@ test/security/command-coverage-security.test.ts
 test/security/config-security.test.ts
 test/security/exec-security.test.ts
 test/security/keepass-adapter-security.test.ts
+test/security/keepass-real-cli-security.test.ts
 test/security/manifest-security.test.ts
 test/security/npm-exec-security.test.ts
 test/security/oidc-workflow-security.test.ts
@@ -141,6 +147,7 @@ test/unit/doctor.test.ts
 test/unit/exit-code-classification.test.ts
 test/unit/exit-codes.test.ts
 test/unit/help.test.ts
+test/unit/keepass-real-cli.test.ts
 test/unit/manifest.test.ts
 test/unit/oidc-workflow.test.ts
 test/unit/preflight-edge.test.ts

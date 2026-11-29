@@ -16,6 +16,8 @@ export interface Config {
   publishMode: string;
   trustPermission: string;
   writeConcurrency: number;
+  /** Opt-in enablement gate for the real keyfile-only KeePassXC CLI read. Absence means off. */
+  keepassRealAdapter?: boolean;
 }
 
 export type ConfigRead = (path: string) => string | undefined;
@@ -31,7 +33,8 @@ const CONFIG_FIELD_ORDER = [
   'providerPreference',
   'publishMode',
   'trustPermission',
-  'writeConcurrency'
+  'writeConcurrency',
+  'keepassRealAdapter'
 ] as const;
 
 /** Serialize a validated config in the FR-C2 field order only. */
@@ -56,7 +59,8 @@ const ALLOWED_KEYS = new Set([
   'providerPreference',
   'publishMode',
   'trustPermission',
-  'writeConcurrency'
+  'writeConcurrency',
+  'keepassRealAdapter'
 ]);
 
 const SECRET_KEY_PATTERN = /(password|passwd|token|otp|privatekey|secret|cookie|assertion|credential|apikey|accesstoken|refreshtoken|bearer)/i;
@@ -203,6 +207,12 @@ function validateObject(value: unknown): ConfigResult {
   }
   if (value.writeConcurrency !== 1) {
     return failure(EXIT_CODES.usageError, 'CONFIG INVALID: field=writeConcurrency must equal 1');
+  }
+
+  // Explicit opt-in only. Absence is off and must not change serialized bytes;
+  // every present-but-non-boolean value is a usage error (never coerced to true).
+  if (value.keepassRealAdapter !== undefined && typeof value.keepassRealAdapter !== 'boolean') {
+    return failure(EXIT_CODES.usageError, 'CONFIG INVALID: field=keepassRealAdapter must be a boolean');
   }
 
   if (value.publishMode === 'direct' && value.trustPermission === 'publish') {
