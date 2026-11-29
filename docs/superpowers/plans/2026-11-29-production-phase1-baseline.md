@@ -93,7 +93,7 @@
 - Test: `test/unit/oidc-workflow.test.ts`, `test/security/oidc-workflow-security.test.ts`, `test/contract/oidc-workflow-contract.test.ts`
 
 **Interfaces:**
-- Consumes: `generateOidcWorkflow(input)`, `validateTrigger`, `validateReviewedActions`.
+- Consumes: `generateOidcWorkflow(input)`, `validateTrigger`, `validateReviewedActions`. The success shape is `{ ok: true, workflow: { yaml, metadata } }` — tests must read `result.workflow.yaml` and `result.workflow.metadata`, never `result.yaml`/`result.metadata`.
 - Produces: generated YAML contains `npm stage publish --provenance` (and `--access public` when scope present), never `npm publish --provenance`; metadata includes `publishMode:'stage-only'`.
 
 - [ ] **Step 1: Write failing tests**
@@ -102,9 +102,9 @@
   it('stage-only template never emits direct npm publish', () => {
     const result = generateOidcWorkflow(validInputWithReviewedActions);
     assert.ok(result.ok);
-    assert.match(result.yaml, /npm stage publish --provenance/);
-    assert.doesNotMatch(result.yaml, /npm publish --provenance/);
-    assert.equal(result.metadata.publishMode, 'stage-only');
+    assert.match(result.workflow.yaml, /npm stage publish --provenance/);
+    assert.doesNotMatch(result.workflow.yaml, /npm publish --provenance/);
+    assert.equal(result.workflow.metadata.publishMode, 'stage-only');
   });
   ```
   And a scoped-package variant asserting `npm stage publish --provenance --access public`.
