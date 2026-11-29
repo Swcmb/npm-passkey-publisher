@@ -23,19 +23,19 @@
 - Commit: `970f580` · Push: done · Review: Approved (0 Critical/0 High/0 Medium, controller diff review)
 - Verified: contract 185/185, security 162/162, lint OK, typecheck OK.
 
-### K2 — Real runner + enablement gate — DONE (review pending)
+### K2 — Real runner + enablement gate — DONE (review APPROVED)
 - [x] Real `KeepassCliRunner`: `execFileSync`, timeout, `windowsHide`, no `shell:true`, redaction, `env:{}`.
 - [x] Opt-in enablement switch; default stays contract/recording; no fake flipped to default; fail-closed.
 - [x] Public CLI caller behind gate (`auth keepass-read`, registered `hidden: true` to satisfy docs-truth; 6 existing hidden precedents); security tests.
-- Commit: `c517439` · Push: done (`970f580..c517439`) · Review: independent reviewer dispatched
+- Commit: `c517439` · Push: done (`970f580..c517439`) · Review: independent review APPROVED (0 Critical/High/Medium); OCR PASS (Non-DSH Delegation Mode)
 - Verified: unit 348/348, security 169/169, contract 185/185, lint OK, typecheck OK.
 - Deviations from brief (both approved by controller after verification): (1) `hidden: true` needed for docs-truth; (2) allowlist backfilled 4 baseline-tracked files (PLAN.md, SDD plan, 2 specs) that were missing since `970f580` — C-16 reproduced as failing on baseline HEAD; no content changes to those files.
 
-### K3 — Integration + docs truth — DONE (review pending)
+### K3 — Integration + docs truth — DONE (review APPROVED)
 - [x] Real keyfile-only reads against isolated KDBX (version, summary, attribute); negatives: missing entry, wrong keyfile, protected attribute disabled.
 - [x] Evidence labels: real → `Integration-tested (real local CLI/KDBX)`; default → `Contract only`; Passkey/Registry/OIDC → `PENDING`.
 - [x] Update feature-status.md, README, allowlist; spec §6.2 removed fabricated `--no-interactive`.
-- Commit: `a33de10` · Push: done (`164e024..a33de10`) · Review: independent reviewer dispatched
+- Commit: `a33de10` · Push: done (`164e024..a33de10`) · Review: independent review APPROVED (0 blocking; 3 Low); OCR 0 reviewable (doc/test files excluded by defaults; host-agent + reviewer covered)
 - Verified: full 11-gate green — lint/typecheck OK; unit 348, contract 185, integration 25 (6 real K3 cases executed, 0 skip), security 169, webauthn:contract 9, phase-gates 4, e2e 47; check:license + check:public-hygiene OK. Graceful-skip bidirectional check: missing resources → 6 skip / exit 0.
 - K3 review Low findings: L1 fabricated `--notes`/`--username`/`--url` still in spec §6.2 → FIXED in `021146f`; L2 version hardcoded `2.8.0` (known, non-blocking); L3 adapter note understates real read (known, non-blocking, source file out of K3 scope).
 - Controller verified: docs-truth locked zones (README CLI commands + npm catalog tables) byte-identical to parent; allowlist missing=0/stale=0; 6 integration cases real CLI stderr observed.
@@ -55,4 +55,5 @@
 - 2026-11-29 · K3 · full 11-gate green (unit 348, contract 185, integration 25, security 169, webauthn 9, phase-gates 4, e2e 47, lint/typecheck/license/public-hygiene OK) · commit `a33de10` · independent review APPROVED · OCR 0 reviewable (all doc/test files, excluded by defaults; host-agent + reviewer covered)
 - 2026-11-29 · Final spec fix · contract 185/185 · commit `021146f` (removed remaining fabricated keepassxc-cli argv tokens)
 - 2026-11-29 · C-16 baseline check · `git ls-tree HEAD` vs baseline allowlist → 4 tracked files missing (PLAN.md, SDD plan, 2 specs); reproduced failure at `970f580`; fixed in K2 allowlist backfill.
-- 2026-11-29 · Whole-branch final review · pending (final-auditor dispatched)
+- 2026-11-29 · Whole-branch final review · READY TO MERGE (final-auditor, 0 Critical/High; 11-gate all green re-run). One Medium doc-consistency finding (phase-gates.md:17/:101 stale "KeePassXC unverified") → fixed in the follow-up commit below.
+- 2026-11-29 · Docs consistency fix · docs/phase-gates.md:17/:101 aligned to "keyfile-only local read integration-tested; password-bearing + real-service PENDING"; PLAN.md review statuses unified to APPROVED.

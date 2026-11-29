@@ -14,7 +14,7 @@
 | `PENDING` | Required evidence has not been collected. It is not a pass. |
 | `BLOCKED` | A prerequisite is absent; dependent capability must remain disabled. |
 
-The reference environment recorded in README is Windows 11 x64, Node.js v24.22.2, and npm 11.19.1. KeePassXC CLI, browser WebAuthn, Playwright, live npm authentication, Registry writes, and OIDC execution remain unverified.
+The reference environment recorded in README is Windows 11 x64, Node.js v24.22.2, and npm 11.19.1. A real local KeePassXC CLI keyfile-only read against an isolated KDBX is integration-tested; the password-bearing unlock path remains BLOCKED/out of scope. Browser WebAuthn, Playwright, live npm authentication, Registry writes, and OIDC execution remain unverified/PENDING.
 
 ## Overall status
 
@@ -98,7 +98,7 @@ Implemented:
 
 Missing:
 
-- Real KeePassXC CLI execution and secure KDBX unlock.
+- Password-bearing KDBX unlock through a secure stdin/prompt path (keyfile-only local CLI/KDBX read is integration-tested; the password path is BLOCKED/out of scope for Task 6).
 - Real credential retrieval through an explicit supported integration path.
 - Native npm process creation with TTY/PTY or ConPTY preservation.
 - npm browser launcher integration and actual interactive challenge handling.
