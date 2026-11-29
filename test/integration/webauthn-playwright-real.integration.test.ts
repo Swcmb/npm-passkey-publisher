@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Integration-tested: REAL system-installed Edge + REAL Playwright Credentials API.
+ * Integration-tested: REAL system-installed Chrome/Edge + REAL Playwright Credentials API.
  *
- * What is real here: a system-installed Microsoft Edge browser (no bundled
+ * What is real here: a system-installed Chrome or Edge browser (no bundled
  * Chromium), the Playwright virtual WebAuthn authenticator, the
  * navigator.credentials.get() ceremony and the ECDSA P-256 signature, verified
  * with node:crypto against the seeded public key.
@@ -27,8 +27,18 @@ import {
   type PlaywrightCredentialSeed
 } from '../../src/webauthn-headless-poc.js';
 import { createRealPlaywrightBrowserFactory } from '../../src/webauthn-playwright-real.js';
+import { detectSystemBrowser } from './system-browser.js';
 
 const AUTH_URL = 'https://www.npmjs.com/auth';
+
+// P0 CI baseline: hermetic gate. On a hosted runner CI sets
+// NPM_PASSKEY_SKIP_REAL_BROWSER=1 so no real browser ceremony runs. On a host with a
+// system-installed Edge/Chrome the two real-browser tests still execute. The channel
+// and skip reason are derived from detection; no bundled Chromium is ever used.
+const DETECTION = detectSystemBrowser();
+const BROWSER_CHANNEL = DETECTION.channel;
+const BROWSER_SKIP = DETECTION.skipReason;
+const BROWSER_LABEL = BROWSER_CHANNEL ?? 'no-system-browser';
 
 interface AssertionResult {
   readonly ok: boolean;
@@ -175,13 +185,13 @@ async function routePage(page: Page, html: string): Promise<void> {
   }));
 }
 
-test('Integration-tested: real Edge + real Credentials API yield a verifiable WebAuthn assertion', async () => {
+test(`Integration-tested: real ${BROWSER_LABEL} + real Credentials API yield a verifiable WebAuthn assertion`, { skip: BROWSER_SKIP }, async () => {
   const material = makeMaterial();
   const challengeBase64Url = randomBytes(32).toString('base64url');
   const html = buildRelyingPartyPage(challengeBase64Url, material.seed.id);
   let page: Page | undefined;
   const factory = createRealPlaywrightBrowserFactory({
-    channel: 'msedge',
+    channel: BROWSER_CHANNEL,
     onPage: async (p) => {
       page = p;
       await routePage(p, html);
@@ -199,13 +209,13 @@ test('Integration-tested: real Edge + real Credentials API yield a verifiable We
   }
 });
 
-test('Integration-tested: runHeadlessCeremony with the real factory reaches contract-passed', async () => {
+test(`Integration-tested: runHeadlessCeremony with the real ${BROWSER_LABEL} factory reaches contract-passed`, { skip: BROWSER_SKIP }, async () => {
   const material = makeMaterial();
   const challengeBase64Url = randomBytes(32).toString('base64url');
   const html = buildRelyingPartyPage(challengeBase64Url, material.seed.id);
   let captured: AssertionResult | undefined;
   const factory = createRealPlaywrightBrowserFactory({
-    channel: 'msedge',
+    channel: BROWSER_CHANNEL,
     onPage: async (p) => {
       await routePage(p, html);
     },

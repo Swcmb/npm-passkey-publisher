@@ -31,6 +31,7 @@ Do not promote a feature to real-service verified because a mock, contract test,
 | Browser WebAuthn | Real headless ceremony via system-installed Edge + Playwright Credentials: real `navigator.credentials.get()` ECDSA P-256 assertion produced and crypto-verified (Task 9, Integration-tested); RP page faked offline via `page.route()` | Integration-tested (real Edge + real browser assertion); real npm challenge PENDING |
 | npm Registry | No authenticated write executed | PENDING |
 | GitHub OIDC | Static workflow checks only | PENDING |
+| CI | `.github/workflows/ci.yml` runs the 11-gate chain on push:main + PR (least privilege, pinned actions, no secrets); hosted runners are **configured** to skip the two real-browser webauthn tests via `NPM_PASSKEY_SKIP_REAL_BROWSER=1` (`EXPLICIT_SKIP`); hosted behavior not yet observed | Contract-only static gate; not real-service evidence |
 
 Only the measured Windows/Node/npm combination is currently recorded as tested. Treat other versions and operating systems as unverified.
 
@@ -70,6 +71,8 @@ Only document variable names and purpose. Never put values containing secrets in
 | NPM_PASSKEY_CONFIG_PATH | Overrides the local non-secret configuration path | No |
 | NPM_PASSKEY_STATE_FILE | Selects the local scheduler SQLite state file used by status/verify paths | Only when using a custom state file |
 | NPM_PASSKEY_BATCH_APPROVAL | Supplies a serialized approval input to the public batch-run edge; validation and policy gates still apply | No |
+| NPM_PASSKEY_SKIP_REAL_BROWSER | Set to `1` to opt out of the real-browser WebAuthn ceremony in `test:integration` (hermetic CI gate); reports `EXPLICIT_SKIP` and never launches a browser | No |
+| NPM_PASSKEY_REAL_BROWSER_CHANNEL | Pins the real-browser channel to `msedge` or `chrome`; existence is still verified, invalid values fail closed with `INVALID_CHANNEL_OVERRIDE` | No |
 
 The managed child-process policy in src/npm-exec.ts uses a fixed environment allowlist. Do not broaden it casually. Do not pass secrets through command-line arguments, environment variables, process output or persisted run state.
 
@@ -109,7 +112,7 @@ The design separates workflow logic from external adapters. Preserve that seam w
 - resume reports reconciliation; it does not replay unknown operations.
 - publish, stage and trust routes use recording/trapping boundaries. realWrite=NONE and real-service gates remain PENDING.
 - workflow generate returns a YAML template; it does not write the file or run GitHub Actions.
-- The repository currently has no .github/workflows directory.
+- `.github/workflows/ci.yml` runs the 11-gate chain on push:main + PR. It is a static gate runner: no secrets, no registry writes, and the two real-browser webauthn tests are **configured** to skip on hosted runners (`NPM_PASSKEY_SKIP_REAL_BROWSER=1` → `EXPLICIT_SKIP`); hosted behavior is not yet observed. Detection (`test/integration/system-browser.ts`) reports only system-installed Chrome/Edge, never bundled Chromium; a green CI run is contract-only evidence, not a real-service gate.
 - package.json is marked private and does not expose a package bin command.
 
 For exact command arguments and user-facing effects, read npm run cli -- --help and keep README's command tables synchronized.
@@ -176,7 +179,7 @@ The allowlist and source-notice template are policy artifacts, not narrative doc
 - [x] Implement a real headless WebAuthn factory (`src/webauthn-playwright-real.ts`) with Playwright v1.65.1 built in: system-installed Chrome or Edge only (no bundled Chromium), dynamically imported and opt-in; real Microsoft Edge 158 + Playwright Credentials virtual authenticator produces a crypto-verified ECDSA P-256 assertion and `runHeadlessCeremony` reaches `contract-passed` (Integration-tested, offline RP page via `page.route()`). Real npm WebAuthn challenge, real KeePassXC passkey read and public CLI wiring remain PENDING/BLOCKED.
 - [ ] Implement one authenticated read-only npm operation.
 - [ ] Add real Registry read-back before Stage/Trust write support.
-- [ ] Add GitHub Actions CI.
+- [x] Add GitHub Actions CI (`.github/workflows/ci.yml`): 11-gate chain on push:main + PR, least-privilege `contents: read`, pinned actions, no secrets, no registry writes; hosted runners are **configured** to skip the two real-browser webauthn tests (`NPM_PASSKEY_SKIP_REAL_BROWSER=1` → `EXPLICIT_SKIP`) via an existence-only system-browser detector that never selects bundled Chromium; hosted behavior not yet observed. Contract-only static gate, not real-service evidence.
 - [ ] Decide and implement npm package distribution (private, bin, package contents and release policy).
 - [ ] Update README and phase gates whenever command status or external evidence changes.
 

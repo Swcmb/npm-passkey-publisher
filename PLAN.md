@@ -121,3 +121,13 @@
 - 证据边界: 真实 Edge WebAuthn 断言 = `Integration-tested`；真实 npm `authUrl`/`doneUrl`、真实 KeePassXC passkey read、公共 CLI opt-in wiring = `PENDING/BLOCKED`。不得把离线 RP 页面误称为真实 npm challenge。
 - Commit: `25faa1d`（实现：8 files，435 insertions / 10 deletions）+ `44fa536`（PLAN/OCR 回填）。Push: done — `origin/agent/task-9-playwright-real-webauthn` @ `44fa53655474bae1e1df352a85380fc90dd26075`（HTTPS 推送成功）。PR: #16 OPEN，base `agent/task-8-webauthn-headless-poc`（stacked），https://github.com/Swcmb/npm-passkey-publisher/pull/16。PRs #10–#16 均 OPEN，未合并。
 - Next deferred: 观察真实 npm `authUrl`/`doneUrl`、真实 KeePassXC passkey read、公共 opt-in 接线。
+
+## Task 10 — P0 CI baseline (current)
+- 分支: `ci-baseline`（基于 `origin/agent/task-9-playwright-real-webauthn` @ `9b2111a`，stacked；**非** PR #16 的 head 分支）。注意 `origin/main` @ a841b70 不含 Task 1–9 代码，故不能从 main 切分支。
+- 规格: `project-context/specs/ci-baseline-spec.md` — 独立审查 round 1 FAIL（6 High）→ round 2 FAIL（2 High: CI runner 预装浏览器前提 / 分支保护冲突）→ round 3 **VERDICT: PASS (implementation-ready)**。
+- 计划: `docs/superpowers/plans/2026-11-29-ci-baseline.md`。
+- 交付物: `.github/workflows/ci.yml`（11-gate on push:main + PR，least-privilege `contents: read`，pinned actions，无 secrets，无 registry 写）；`test/integration/system-browser.ts`（存在性检测，永不启动浏览器/下载/返回 bundled Chromium，固定优先级 EXPLICIT_SKIP > INVALID_CHANNEL_OVERRIDE > valid override(仍验证存在) > auto-detect(msedge 优先)）；`test/unit/system-browser.test.ts`（11 用例：10 个检测 + 1 个 CI gate 子进程断言，host-independent）。
+- 集成测试门控: `webauthn-playwright-real.integration.test.ts` 用检测结果决定 channel 与 skip reason，标题动态生成；CI 设 `NPM_PASSKEY_SKIP_REAL_BROWSER=1` → `EXPLICIT_SKIP`（hosted runner **配置为**不跑真实浏览器仪式，hosted 实际行为待绿跑确认），本机有 Edge 时两个真实用例仍执行。
+- TDD: RED（模块缺失 ERR_MODULE_NOT_FOUND，fail 1）→ GREEN（unit 11/11，integration 27 pass / 1 skip，两个真实 Edge 用例通过）。
+- 证据边界: CI 绿标 = Contract-only static gate，不是 real-service evidence；CI **配置为**让真实浏览器测试 `EXPLICIT_SKIP`（hosted 观测待确认），真实 npm challenge / KeePassXC passkey / Registry 写仍 PENDING/BLOCKED。
+- 待回填: 全量 11-gate、OCR、commit/push/PR 状态。

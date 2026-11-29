@@ -1,3 +1,4 @@
+.github/workflows/ci.yml
 .gitignore
 LICENSE
 PLAN.md
@@ -13,6 +14,7 @@ docs/superpowers/plans/2026-11-29-auth-broker-totp.md
 docs/superpowers/plans/2026-11-29-keepass-real-adapter.md
 docs/superpowers/plans/2026-11-29-npm-otp-injection.md
 docs/superpowers/plans/2026-11-29-npm-pty-runner.md
+docs/superpowers/plans/2026-11-29-ci-baseline.md
 docs/superpowers/plans/2026-11-29-webauthn-headless-poc.md
 eslint.config.mjs
 package-lock.json
@@ -22,6 +24,7 @@ project-context/specs/keepass-real-adapter-spec.md
 project-context/specs/npm-otp-injection-spec.md
 project-context/specs/npm-pty-runner-spec.md
 project-context/specs/production-implementation-spec.md
+project-context/specs/ci-baseline-spec.md
 project-context/specs/webauthn-headless-poc-spec.md
 scripts/benchmark-doctor.ts
 scripts/check-license.ts
@@ -131,6 +134,7 @@ test/integration/keepass-real.integration.test.ts
 test/integration/npm-pty-runner.integration.test.ts
 test/integration/scheduler-restart.integration.test.ts
 test/integration/stage-workflow.integration.test.ts
+test/integration/system-browser.ts
 test/integration/webauthn-playwright-real.integration.test.ts
 test/phase-gates/stage-gates.test.ts
 test/security/auth-broker-security.test.ts
@@ -192,6 +196,7 @@ test/unit/scheduler.test.ts
 test/unit/setup-workflow.test.ts
 test/unit/stage-workflow.test.ts
 test/unit/status-workflow.test.ts
+test/unit/system-browser.test.ts
 test/unit/trust-workflow.test.ts
 test/webauthn-contract/webauthn-bridge.test.ts
 test/webauthn-contract/webauthn-gate.test.ts
