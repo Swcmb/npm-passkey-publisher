@@ -88,5 +88,5 @@
 - RED: 3 new test files (unit/contract/security) failed with ERR_MODULE_NOT_FOUND. GREEN: 19/19 targeted tests pass via a real-thread scripted fake worker (`test/fakes/strict-otp-worker.ts`) that captures `term.write()` and drives the SAB protocol.
 - Full 11-gate: chain exit 0 — lint/typecheck OK; unit 364/364; contract 196/196; integration 25 pass + 1 opt-in skip; security 189/189; webauthn:contract 9/9; phase-gates 4/4; e2e 47/47; check:license + check:public-hygiene OK (7 new files staged; allowlist missing=0/stale=0).
 - Truth labels: this boundary = `Real npm PTY OTP-injection integration boundary (contract/unit/security tested; live npm 2FA ceremony PENDING; npm prompt text and term.write contract-only assumptions)`; live npm prompt observation / 2FA ceremony / WebAuthn / Registry writes = `PENDING`.
-- Commit: `7b5d3f4` (local, not pushed). Push/PR: none (external writes require explicit authorization).
+- Commit: `7b5d3f4` + `f9d17d6`. Push: done (remote HEAD `f9d17d6bdcf89361e73ed8de4e049dbb2c976173`). PR: #14 OPEN (base `agent/task-6-auth-broker-totp`, https://github.com/Swcmb/npm-passkey-publisher/pull/14, not merged).
 - Next deferred: live npm 2FA ceremony with a real account/prompt and explicit authorization; public CLI/production wiring of the broker automation flags; Passkey/WebAuthn bridge.
