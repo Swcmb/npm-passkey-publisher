@@ -39,7 +39,7 @@ This page describes the behavior present in the repository, not the eventual pro
 
 ## Exact npm command catalog
 
-The managed npm execution catalog is version 2. It contains 24 exact argument shapes: three are marked supported for contract execution (`npm --version`, `npm view <package> version`, and `npm whoami`), and 21 are unsupported. “Supported” refers to the injected process-runner contract, not a real npm process or real Registry call.
+The managed npm execution catalog is version 2. It declares 23 entries with 24 exact argument shapes: three entries are marked supported for contract execution (`npm --version`, `npm view <package> version`, and `npm whoami`), and 20 are unsupported. “Supported” refers to the injected process-runner contract, not a real npm process or real Registry call.
 
 The full command/effect matrix is maintained in the README and checked against the source catalog by `test/contract/docs-truth.test.ts` and `test/contract/command-coverage.test.ts`. Unsupported shapes must continue to fail closed until each is supported by current upstream evidence and dedicated tests.
 

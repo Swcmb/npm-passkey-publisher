@@ -140,7 +140,7 @@ Every write-capable command below is local/recording-only. The public CLI curren
 | `stage reject` | available | Per-ID destructive confirmation followed by a trapping write boundary |
 | `trust apply <package>` | available | Stage-only Trust workflow through a recording boundary; no mutation |
 | `trust list` | available | Recording-only Trust inventory; no Registry query |
-| `trust verify <package>` | available | Recording-only Trust verification; no Registry query |
+| `trust verify <package>` | available | CLI-only alias rendering a recording-only Trust list read; no Registry query |
 | `trust revoke <package>` | available | Read-only findings; never mutates Trust |
 | `workflow generate` | available | Generates a reviewed, least-privilege OIDC YAML string; does not write a file or publish |
 | `token` | planned | No side effects |
@@ -166,7 +166,7 @@ Hidden compatibility aliases (verify <runId>, bare inspect/approve/reject/list/r
 
 ### Managed npm execution catalog (exec --, catalog v2)
 
-supported means the exact argument shape is allowlisted and contract-tested against an injected runner. It does **not** mean that the public CLI has launched the real npm process or completed a live Registry request. There are currently three supported shapes and 21 explicitly unsupported shapes.
+supported means the exact argument shape is allowlisted and contract-tested against an injected runner. It does **not** mean that the public CLI has launched the real npm process or completed a live Registry request. There are currently three supported entries and 20 explicitly unsupported catalog entries (the trust apply entry declares two concrete shapes).
 
 | npm command | Family | Status | Auth | Risk class |
 |---|---|---|---|---|
@@ -181,14 +181,13 @@ supported means the exact argument shape is allowlisted and contract-tested agai
 | `npm dist-tag add <package>@<version> <tag>` | package | unsupported | native-session | state-changing |
 | `npm access set public <package>` | package | unsupported | native-session | state-changing |
 | `npm stage list` | stage | unsupported | native-session | read-only |
-| `npm stage inspect <stage-id>` | stage | unsupported | native-session | read-only |
+| `npm stage view <stage-id>` | stage | unsupported | native-session | read-only |
 | `npm stage approve <stage-id>` | stage | unsupported | user | state-changing |
 | `npm stage reject <stage-id>` | stage | unsupported | user | destructive |
 | `npm stage download <stage-id>` | stage | unsupported | native-session | read-only |
-| `npm trust apply <package> <repository> <workflow>` | trust | unsupported | native-oidc | state-changing |
+| `npm trust github --file <f> --repository <r> --allow-stage-publish`<br>`npm trust github <package> --file <f> --repository <r> --allow-stage-publish` | trust | unsupported | native-oidc | state-changing |
 | `npm trust list` | trust | unsupported | native-session | read-only |
-| `npm trust verify <package>` | trust | unsupported | native-session | read-only |
-| `npm trust revoke <package>` | trust | unsupported | user | destructive |
+| `npm trust revoke <package> --id <trust-id>` | trust | unsupported | user | destructive |
 | `npm token list` | tokens | unsupported | native-session | read-only |
 | `npm owner ls <package>` | owners | unsupported | native-session | read-only |
 | `npm team create <team>` | teams | unsupported | native-session | state-changing |

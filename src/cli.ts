@@ -24,8 +24,7 @@ import { createStatusOverviewInputs, createStatusRouteContext } from './status-e
 import {
   createTrustApplyRouteContext,
   createTrustListRouteContext,
-  createTrustRevokeRouteContext,
-  createTrustVerifyRouteContext
+  createTrustRevokeRouteContext
 } from './trust-edge.js';
 import { createWorkflowGenerateRouteContext } from './workflow-edge.js';
 
@@ -130,7 +129,13 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
   if (isStageWithId('reject')) return createStageRejectRouteContext(args);
   if (isTrustList) return createTrustListRouteContext(args);
   if (isTrustWithPackage('apply')) return createTrustApplyRouteContext(args);
-  if (isTrustWithPackage('verify')) return createTrustVerifyRouteContext(args);
+  // The public `trust verify` name stays a CLI-only alias: its read is the
+  // real `trust list` boundary with a package filter, never a fabricated
+  // npm trust verify subcommand.
+  if (isTrustWithPackage('verify')) {
+    const packageName = args[0] === 'trust' ? args[2] : args[1];
+    return createTrustListRouteContext(['trust', 'list'], { request: { packageName } });
+  }
   if (isTrustWithPackage('revoke')) return createTrustRevokeRouteContext(args);
   if (isWorkflowGenerate) return createWorkflowGenerateRouteContext(args);
   if (isBatchRun) return createBatchRunRouteContext(args, { approval: approvalFromEnv() });

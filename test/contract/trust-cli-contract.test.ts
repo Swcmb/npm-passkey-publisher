@@ -93,6 +93,15 @@ test('trust list drives the recording boundary and stays read-only', () => {
   assert.match(rendered.stdout, /realWrite=NONE/);
 });
 
+test('trust verify alias renders the trust list read boundary', () => {
+  const calls: string[] = [];
+  const context = createTrustListRouteContext(['trust', 'list'], { calls });
+  const rendered = routeCommand(['trust', 'verify', TRUST_PACKAGE], context);
+  assert.equal(rendered.exitCode, EXIT_CODES.success);
+  assert.match(rendered.stdout, /^TRUST LIST RECORDING RESULT: state=LISTED/m);
+  assert.ok(calls.includes('trust.listTrustEntries'));
+});
+
 test('trust verify reports the verified entry shape read-only', () => {
   const h = harness('verify');
   const result = h.context.trustResult;
@@ -236,11 +245,12 @@ test('trust apply/verify/revoke fail closed with a usage error on a malformed sh
 });
 
 test('trust catalog entries stay unsupported in the npm-exec catalog (no native capability claimed)', () => {
-  for (const id of ['npm-trust-apply', 'npm-trust-list', 'npm-trust-verify', 'npm-trust-revoke']) {
+  for (const id of ['npm-trust-apply', 'npm-trust-list', 'npm-trust-revoke']) {
     const entry = NPM_COMMAND_CATALOG.find((candidate) => candidate.id === id);
     assert.ok(entry, `missing catalog entry ${id}`);
     assert.equal(entry.status, 'unsupported', `${id} must stay unsupported`);
   }
+  assert.equal(NPM_COMMAND_CATALOG.some((entry) => entry.id === 'npm-trust-verify'), false);
 });
 
 test('trust registry shapes are canonical available with accurate inputs and effects', () => {

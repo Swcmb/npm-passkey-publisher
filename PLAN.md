@@ -28,8 +28,8 @@
 ## Tasks
 
 ### Task 1 — Correct npm catalog shapes
-- [ ] Implement (stage view / trust apply github stage-only / remove trust-verify / trust revoke --id)
-- Verification: `npm run test:contract && npm run test:unit && npm run test:security`
+- [x] Implement (stage view / trust apply github stage-only / remove trust-verify / trust revoke --id)
+- Verification: `npm run test:contract && npm run test:unit && npm run test:security && npm run lint && npm run typecheck`
 - Commit: _pending_
 - Push: _pending_
 - Unresolved: none

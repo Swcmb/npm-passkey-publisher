@@ -1,5 +1,6 @@
 .gitignore
 LICENSE
+PLAN.md
 README.md
 devnotes/DEVNOTES.md
 docs/architecture.md
@@ -8,9 +9,11 @@ docs/phase-gates.md
 docs/public-file-allowlist.txt
 docs/roadmap.md
 docs/source-notice-template.txt
+docs/superpowers/plans/2026-11-29-production-phase1-baseline.md
 eslint.config.mjs
 package-lock.json
 package.json
+project-context/specs/production-implementation-spec.md
 scripts/benchmark-doctor.ts
 scripts/check-license.ts
 scripts/check-public-hygiene.ts
