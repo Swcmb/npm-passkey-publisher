@@ -50,6 +50,22 @@ test('FR-20: generated template passes every least-privilege policy item', () =>
   }
 });
 
+test('FR-20: generated template is stage-only and metadata records publishMode', () => {
+  const { yaml, metadata } = generated();
+  assert.match(yaml, /npm stage publish --provenance --access public/);
+  assert.doesNotMatch(yaml, /\bnpm publish\b/);
+  assert.equal(metadata.publishMode, 'stage-only');
+});
+
+test('FR-20: checker fails closed on a direct npm publish --provenance', () => {
+  const result = check(generated().yaml.replace(
+    'npm stage publish --provenance --access public',
+    'npm publish --provenance --access public'
+  ));
+  assert.equal(result.ok, false);
+  assert.equal((result as { field: string }).field, 'publishStep');
+});
+
 test('FR-20: checker rejects a tag-pinned action (mandated rejection 1)', () => {
   const result = check(generated().yaml.replace(
     `uses: actions/checkout@aaaaaaaaaabbbbbbbbbbccccccccccdddddddddd`,

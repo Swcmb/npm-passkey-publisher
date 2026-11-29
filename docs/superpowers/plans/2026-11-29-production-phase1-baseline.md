@@ -96,7 +96,7 @@
 - Consumes: `generateOidcWorkflow(input)`, `validateTrigger`, `validateReviewedActions`. The success shape is `{ ok: true, workflow: { yaml, metadata } }` — tests must read `result.workflow.yaml` and `result.workflow.metadata`, never `result.yaml`/`result.metadata`.
 - Produces: generated YAML contains `npm stage publish --provenance` (and `--access public` when scope present), never `npm publish --provenance`; metadata includes `publishMode:'stage-only'`.
 
-- [ ] **Step 1: Write failing tests**
+- [x] **Step 1: Write failing tests**
   Add to `test/unit/oidc-workflow.test.ts`:
   ```ts
   it('stage-only template never emits direct npm publish', () => {
@@ -109,11 +109,11 @@
   ```
   And a scoped-package variant asserting `npm stage publish --provenance --access public`.
 
-- [ ] **Step 2: Verify failure**
+- [x] **Step 2: Verify failure**
   Run: `PATH=/d/ProgramFiles/node24/node-v24.22.2-win-x64:$PATH npm run test:unit`
   Expected: FAIL (current code emits `npm publish --provenance`).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
   Change `src/oidc-workflow.ts:275-277`:
   ```ts
   const publishCommand = registryScope.length > 0
@@ -122,11 +122,11 @@
   ```
   Add `publishMode: 'stage-only'` to `GeneratedWorkflowMetadata` interface and its construction. Keep `checkGeneratedWorkflow()` failing closed on any direct `npm publish` in a stage-only template; add that assertion to the static checker if not already present. `npm publish` remains available only as a separate explicit opt-in path, not in this generator.
 
-- [ ] **Step 4: Verify pass**
+- [x] **Step 4: Verify pass**
   Run: `PATH=/d/ProgramFiles/node24/node-v24.22.2-win-x64:$PATH npm run test:unit && npm run test:security && npm run test:contract && npm run typecheck && npm run lint`
   Expected: all PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   Update `docs/feature-status.md` OIDC row; update `PLAN.md`.
   ```bash
   git add src/oidc-workflow.ts test/unit/oidc-workflow.test.ts test/security/oidc-workflow-security.test.ts test/contract/oidc-workflow-contract.test.ts docs/feature-status.md PLAN.md

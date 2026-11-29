@@ -35,8 +35,8 @@
 - Unresolved: none
 
 ### Task 2 — OIDC stage publish
-- [ ] Implement (`npm stage publish --provenance`, never direct)
-- Verification: `npm run test:unit && npm run test:security && npm run test:contract`
+- [x] Implement (`npm stage publish --provenance`, never direct)
+- Verification: `npm run test:unit && npm run test:security && npm run test:contract && npm run typecheck && npm run lint`
 - Commit: _pending_
 - Push: _pending_
 - Unresolved: none
@@ -68,3 +68,4 @@
 | Date | Commit | Description | Push |
 |---|---|---|---|
 | 2026-11-29 | 1b73e67 | Task 1 catalog shapes | origin/feat/production-integration @ 1b73e67 |
+| 2026-11-29 | _pending_ | Task 2 OIDC stage publish | _pending_ |
