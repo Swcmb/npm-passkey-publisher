@@ -73,10 +73,14 @@
 | 2026-11-29 | c5f4d60 | Task 4 CI workflow (+ e460f98 cross-platform test fix) | origin/feat/production-integration @ 09ba0b6 |
 | 2026-11-29 | e22b3ae | Final minor accuracy + least-privilege fixes | origin/feat/production-integration @ e22b3ae |
 | 2026-11-29 | 1e09699 | Final-fix: reconcile feature status + tighten review findings | origin/feat/production-integration @ 1e09699 (CI run 46239100718 success both OSes) |
+| 2026-11-29 | 4702890 | Final-merge-gate: reconcile 6 remaining public-doc truth statements | origin/feat/production-integration @ 4702890 (CI run 46239886081 success both OSes) |
 
 ## Final verification (2026-11-29)
-- Full local gate at head 1e09699: 11 commands pass, 782 tests / 0 fail (unit 349, contract 187, integration 22, security 164, webauthn 9, phase-gates 4, e2e 47).
-- CI run 46239100718 (head 1e09699): success on ubuntu-latest + windows-latest.
+- Final head: `4702890` (local == origin/feat/production-integration).
+- Full local gate at head 1e09699 and re-verified after doc fix at 4702890: 11 commands pass, 782 tests / 0 fail (unit 349, contract 187, integration 22, security 164, webauthn 9, phase-gates 4, e2e 47); check:license + check:public-hygiene ok.
+- CI: run 46239100718 (head 1e09699) and run 46239886081 (head 4702890) both success on ubuntu-latest + windows-latest.
 - Final whole-branch review round 1 (a841b70..e22b3ae): Important finding = docs truth drift; fixed by 1e09699.
-- Final whole-branch review round 2 (a841b70..1e09699): pending independent auditor.
-- Mandatory OCR gate: Non-DSH local Delegation Mode; final fix 2/2 reviewable files clean; docs/test excluded files covered by full gate.
+- Final whole-branch review round 2 (a841b70..1e09699): `Ready to merge with fixes` — 6 Medium public-doc stale statements; fixed by 4702890.
+- Independent re-review of 4702890: `Ready to merge` — 6/6 fixes PASS, four-file catalog口径 self-consistent (23 entries/24 shapes/3 supported/20 unsupported), no Critical/High/Medium, no夸大 (Contract/Recording != real integration).
+- Mandatory OCR gate: Non-DSH local Delegation Mode across all task/final commits; code changes fully reviewed; `.md` docs excluded by OCR unsupported_ext (0 reviewable for docs-only checkpoints) — covered by full local gate + independent DocReview/reviewer.
+- Merge/PR: pending explicit user authorization (Prompt.md §2.1 — PR #9 untouched; no remote write without authorization).
