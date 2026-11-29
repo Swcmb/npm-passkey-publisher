@@ -30,8 +30,8 @@
 ### Task 1 — Correct npm catalog shapes
 - [x] Implement (stage view / trust apply github stage-only / remove trust-verify / trust revoke --id)
 - Verification: `npm run test:contract && npm run test:unit && npm run test:security && npm run lint && npm run typecheck`
-- Commit: _pending_
-- Push: _pending_
+- Commit: `1b73e67` (fix(catalog): [AI] align npm stage/trust shapes with official commands)
+- Push: `origin/feat/production-integration @ 1b73e67` (routine push)
 - Unresolved: none
 
 ### Task 2 — OIDC stage publish
@@ -67,4 +67,4 @@
 
 | Date | Commit | Description | Push |
 |---|---|---|---|
-| 2026-11-29 | _pending_ | Task 1 catalog shapes | _pending_ |
+| 2026-11-29 | 1b73e67 | Task 1 catalog shapes | origin/feat/production-integration @ 1b73e67 |
