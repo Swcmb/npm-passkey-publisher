@@ -3,6 +3,10 @@ import {
   type DoctorProbeInputs,
   type DoctorProbeResult
 } from './doctor.js';
+import {
+  createDoctorRealProbes,
+  type DoctorProbeDeps
+} from './doctor-probes.js';
 
 type EdgeEnvironment = Record<string, string | undefined>;
 
@@ -31,6 +35,24 @@ function absent(detail: string, nextStep: string): DoctorProbeResult {
 function npmVersion(userAgent: string | undefined): string | undefined {
   const match = userAgent?.match(/(?:^|\s)npm\/([^\s]+)/);
   return match?.[1];
+}
+
+/**
+ * Composition-root factory. Offline (the default) reuses createLocalDoctorInputs
+ * unchanged; opt-in switches overlay bounded real probes and a network-policy
+ * block. The caller's injected seams are forwarded, so the whole path is
+ * host-independent under test.
+ */
+export function createDoctorInputs(options: DoctorProbeDeps = {}): DoctorProbeInputs {
+  const env = options.env ?? process.env;
+  const offline = createLocalDoctorInputs(env as EdgeEnvironment);
+  const real = createDoctorRealProbes(options);
+  return {
+    ...offline,
+    ...real,
+    probeMode: env.NPM_PASSKEY_DOCTOR_PROBE_MODE === 'local' ? 'local' : 'offline',
+    networkProbe: env.NPM_PASSKEY_DOCTOR_NETWORK_PROBE === '1'
+  };
 }
 
 export function createLocalDoctorInputs(

@@ -5,7 +5,7 @@ import { createAuthRouteContext } from './auth-edge.js';
 import { createBatchPlanRouteContext } from './batch-plan-edge.js';
 import { effectiveConfigPath } from './config.js';
 import { routeCommand, type RouteContext, type RouteResult } from './commands.js';
-import { createLocalDoctorInputs } from './doctor-edge.js';
+import { createDoctorInputs } from './doctor-edge.js';
 import { createExecRouteContext } from './exec-edge.js';
 import { createPublishRouteContext } from './publish-edge.js';
 import { createScanRouteContext } from './scan-edge.js';
@@ -116,7 +116,7 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
         ...statusContext,
         statusOverview: createStatusOverviewInputs({
           configRead: statusConfigRead,
-          doctorInputs: createLocalDoctorInputs()
+          doctorInputs: createDoctorInputs()
         })
       };
     }
@@ -163,7 +163,7 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
     };
   }
   if (isDoctor) {
-    return { doctorInputs: createLocalDoctorInputs() };
+    return { doctorInputs: createDoctorInputs() };
   }
   return undefined;
 }

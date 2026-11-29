@@ -119,7 +119,7 @@ Every write-capable command below is local/recording-only. The public CLI curren
 | --- | --- | --- |
 | `setup` | available | Validates and writes non-secret local JSON configuration |
 | `config validate` | available | Pure read-only config validation |
-| `doctor` | available | Read-only local environment snapshot; no external component probes |
+| `doctor` | available | Read-only local environment snapshot; opt-in bounded local version probes via `NPM_PASSKEY_DOCTOR_PROBE_MODE=local`, zero Registry calls |
 | `status` | available | Read-only local overview of configuration, account references, batch runs and Trust records |
 | `status <runId>` | available | Read-only status aggregation over persisted local state |
 | `auth test` | available | Local challenge-classifier and routing self-test; no browser or authentication ceremony |
@@ -219,7 +219,7 @@ The implementation is deliberately split into pure workflow logic and injectable
 Key modules:
 
 - config.ts — configuration validation and effective paths.
-- doctor.ts — local environment snapshot and evidence registry.
+- doctor.ts — local environment snapshot and evidence registry; doctor-probes.ts — opt-in bounded local version probes (isolated from the CLI path).
 - auth.ts / challenge-router.ts — provider inventory and fail-closed challenge routing.
 - keepass-adapter.ts — injectable, read-only KeePassXC adapter contract.
 - webauthn-bridge.ts — WebAuthn input/credential validation contracts; automation is disabled.

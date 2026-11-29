@@ -20,7 +20,7 @@ The reference environment recorded in README is Windows 11 x64, Node.js v24.22.2
 
 | Phase | Scope | Local / contract status | Real-service status |
 | --- | --- | --- | --- |
-| 1 | Environment Inspector | Implemented and contract-tested | PENDING: external component probes and compatibility evidence |
+| 1 | Environment Inspector | Implemented and contract-tested; opt-in bounded local version probes are Integration-tested on the reference Windows host (`P1-doctor-probe-local` PASS) | PENDING: real npm identity/challenge evidence and compatibility evidence |
 | 2 | Headless WebAuthn PoC | Validation bridge contracts exist; automation disabled | BLOCKED / PENDING: real npm WebAuthn ceremony |
 | 3 | npm Auth Broker | Provider inventory, fail-closed routing, injected adapter contracts | PENDING: real KeePassXC, npm process and interactive challenge |
 | 4 | Command Catalog + Batch Engine | Catalog, manifest planner, durable local scheduler state, reconciliation contracts | PENDING: actual operation executor and Registry reconciliation |
