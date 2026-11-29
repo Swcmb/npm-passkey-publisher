@@ -44,8 +44,8 @@
 ### Task 3 — Doctor real bounded probes
 - [x] Implement (opt-in `probeMode: local`, offline default)
 - Verification: `npm run test:integration && npm run test:unit && npm run test:security && npm run test:contract && npm run lint && npm run typecheck`
-- Commit: _pending_
-- Push: _pending_
+- Commit: `e9d4e7d` (feat(doctor): [AI] add bounded opt-in real environment probes)
+- Push: `origin/feat/production-integration @ e9d4e7d` (routine push)
 - Unresolved: none
 
 ### Task 4 — GitHub Actions CI
