@@ -285,6 +285,11 @@ export function createTrustListRouteContext(args: readonly string[], deps: Trust
   return { trustResult: buildTrustReport('list', result, calls), trustCalls: calls };
 }
 
+/**
+ * Retained only for the internal pure trust-verify workflow: this context and
+ * the 'verify' trust operation are not reachable from the public CLI, which
+ * routes `trust verify` to the real `trust list` boundary in commands.ts.
+ */
 export function createTrustVerifyRouteContext(args: readonly string[], deps: TrustEdgeDeps = {}): RouteContext {
   const parsedResult = parseArgs(args, 'verify', deps);
   if (!parsedResult.ok) return parsedResult.context;

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { execFileSync } from 'node:child_process';
+import type { Config } from './config.js';
 import { EXIT_CODES } from './exit-codes.js';
 import { redact } from './redact.js';
 
@@ -193,6 +195,53 @@ function aggregateState(components: readonly DoctorComponentState[]): DoctorStat
   if (states.has('NEEDS_USER_ACTION')) return 'NEEDS_USER_ACTION';
   if (components.length > 0 && components.every((component) => component.state === 'READY')) return 'READY';
   return 'NEEDS_USER_ACTION';
+}
+
+/**
+ * OPT-IN boundary: bounded local process probes overlaid on the offline inputs.
+ * Missing probeMode means offline and spawns nothing. Probes are version checks
+ * only: no shell, no network call, no credential read, 5s timeout per command.
+ */
+export function createRealDoctorInputs(config: Config): Partial<DoctorProbeInputs> {
+  if (config.probeMode !== 'local') return {};
+  const observedAt = new Date().toISOString();
+  const observe = (
+    component: DoctorComponentName,
+    command: string,
+    args: readonly string[]
+  ): DoctorProbeResult => {
+    const source = `${command} ${args.join(' ')}`.trim();
+    try {
+      const out = execFileSync(command, [...args], {
+        encoding: 'utf8',
+        timeout: 5000,
+        windowsHide: true
+      });
+      return {
+        state: 'READY',
+        detail: `path=${command}; version=${out.trim()}`,
+        nextStep: 'none',
+        evidence: `source=${source}; observedAt=${observedAt}`
+      };
+    } catch {
+      return {
+        state: 'NOT_CONFIGURED',
+        detail: `probe failed for ${component}`,
+        nextStep: `install or configure ${component}`,
+        evidence: `source=${source}; observedAt=${observedAt}`,
+        probeFailed: true
+      };
+    }
+  };
+  return {
+    node: observe('node', process.execPath, ['--version']),
+    npm: process.platform === 'win32'
+      ? observe('npm', process.env.ComSpec ?? 'cmd.exe', ['/c', 'npm --version'])
+      : observe('npm', 'npm', ['--version']),
+    keepassCli: observe('keepassCli', 'keepassxc-cli', ['--version']),
+    browser: observe('browser', 'chrome', ['--version']),
+    git: observe('git', 'git', ['--version'])
+  };
 }
 
 export function collectDoctorSnapshot(inputs: DoctorProbeInputs): DoctorSnapshot {

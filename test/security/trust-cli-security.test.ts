@@ -111,10 +111,11 @@ test('trust CLI source has no process, network, or filesystem-write surface', ()
 });
 
 test('trust npm-exec catalog stays unsupported so no native capability is claimed', () => {
-  for (const id of ['npm-trust-apply', 'npm-trust-list', 'npm-trust-verify', 'npm-trust-revoke']) {
+  for (const id of ['npm-trust-apply', 'npm-trust-list', 'npm-trust-revoke']) {
     const entry = NPM_COMMAND_CATALOG.find((candidate) => candidate.id === id);
     assert.equal(entry?.status, 'unsupported', id);
   }
+  assert.equal(NPM_COMMAND_CATALOG.some((entry) => entry.id === 'npm-trust-verify'), false);
 });
 
 test('trust help and usage never echo a raw package id', () => {

@@ -55,7 +55,9 @@ test('Important-1: win32 shell quotes a safe artifactDir containing spaces exact
   exec.pack('C:\\tmp\\pkg', artifactDir, 'x-1.0.0.tgz');
   assert.equal(spawns.length, 1);
   const args = spawns[0]?.args ?? [];
-  assert.ok(args.includes(`"${artifactDir}"`), `expected quoted artifactDir in ${JSON.stringify(args)}`);
+  // Quoting is only applied when Node spawns through cmd.exe on Windows.
+  const expected = process.platform === 'win32' ? `"${artifactDir}"` : artifactDir;
+  assert.ok(args.includes(expected), `expected artifactDir ${JSON.stringify(expected)} in ${JSON.stringify(args)}`);
   assert.ok(!args.some((arg) => arg.includes(' & ') || arg.includes('|')), 'no shell metacharacter may reach the command line');
 });
 

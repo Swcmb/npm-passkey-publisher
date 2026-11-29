@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# P0 repeatable delivery baseline. Static gate runner only: no registry writes,
+# Repeatable delivery baseline. Static gate runner only: no registry writes,
 # no tokens, no releases, no real npm/browser/Registry challenges.
 name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feat/**']
   pull_request:
 
 permissions:
@@ -18,8 +18,15 @@ concurrency:
 
 jobs:
   gates:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      # Both hosted runners may ship Chrome or Edge; keep the gate hermetic on
+      # every OS. Expected skip reason is EXPLICIT_SKIP.
+      NPM_PASSKEY_SKIP_REAL_BROWSER: '1'
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -47,12 +54,6 @@ jobs:
 
       - name: Integration tests (real-browser ceremony configured to skip)
         run: npm run test:integration
-        env:
-          # ubuntu-latest may ship Chrome/Edge; this gate is configured to opt out
-          # of the real-browser ceremony so it stays hermetic. Expected skip reason
-          # is EXPLICIT_SKIP, surfaced in the test log. Hosted-runner behaviour is
-          # not asserted here until a green hosted run is observed.
-          NPM_PASSKEY_SKIP_REAL_BROWSER: '1'
 
       - name: Security tests
         run: npm run test:security

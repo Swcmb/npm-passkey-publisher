@@ -1,9 +1,12 @@
-# PLAN.md — KeePassXC Real Adapter Progress (Task 6)
+# PLAN.md — Unified Integration Progress Ledger
 
-> Branch: `feat/keepass-real-adapter` (from `origin/main` @ `a841b70`)
-> Spec: `project-context/specs/keepass-real-adapter-spec.md` (independent review VERDICT: PASS)
-> Global spec: `project-context/specs/production-implementation-spec.md` (§6.2 KeePassXC adapter contract)
-> Last updated: 2026-11-29
+> Current branch: `integration/unified` (from `ci-baseline` @ `83e5b0e`, merging `feat/production-integration` @ `4702890`)
+> Integrated lines: stacked auth/WebAuthn/CI/Doctor line (#11→#18) + `feat/production-integration` line (#10)
+> Specs: `project-context/specs/production-implementation-spec.md`, plus per-task specs linked below
+> Last updated: 2026-11-30
+>
+> This ledger preserves the historical records of both development lines. PR #9 is the only merged PR;
+> all other PR numbers below remain OPEN at the time of writing. Superseded duplicates are marked explicitly.
 
 ## Environment baseline (verified, real observations)
 | Item | Value |
@@ -133,3 +136,105 @@
 - 全量 11-gate（Node 24.22.2 / npm 11.19.1，本机有 Edge）: 11 pass / 0 fail — lint/typecheck OK；unit 392、contract 209、integration 27 pass + 1 skip（两个真实 Edge 用例执行）、security 199、webauthn:contract 9、phase-gates 4、e2e 47；check:license + check:public-hygiene OK。
 - OCR: Non-DSH local `ocr` v1.14.4 Delegation Mode；pass 1 FAIL（H1/M1/M2/L1/L2/L3）→ 修复 → pass 2 PASS（2 Low）→ 再修复（PLAN 计数、DEVNOTES 变量表、pathDirectories 宿主分隔符）→ pass 3 **PASS，0 findings**；evidence `.superpowers/sdd/cce/review-task10-ci-baseline.txt`（gitignored）。
 - Commit: `dce40ce` · Push: done（`ci-baseline` remote verified `dce40ce2c3b53355630099b4f03fdaf4211d7f79`）· PR: **#17 OPEN**（stacked，base `agent/task-9-playwright-real-webauthn`）。
+
+## Phase 1 — Doctor real environment probes (in progress)
+- 分支: `phase1-doctor-probes`（基于 `ci-baseline` @ `faffa59`，stacked；**非** `main`，**非** PR #17 head）。
+- 规格: `project-context/specs/phase1-doctor-probes-spec.md` — 独立审查 round 1 FAIL（5H/4M/3L）→ round 2 FAIL（2H: networkPolicy 输入通道 / comspec 冒充 npm path）→ round 3 **VERDICT: PASS (implementation-ready)**，仅 2 个非阻塞 Low。
+- 计划: `docs/superpowers/plans/2026-11-29-phase1-doctor-probes.md`。
+- 交付物: `src/doctor-probes.ts`（唯一允许运行有界本地版本命令的生产模块；可注入 exec/exists/env/now/platform/nodePath/npmPath；5s 超时、allowlist 子进程环境、redaction、固定枚举原因、平台感知浏览器存在性检测、绝不返回 bundled Chromium、零网络）；`src/doctor.ts` 扩展 `DoctorEvidence`/`ProbeEvidenceStatus`/`evidenceDetail`/`probeMode`/`networkProbe`，四档 `networkPolicy`、evidence 清洗与 `probes:` 渲染（离线输出逐字节不变）；`src/doctor-edge.ts` 新增 `createDoctorInputs()`；`src/cli.ts:119,166` 改用它；三份 RED 测试（unit/contract/security）+ opt-in integration 测试 + allowlist/docs truth 更新。
+- TDD: RED 已确认（unit/security `ERR_MODULE_NOT_FOUND: src/doctor-probes.js`，contract `createDoctorInputs` 导出缺失）→ GREEN：unit 19/19、contract 2/2、security 3/3 新用例通过。测试中发现一处与规格冲突的断言（npm 未解析路径应标 `candidate` 而非 `observed`）已按规格修正；一处 security 用例意外调用真实 exec 已改为注入 fake。
+- opt-in 真实本地门禁证据（`NPM_PASSKEY_REAL_DOCTOR_PROBES=1`，符合 `production-implementation-spec.md` §7.1 全部 8 字段）：`P1_DOCTOR_PROBE_LOCAL_EVIDENCE={"gateId":"P1-doctor-probe-local","status":"PASS","evidenceSource":"integration-tested-real-local-host","evidenceLabel":"Integration-tested (real local host); NOT Real-service verified","observedAt":"2026-11-29T16:33:16.750Z","version":"node=v24.22.2; npm=11.19.1","verificationCommand":"NPM_PASSKEY_REAL_DOCTOR_PROBES=1 npm run test:integration -- test/integration/doctor-probes.integration.test.ts","exitCodeMapping":"0=PASS (bounded version probes completed); 1=FAIL (probe failed or timed out); 3=BLOCKED_BY_POLICY (policy switch, zero probes)","blocks":"Real npm challenge / KeePassXC passkey read / Registry writes stay PENDING until their own authorized gates pass","timeoutMs":5000,"measured":{"node":"v24.22.2","npm":"11.19.1","git":"git version 2.55.0.windows.3","browser":"Google Chrome 158.0.8127.38"}}`。默认 skip 输出 `# NPM_PASSKEY_REAL_DOCTOR_PROBES ...`，CI 确定性不受影响。
+- 证据边界: 本地版本探针 = `Integration-tested (real local host)`；注入式 unit/contract = `Contract-tested`；Registry identity = `BLOCKED_BY_POLICY`（零网络调用）；真实 npm challenge / KeePassXC passkey read / Registry 写仍 PENDING/BLOCKED。不得把本地版本证据升级为 real-service 或 supported-version 声明。
+- 全量 11-gate（Node 24.22.2 / npm 11.19.1，`NODE_NO_WARNINGS=1`）: 11 pass / 0 fail — lint/typecheck OK；unit 412、contract 211、integration 29 tests / 27 pass + 2 skip（opt-in 本地探针门 + hermetic 浏览器门）、security 202、webauthn:contract 9、phase-gates 4、e2e 47；check:license + check:public-hygiene OK（allowlist missing=0 / stale=0）。
+- OCR: Non-DSH local `ocr` v1.14.4 Delegation Mode；pass 1 FAIL（4 Medium：证据对象缺 §7.1 四字段 / 空跑断言 / 自比较恒等式 / 非字符串 source 崩溃；2 Low：退出码优先级未明 / status 测试名不实）→ 全部修复 → pass 2 **PASS，0 findings**；独立审查者逐项复核并用基线源码实测 golden 一致性。证据 `.superpowers/sdd/cce/review-phase1-doctor-probes.txt`（gitignored）。
+- Commit: `3fc8d85` · Push: done（`phase1-doctor-probes` remote verified `3fc8d852ff836eeaa9f0b8a79ab2fb839879bab0`）· PR: **#18 OPEN**（stacked，base `ci-baseline`，https://github.com/Swcmb/npm-passkey-publisher/pull/18）。
+- Backfill commit: `5ea80d7`（docs: [AI] Phase 1 - backfill commit and PR status）· Push: done · SDD progress ledger updated.
+
+## feat/production-integration line — integrated (PR #10)
+
+> Source: `git show 4702890:PLAN.md`. This line was developed in parallel from `origin/main` @ `a841b70`
+> and overlapped 11 files with the stacked line. Its unique catalog/trust/OIDC corrections are kept;
+> its duplicate doctor/CI implementations are superseded by Task 10 and Phase 1 above.
+
+### Environment baseline (production line, verified)
+| Item | Value |
+|---|---|
+| Node | v24.22.2 at `D:/ProgramFiles/node24/node-v24.22.2-win-x64` (prepend to PATH) |
+| npm | 11.19.1 (satisfies Stage/Trust ≥ 11.15.0) |
+| Real npm read | `npm view isexe version` → 4.0.0; `npm whoami` → E401 at the time (later resolved by user `npm login`, account `ianwusb`) |
+| KDBX | `D:/npm-passkey-test-resources/npm-passkey-test.kdbx` + `test-db.keyfile`, entry `npm-test-placeholder` |
+| GitHub test repo | `Swcmb/npm-passkey-publisher-test` (private) |
+
+### Task P1 — Correct npm catalog shapes — DONE
+- [x] stage view / trust apply github stage-only / remove trust-verify / trust revoke --id.
+- Commit: `1b73e67` · Push: done · Unresolved: none.
+
+### Task P2 — OIDC stage publish — DONE
+- [x] `npm stage publish --provenance`, never direct publish.
+- Commit: `4c12ac0` · Push: done · Unresolved: none.
+
+### Task P3 — Doctor real bounded probes — SUPERSEDED
+- This line's `e9d4e7d` + `cf319bf` (Windows npm probe fix) are superseded by the Phase 1 Doctor line above
+  (`3fc8d85`), which adds evidence chains, four `networkPolicy` states, no-COMSPEC-as-npm-path honesty,
+  and an opt-in real-local-host integration gate. Do not merge the older implementation.
+
+### Task P4 — GitHub Actions CI — PARTIALLY SUPERSEDED
+- This line's `c5f4d60` (Linux+Windows matrix) and `e460f98` (cross-platform quoting test) are kept in
+  spirit but reimplemented: Task 10 (`dce40ce`) supplied the hermetic 11-gate job, and the 2026-11-30
+  platform-seam fix below replaced the brittle quoting assertion. The unified workflow uses the Windows
+  matrix with the hermetic skip at job level.
+- CI runs observed on this line: `46237881571`, `46239100718`, `46239886081` — success on both OSes.
+
+### Git checkpoint log (production line)
+| Date | Commit | Description |
+|---|---|---|
+| 2026-11-29 | `1b73e67` | Task P1 catalog shapes |
+| 2026-11-29 | `4c12ac0` | Task P2 OIDC stage publish |
+| 2026-11-29 | `e9d4e7d` / `cf319bf` | Task P3 doctor bounded probes (superseded) |
+| 2026-11-29 | `c5f4d60` / `e460f98` | Task P4 CI matrix + quoting test (superseded by Task 10 + platform seam) |
+| 2026-11-29 | `e22b3ae` / `1e09699` / `4702890` | final accuracy, least-privilege and public-doc truth fixes |
+
+### Final verification (production line at `4702890`)
+- Full local gate: 11 commands pass, 782 tests / 0 fail (unit 349, contract 187, integration 22, security 164,
+  webauthn 9, phase-gates 4, e2e 47); check:license + check:public-hygiene OK.
+- Review: round 1 doc-truth drift fixed by `1e09699`; round 2 six Medium stale statements fixed by `4702890`;
+  independent re-review `Ready to merge`; no Critical/High/Medium and no real-integration overclaiming.
+- Catalog口径 self-consistent: 23 entries / 24 shapes / 3 supported / 20 unsupported.
+
+## PR #11 / #12 — superseded duplicates (do not merge separately)
+- #11 `feat/keepass-real-adapter` is an ancestor of #13's head — already absorbed.
+- #12 `agent/task-5-npm-pty-runner` is NOT an ancestor of #13, but its functionality was re-implemented in
+  #13 via commit `3966be7` (`feat(exec): [AI] add opt-in real npm PTY runner boundary`). Treat as superseded.
+
+## P0 CI platform fix (2026-11-30) — DONE, hosted green
+- Symptom: hosted run `46285614450` failed Unit Tests 411/412 in `test/unit/preflight-edge.test.ts`:
+  `expected quoted artifactDir in ["pack","--pack-destination","C:\\tmp out dir","--json"]`.
+  Root cause: `src/preflight-edge.ts` only quotes on `process.platform === 'win32'`, while the test
+  hard-coded Windows quoting and therefore failed on Ubuntu.
+- Fix (not a skip): added injectable `platform?: NodeJS.Platform` to `NativePackExecutorOptions`; computed
+  `usesShell` once from `options.platform ?? process.platform` and passed it to both `prepareArgs` and
+  `defaultNpmSpawn`, so quoting and the `shell:` decision cannot diverge. Rewrote the test into two
+  host-independent cases: win32 quotes, POSIX keeps raw argv.
+- TDD: RED confirmed (POSIX case failed with quoted arg) → GREEN 5/5; typecheck/lint OK.
+- OCR: Non-DSH local `ocr` v1.14.4 Delegation Mode; self-audit found and fixed one latent seam divergence
+  before final verdict; final **PASS, 0 findings**; evidence `.superpowers/sdd/cce/review-ci-linux-platform-seam.txt`.
+- Commits: `62f4464` (`phase1-doctor-probes`), `83e5b0e` (cherry-pick on `ci-baseline`). Push: done —
+  HTTPS reset fell back to SSH on both pushes, same as earlier phases.
+- Hosted evidence: run `46286732474` (#18) **success**; run `46286784595` (#17) **success** — both
+  `gates: success` with the fix. Full local 11-gate: 11 pass / 0 fail, unit now 413 tests.
+
+## Unified integration (2026-11-30)
+- Branch: `integration/unified` from `ci-baseline` @ `83e5b0e`; merged `feat/production-integration` @ `4702890`.
+- Conflicts resolved (7):
+  - `src/config.ts`: kept BOTH optional fields — `keepassRealAdapter` (security tests) and `probeMode` (doctor).
+  - `.github/workflows/ci.yml`: union — Windows/Linux matrix from #10 + hermetic `NPM_PASSKEY_SKIP_REAL_BROWSER=1`
+    at job level, `concurrency`, SPDX header and 20-minute timeout from Task 10.
+  - `project-context/specs/production-implementation-spec.md` §6.2: kept the CORRECTED real `keepassxc-cli`
+    argv (`-a <name>`); #10's side still contained the fabricated `--notes`/`--username`/`--url` flags that
+    were explicitly removed by `021146f`.
+  - `docs/feature-status.md`, `devnotes/DEVNOTES.md`, `docs/public-file-allowlist.txt`: kept the more accurate
+    stacked-line text, then updated with observed hosted CI runs, the Windows matrix and catalog count 20.
+  - `PLAN.md`: merged both ledgers into this unified document (most complete base from `phase1-doctor-probes`).
+- Remaining real-service gaps (unchanged, must not be overclaimed): real npm `authUrl`/`doneUrl`, real
+  KeePassXC passkey read/signing, public CLI production wiring, Batch executor, Stage publish, Trust/OIDC,
+  distribution. These require real accounts/resources and their own authorized gates.

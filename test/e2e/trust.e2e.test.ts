@@ -65,10 +65,10 @@ test('e2e trust list routes through the real CLI with recording-only boundaries'
   assertNoSentinels(listed.stdout + listed.stderr);
 });
 
-test('e2e trust verify routes through the real CLI read-only', () => {
+test('e2e trust verify alias renders the real CLI trust list read', () => {
   const verified = spawnCli(['trust', 'verify', TRUST_PACKAGE]);
   assert.equal(verified.status, 0);
-  assert.match(verified.stdout, /state=VERIFIED/);
+  assert.match(verified.stdout, /^TRUST LIST RECORDING RESULT: state=LISTED/m);
   assertNoSentinels(verified.stdout + verified.stderr);
 });
 

@@ -4,6 +4,7 @@ import test from 'node:test';
 import * as benchmarkModule from '../../src/doctor-benchmark.js';
 import * as doctorModule from '../../src/doctor.js';
 import { routeCommand, type RouteContext } from '../../src/commands.js';
+import type { Config } from '../../src/config.js';
 import { EXIT_CODES } from '../../src/exit-codes.js';
 import { createLocalDoctorInputs } from '../../src/doctor-edge.js';
 
@@ -70,6 +71,7 @@ interface DoctorApi {
   renderDoctorSnapshot(snapshot: DoctorSnapshot): string;
   doctorExitCode(snapshot: DoctorSnapshot): number;
   runDoctor(inputs: DoctorProbeInputs): { exitCode: number; stdout: string; stderr: string };
+  createRealDoctorInputs(config: Config): Partial<DoctorProbeInputs>;
   validateCompatibilityRegistry(value: unknown): { ok: boolean; error?: string; rows?: readonly CompatibilityEvidenceRow[] };
   writeCompatibilityRegistry(rows: readonly CompatibilityEvidenceRow[]): string;
 }
@@ -260,6 +262,11 @@ test('routeCommand uses injected doctor inputs and requires explicit local input
   } satisfies RouteContext);
   assert.ok(([EXIT_CODES.success, EXIT_CODES.policyBlock, EXIT_CODES.userActionRequired] as number[]).includes(withLocalInputs.exitCode));
   assert.match(withLocalInputs.stdout, /^doctor: overall /m);
+});
+
+test('createRealDoctorInputs is opt-in and spawns nothing in offline mode', () => {
+  assert.deepEqual(doctor.createRealDoctorInputs({} as unknown as Config), {});
+  assert.deepEqual(doctor.createRealDoctorInputs({ probeMode: 'offline' } as unknown as Config), {});
 });
 
 test('benchmark stats report sample count, median, p95, min, and max', () => {

@@ -150,13 +150,23 @@ test('REJECTS any secrets context expression', () => {
   expectFail(yaml, 'secrets');
 });
 
-test('REJECTS npm publish without --provenance', () => {
-  const yaml = generatedYaml().replace('npm publish --provenance --access public', 'npm publish --access public');
+test('REJECTS stage publish without --provenance', () => {
+  const yaml = generatedYaml().replace('npm stage publish --provenance --access public', 'npm stage publish --access public');
+  expectFail(yaml, 'publishStep');
+});
+
+test('REJECTS a direct npm publish --provenance in a stage-only template', () => {
+  const yaml = generatedYaml().replace('npm stage publish --provenance --access public', 'npm publish --provenance --access public');
+  expectFail(yaml, 'publishStep');
+});
+
+test('REJECTS any direct npm publish step even when a stage publish step is present', () => {
+  const yaml = `${generatedYaml()}\n      - name: direct publish\n        run: npm publish --provenance\n`;
   expectFail(yaml, 'publishStep');
 });
 
 test('REJECTS a template with no publish step', () => {
-  const yaml = generatedYaml().replace(/^ {6}- name: Stage publish[\s\S]*?run: npm publish[^\n]*/m, '      - name: noop\n        run: echo noop');
+  const yaml = generatedYaml().replace(/^ {6}- name: Stage publish[\s\S]*?run: npm stage publish[^\n]*/m, '      - name: noop\n        run: echo noop');
   expectFail(yaml, 'publishStep');
 });
 

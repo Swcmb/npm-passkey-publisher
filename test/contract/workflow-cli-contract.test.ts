@@ -56,7 +56,8 @@ test('C-13: generate produces a least-privilege template via injected input', ()
   for (const action of REVIEWED_ACTIONS) {
     assert.ok(result.stdout.includes(`uses: ${action.action}@${action.sha}`), `missing pinned ref ${action.action}`);
   }
-  assert.match(result.stdout, /npm publish --provenance --access public/);
+  assert.match(result.stdout, /npm stage publish --provenance --access public/);
+  assert.doesNotMatch(result.stdout, /\bnpm publish\b/);
   assert.match(result.stdout, /realWrite=NONE/);
   assert.match(result.stdout, /manualGate=PENDING/);
   assert.match(result.stdout, /realOidcPublishGate: status=PENDING mode=manual/);
