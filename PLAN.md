@@ -238,3 +238,11 @@
 - Remaining real-service gaps (unchanged, must not be overclaimed): real npm `authUrl`/`doneUrl`, real
   KeePassXC passkey read/signing, public CLI production wiring, Batch executor, Stage publish, Trust/OIDC,
   distribution. These require real accounts/resources and their own authorized gates.
+- Commits: `4d2439d` (merge production-integration line) · `d7378ab` (merge Phase 1 line) · Push: done
+  (`integration/unified` remote verified; HTTPS reset fell back to SSH).
+- PR: **#19 OPEN** — `integration/unified` → `main`, https://github.com/Swcmb/npm-passkey-publisher/pull/19.
+  Hosted CI verification pending at the time of this backfill; do not claim green until observed.
+- Final unified-tree verification: full 11-gate exit 0 (Node 24.22.2 / npm 11.19.1, `NODE_NO_WARNINGS=1`);
+  OCR Delegation Mode final verdict PASS / 0 findings after four integration defects were found and fixed
+  (Phase 1 dropped from trunk, duplicate `createDoctorInputs`, nodePath leak into offline snapshot,
+  config-form metadata shape). Evidence `.superpowers/sdd/cce/review-unified-integration.txt` (gitignored).
