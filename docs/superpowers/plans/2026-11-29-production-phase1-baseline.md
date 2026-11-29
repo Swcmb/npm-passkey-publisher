@@ -138,27 +138,37 @@
 
 ### Task 3: Doctor real bounded probes (opt-in)
 
+> Controller correction 2026-11-29: the original task text assumed non-existent `DoctorInputs`/`Observation` types and a required `Config.probeMode`. The real model is `DoctorProbeInputs` (a keyed record of 12 `DoctorProbeResult` values with `state`/`detail`/`nextStep`/`evidence`/`probeFailed`) plus `createLocalDoctorInputs()` in `src/doctor-edge.ts`. This task is rewritten to extend that real model. Do NOT introduce a parallel `Observation[]` API.
+
 **Files:**
 - Modify: `src/doctor.ts` (add `createRealDoctorInputs()` boundary)
-- Modify: `src/doctor-edge.ts` (public route selects real probes only when configured)
-- Modify: `src/config.ts` (add `probeMode: 'offline' | 'local'` field, default `offline`)
-- Test: `test/integration/doctor.integration.test.ts`, `test/unit/doctor.test.ts`, `test/security/doctor-security.test.ts`, `test/phase-gates/stage-gates.test.ts`
+- Modify: `src/doctor-edge.ts` (merge real probes over local inputs when opted in)
+- Modify: `src/config.ts` (add optional `probeMode?: 'offline' | 'local'`)
+- Modify: `src/cli.ts` (pass loaded config into the doctor inputs factory at both call sites)
+- Test: `test/integration/doctor.integration.test.ts`, `test/unit/doctor.test.ts`, `test/unit/config.test.ts`; create `test/security/doctor-security.test.ts` only if a real security assertion is needed, otherwise omit it from the commit
 
 **Interfaces:**
-- Consumes: existing `DoctorInputs`, `CompatibilityEvidence`; `node:child_process` execFileSync with timeout.
-- Produces: `createRealDoctorInputs(config)` returns `DoctorInputs` with real observations for node/npm versions+paths, KeePassXC CLI path+version, browser presence, git status; each observation carries `evidenceSource` and `observedAt`.
+- Consumes: existing `DoctorProbeInputs`, `DoctorProbeResult`, `DoctorComponentName`; `node:child_process` `execFileSync` with a 5000 ms timeout and `windowsHide: true`.
+- Produces: `createRealDoctorInputs(config: Config): Partial<DoctorProbeInputs>` — returns ONLY the components actually probed (`node`, `npm`, `keepassCli`, `browser`, `git`); offline mode (missing/`'offline'`) returns `{}` and spawns nothing. Each probed component is a `DoctorProbeResult` with `state: 'READY' | 'NOT_CONFIGURED'`, a `detail` containing the observed version/path, and `evidence` of the exact form `source=<command with args>; observedAt=<ISO timestamp>` (the real type has `evidence`, not `evidenceSource`/`observedAt`). No credential access, no network call.
+- `Config.probeMode` is OPTIONAL (backward-compatible: existing config files and ~15 test fixtures lack it, and making it required would break them). Add it to `ALLOWED_KEYS` and `ENUMS.probeMode = ['offline','local']`; treat missing as `'offline'`; reject any other value. `CONFIG_FIELD_ORDER` may include it — `JSON.stringify` omits `undefined`, so existing serialized configs stay byte-identical.
 
 - [ ] **Step 1: Write failing integration test**
-  Add to `test/integration/doctor.integration.test.ts`:
+  Add to `test/integration/doctor.integration.test.ts` (using the real `DoctorProbeInputs` types already declared locally in that file):
   ```ts
-  it('real probes report node and npm versions with evidence', async () => {
-    const inputs = createRealDoctorInputs({ probeMode: 'local' } as Config);
-    assert.ok(inputs.observations.some(o => o.component === 'node' && o.version === process.version));
-    assert.ok(inputs.observations.every(o => o.evidenceSource && o.observedAt));
+  it('real probes report node version with evidence', () => {
+    const inputs = doctorModule.createRealDoctorInputs({ probeMode: 'local' } as Config);
+    const node = inputs.node;
+    assert.ok(node);
+    assert.equal(node.state, 'READY');
+    assert.match(node.detail, new RegExp(process.version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    assert.match(node.evidence ?? '', /^source=.*observedAt=\d{4}-\d{2}-\d{2}T/);
   });
-  it('offline mode performs no process spawn', async () => {
-    const inputs = createRealDoctorInputs({ probeMode: 'offline' } as Config);
-    assert.equal(inputs.observations.length, 0);
+  it('offline mode performs no process spawn', () => {
+    const inputs = doctorModule.createRealDoctorInputs({} as Config);
+    assert.deepEqual(inputs, {});
+  });
+  it('invalid probeMode is rejected by config validation', () => {
+    // add to test/unit/config.test.ts using an invalid enum value
   });
   ```
 
@@ -166,30 +176,42 @@
   Run: `PATH=/d/ProgramFiles/node24/node-v24.22.2-win-x64:$PATH npm run test:integration`
   Expected: FAIL (`createRealDoctorInputs` not defined).
 
-- [ ] **Step 3: Implement real probes with bounded timeouts**
-  Add to `src/doctor.ts`:
+- [ ] **Step 3: Implement bounded real probes**
+  In `src/doctor.ts` add `createRealDoctorInputs(config: Config): Partial<DoctorProbeInputs>`:
   ```ts
-  export function createRealDoctorInputs(config: Config): DoctorInputs {
-    if (config.probeMode !== 'local') return { observations: [] };
-    const now = new Date().toISOString();
-    const observe = (component: string, command: string, args: string[]): Observation => {
+  export function createRealDoctorInputs(config: Config): Partial<DoctorProbeInputs> {
+    if (config.probeMode !== 'local') return {};
+    const observedAt = new Date().toISOString();
+    const observe = (component: DoctorComponentName, command: string, args: readonly string[]): DoctorProbeResult => {
+      const source = `${command} ${args.join(' ')}`.trim();
       try {
-        const out = execFileSync(command, args, { encoding: 'utf8', timeout: 5000, windowsHide: true });
-        return { component, version: out.trim(), evidenceSource: `${command} ${args.join(' ')}`, observedAt: now, status: 'READY' };
+        const out = execFileSync(command, [...args], { encoding: 'utf8', timeout: 5000, windowsHide: true });
+        return {
+          state: 'READY',
+          detail: `path=${command}; version=${out.trim()}`,
+          nextStep: 'none',
+          evidence: `source=${source}; observedAt=${observedAt}`
+        };
       } catch {
-        return { component, evidenceSource: `${command} ${args.join(' ')}`, observedAt: now, status: 'NOT_CONFIGURED' };
+        return {
+          state: 'NOT_CONFIGURED',
+          detail: `probe failed for ${component}`,
+          nextStep: `install or configure ${component}`,
+          evidence: `source=${source}; observedAt=${observedAt}`,
+          probeFailed: true
+        };
       }
     };
-    return { observations: [
-      observe('node', process.execPath, ['--version']),
-      observe('npm', 'npm', ['--version']),
-      observe('keepassxc-cli', 'keepassxc-cli', ['--version']),
-      observe('browser', 'chrome', ['--version']),
-      observe('git', 'git', ['--version'])
-    ]};
+    return {
+      node: observe('node', process.execPath, ['--version']),
+      npm: observe('npm', 'npm', ['--version']),
+      keepassCli: observe('keepassCli', 'keepassxc-cli', ['--version']),
+      browser: observe('browser', 'chrome', ['--version']),
+      git: observe('git', 'git', ['--version'])
+    };
   }
   ```
-  Add `probeMode` to `Config` with default `'offline'`; validate it in `src/config.ts`. Wire `src/doctor-edge.ts` so the public `doctor` command passes config into `createRealDoctorInputs` and merges real observations with supplied ones. Keep offline as default — no external probes in normal operation. No credential access, no network call.
+  In `src/config.ts`, add optional `probeMode?: 'offline' | 'local'` to `Config`, to `ALLOWED_KEYS`, and `ENUMS.probeMode = ['offline','local']`; missing stays valid and means `'offline'`. In `src/doctor-edge.ts`, add an exported factory that overlays real results onto local ones, e.g. `createDoctorInputs(config: Config, env?, nodeVersion?, nodePath?): DoctorProbeInputs` returning `{ ...createLocalDoctorInputs(env, nodeVersion, nodePath), ...createRealDoctorInputs(config) }`. In `src/cli.ts`, replace both `createLocalDoctorInputs()` calls with `createDoctorInputs(config)` using the already-loaded config (or load it with the existing config helper). Keep offline as default: normal operation spawns nothing.
 
 - [ ] **Step 4: Verify pass**
   Run: `PATH=/d/ProgramFiles/node24/node-v24.22.2-win-x64:$PATH npm run test:integration && npm run test:unit && npm run test:security && npm run test:contract && npm run lint && npm run typecheck`
@@ -198,10 +220,11 @@
 - [ ] **Step 5: Commit**
   Update `README.md` doctor section; `docs/feature-status.md`; `PLAN.md`.
   ```bash
-  git add src/doctor.ts src/doctor-edge.ts src/config.ts test/integration/doctor.integration.test.ts test/unit/doctor.test.ts test/security/doctor-security.test.ts README.md docs/feature-status.md PLAN.md
+  git add src/doctor.ts src/doctor-edge.ts src/config.ts src/cli.ts test/integration/doctor.integration.test.ts test/unit/doctor.test.ts test/unit/config.test.ts README.md docs/feature-status.md PLAN.md
   git commit -m "feat(doctor): [AI] add bounded opt-in real environment probes"
   git push origin feat/production-integration
   ```
+  Add `test/security/doctor-security.test.ts` to the commit only if you created it with a real assertion.
 
 ---
 
