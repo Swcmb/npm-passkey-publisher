@@ -140,6 +140,28 @@ export interface TrustResult {
   note: string;
 }
 
+/** Precomputed, already-redacted C-13 workflow report rendered by the pure route. */
+export interface WorkflowResult {
+  state: string;
+  exitCode: number;
+  message: string;
+  yaml: string;
+  packageName: string;
+  registryScope: string;
+  trigger: { event: string; branch?: string };
+  reviewedActions: readonly { action: string; sha: string }[];
+  runner: string;
+  permissions: { contents: string; 'id-token': string };
+  oidcMode: string;
+  publishCommand: string;
+  persistentWriteToken: boolean;
+  checks: readonly { id: string; field: string; status: string }[];
+  realOidcPublishGate: { status: string; mode: string; detail: string };
+  realWrite: string;
+  manualGate: string;
+  note: string;
+}
+
 export interface RouteContext {
   childProcessesStarted?: number;
   browserLaunchesStarted?: number;
@@ -197,6 +219,10 @@ export interface RouteContext {
   trustInputsExitCode?: number;
   /** Recording/trapping trust boundary call log; no real write is performed. */
   trustCalls?: string[];
+  /** C-13 workflow routes: the edge precomputes every value; routes only render. */
+  workflowResult?: WorkflowResult;
+  workflowInputsError?: string;
+  workflowInputsExitCode?: number;
   /** Releases the writable state handle once the route result is produced. */
   disposeSchedulerBackend?: () => void;
   spawn?: (...args: unknown[]) => never;
@@ -251,7 +277,7 @@ export const COMMANDS: readonly CommandSpec[] = Object.freeze([
   { name: 'reject', status: 'available', inputs: 'exactly one Stage id (hidden legacy alias)', effects: 'same confirmation-gated recording-only rejection workflow as stage reject; zero remote writes and no native Stage capability', confirmations: 'the same separate destructive-action confirmation as stage reject', pattern: ['reject', '<id>'], hidden: true, canonicalName: 'stage reject' },
   { name: 'list', status: 'available', inputs: 'optional scope (hidden legacy alias)', effects: 'same recording-only read-only Trust list workflow as trust list; zero remote writes and no native Trust capability', confirmations: 'none for read-only inspection', pattern: ['list'], hidden: true, canonicalName: 'trust list' },
   { name: 'revoke', status: 'available', inputs: 'exactly one package name (hidden legacy alias)', effects: 'same recording-only Trust revoke workflow as trust revoke; the tool MUST NOT revoke existing Trust, so real revoke is a manual gate', confirmations: 'the same separate destructive-action confirmation as trust revoke', pattern: ['revoke', '<package>'], hidden: true, canonicalName: 'trust revoke' },
-  { name: 'workflow generate', status: 'unsupported', inputs: 'repository and workflow identity', effects: 'none in this task; future local workflow generation', confirmations: 'future least-privilege workflow confirmation', pattern: ['workflow', 'generate'] },
+  { name: 'workflow generate', status: 'available', inputs: 'caller-supplied reviewed full-SHA action table, package name, trigger and optional registry scope via NPM_PASSKEY_WORKFLOW_INPUT JSON; the tool never invents or fetches Action SHAs', effects: 'pure local generation of a generated-template-only GitHub Actions OIDC workflow plus a fail-closed static policy check: GitHub-hosted runner, contents: read and id-token: write, native npm OIDC publish with provenance and no long-lived token; no file write, no child process, no GitHub Actions run and no real OIDC publish; the real publish gate stays PENDING/manual', confirmations: 'none for local template generation; the real OIDC publish is a separate manual gate requiring user-configured npm Trusted Publisher and an authorized GitHub-hosted Stage publish', pattern: ['workflow', 'generate'] },
   { name: 'token', status: 'planned', inputs: 'native npm token arguments', effects: 'none in this task; future catalogued npm operation', confirmations: 'future risk-specific confirmation', pattern: ['token'] },
   { name: 'package', status: 'planned', inputs: 'native npm package arguments', effects: 'none in this task; future catalogued npm operation', confirmations: 'future risk-specific confirmation', pattern: ['package'] },
   { name: 'profile', status: 'planned', inputs: 'native npm profile arguments', effects: 'none in this task; future catalogued npm operation', confirmations: 'future risk-specific confirmation', pattern: ['profile'] }
@@ -791,6 +817,54 @@ function routeTrust(operation: TrustOperation, context: RouteContext): RouteResu
   return { exitCode: result.exitCode, stdout: `${lines.join('\n')}\n`, stderr: '' };
 }
 
+/**
+ * C-13 workflow route. The edge builds the request, runs the pure generator and
+ * its static checker, and precomputes a redacted report; this module only
+ * renders it. No process, fs write, network, or Actions boundary is reachable.
+ */
+function routeWorkflow(context: RouteContext): RouteResult {
+  if (context.workflowResult === undefined) {
+    const exitCode = context.workflowInputsExitCode ?? EXIT_CODES.usageError;
+    const prefix = exitCode === EXIT_CODES.policyBlock
+      ? 'WORKFLOW POLICY BLOCK'
+      : 'WORKFLOW USAGE ERROR';
+    return {
+      exitCode,
+      stdout: '',
+      stderr: `${prefix}: ${redact(context.workflowInputsError ?? 'no workflow generation request was configured')}\nUse --help for command shapes.\n`
+    };
+  }
+  const result = context.workflowResult;
+  const gate = result.realOidcPublishGate;
+  const lines = [
+    `WORKFLOW GENERATE RESULT: state=${redact(result.state)} exitCode=${result.exitCode}`,
+    `message=${redact(result.message)}`,
+    `packageName=${redact(result.packageName)}`,
+    `registryScope=${redact(result.registryScope)}`,
+    `trigger: event=${redact(result.trigger.event)}${result.trigger.branch === undefined ? '' : ` branch=${redact(result.trigger.branch)}`}`,
+    `reviewedActions=${result.reviewedActions.length}`,
+    ...result.reviewedActions.map((entry) => (
+      `reviewedAction: action=${redact(entry.action)} sha=${redact(entry.sha)}`
+    )),
+    `runner=${redact(result.runner)}`,
+    `permissions: contents=${redact(result.permissions.contents)} id-token=${redact(result.permissions['id-token'])}`,
+    `oidcMode=${redact(result.oidcMode)}`,
+    `publishCommand=${redact(result.publishCommand)}`,
+    `persistentWriteToken=${String(result.persistentWriteToken)}`,
+    `policyChecks=${result.checks.length}`,
+    ...result.checks.map((item) => (
+      `check: id=${redact(item.id)} field=${redact(item.field)} status=${redact(item.status)}`
+    )),
+    `realOidcPublishGate: status=${redact(gate.status)} mode=${redact(gate.mode)} detail=${redact(gate.detail)}`,
+    `realWrite=${redact(result.realWrite)}`,
+    `manualGate=${redact(result.manualGate)}`,
+    `note=${redact(result.note)}`,
+    '--- generated workflow template (generated-template-only; never executed) ---',
+    result.yaml
+  ];
+  return { exitCode: result.exitCode, stdout: `${lines.join('\n')}\n`, stderr: '' };
+}
+
 function findCommand(args: readonly string[]): CommandSpec | undefined {
   return COMMANDS.find((command) => matchPattern(command.pattern, args));
 }
@@ -965,6 +1039,9 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
     }
     if (matched.name === 'trust revoke <package>' || matched.name === 'revoke') {
       return routeTrust('revoke', context);
+    }
+    if (matched.name === 'workflow generate') {
+      return routeWorkflow(context);
     }
     if (matched.name === 'status') {
       return routeStatusOverview(context);
