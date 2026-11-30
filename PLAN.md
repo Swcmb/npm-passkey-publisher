@@ -549,5 +549,112 @@ npm error need auth You need to authorize this machine using `npm adduser`
 ### 证据边界（不夸大）
 - `npm stage publish` 在 runner 上**没有**成功；不得表述为「OIDC 发布已跑通」。
 - Trusted Publisher **没有**建立；`npm trust list` 仍返回 `EOTP`。
-- 包在 registry 仍未被占用（E404），没有任何真实包被发布。
 - workflow 文件自身带 `GENERATED TEMPLATE ONLY` 注释，且 `realOidcPublishGate` 恒为 `PENDING/manual`——这是产物契约，不因真实运行而改变。
+- ~~包在 registry 仍未被占用（E404）~~ **该表述已在 Phase G 被推翻**：`stage publish` 真实成功后 registry 上出现 `0.0.0-stage` 占位版，包已被创建。
+
+## Phase G — 真实 Stage 写入：staged → approve 全链路（2026-11-30）
+
+目标：补上 Phase F 遗留的「approve 路径未由本工具真实驱动」缺口，并核实「包不存在」是否是 OIDC `ENEEDAUTH` 的根因。
+
+### 真实 stage publish（本工具驱动，无需 2FA）
+`NPM_PASSKEY_REAL_CHALLENGE=1 node dist/cli.js auth challenge -- stage publish`
+- 首次失败：`npm error code EUSAGE / Automatic provenance generation not supported for provider: null`。
+  - 根因：探针包 `package.json` 里 `publishConfig.provenance: true`。provenance 只能由 CI/OIDC provider 生成，本地执行必然拒绝。**这是使用者会真实踩到的坑**，已记录。
+- 移除该字段后：`state=NO_CHALLENGE_REQUIRED`、`npm.exitCode=0`、真实拿到 stage id `be20b4ed-4678-4c4a-bbad-a2fe0bbf7687`。
+- 与 npm 源码契约一致：`stage publish` 本身不挑战 2FA，2FA 延后到 approve。
+
+### 真实回读（本工具只读适配器）
+- `NPM_PASSKEY_REAL_STAGE=1 stage list` → `records=1`，`stageId=be20b4ed-…`，`status=validating`。
+- `NPM_PASSKEY_REAL_STAGE=1 stage inspect be20b4ed-…` → `state=INSPECTED`，`message=...was inspected through the native command and the result was verified`。
+- 二次读取时 `status` 由 `validating` → `staged`（registry 异步验证完成）。
+
+### registry 侧的真实写入证据（推翻 Phase F 的 E404 判断）
+- `npm view npm-passkey-publisher-test version` → `0.0.0-stage`
+- `npm view npm-passkey-publisher-test` → `Temporary package placeholder for staged publishing`，`maintainers: ianwusb`，`dist.tarball` / `shasum=ce85508d…` / `integrity=sha512-4pt/nIez…`
+- `dist-tags` → `{"latest":"0.0.0-stage"}`
+→ **stage publish 是真实 Registry 写入**：包已被真实创建。首轮「包未被占用（E404）」的表述至此失效，Phase F 文档已修正。
+
+### 真实 stage approve（本工具驱动，需 passkey）
+`NPM_PASSKEY_REAL_CHALLENGE=1 node dist/cli.js auth challenge -- stage approve be20b4ed-… --yes`（执行两次）
+- 两次均为：`state=BROWSER_DISPATCHED`、`browser.ok=true`、authUrl 成功派发到系统 Edge（实测 Edge 进程启动时间吻合）；
+- 两次均以 `npm error 404 Not Found - GET /-/v1/done?authId=***` 结束，对应 authId 的 done 端点复核均为 `HTTP 404`。
+- 判定：与 Trusted Publisher 是**同一个失败形态**——工具侧观测/派发/轮询全部正常，缺的是浏览器里由人完成的 WebAuthn 确认（authUrl 有效期短，未在窗口内完成即作废）。
+- 副产物：`stage list` 仍为 `records=1`、`status=staged`，说明 approve 未被半提交，状态诚实。
+
+### 状态标注（严格按证据）
+| 项目 | 状态 | 依据 |
+| --- | --- | --- |
+| `auth challenge -- stage publish` | **REAL_SERVICE_VERIFIED** | exit 0，真实 stage id，registry 出现 `0.0.0-stage` |
+| Stage 只读回读（list/inspect） | **REAL_SERVICE_VERIFIED** | `records=1`、`state=INSPECTED`、status 异步推进 |
+| `auth challenge -- stage approve` | **BLOCKED_BY_USER_AUTHORIZATION** | authUrl 已派发，done 端点 404，需人在浏览器完成 passkey |
+| Trusted Publisher 建立 | **BLOCKED_BY_USER_AUTHORIZATION** | 同上形态 |
+| OIDC Stage publish | **BLOCKED_BY_USER_AUTHORIZATION** | 依赖上两项 |
+
+### 发现的使用者陷阱（已记录）
+`publishConfig.provenance: true` 只在 CI/OIDC provider 下成立；本地 `stage publish` 会直接 `EUSAGE`。探针包已移除该字段，OIDC workflow 里的 `--provenance` 仍保留（CI 场景正确）。
+
+### 测试与门禁
+本轮为真实外部服务取证，未改源码；11-gate 维持上一提交状态（lint / typecheck / unit 421 / contract 308 / integration 32+4skip / security 210 / webauthn 9 / phase-gates 4 / e2e 47 / license / public-hygiene）。
+
+## Phase H — OIDC 无人值守发布：REAL_SERVICE_VERIFIED（2026-11-30）
+
+Phase G 建立的 Trusted Publisher 让这条链路具备跑通条件，本轮把它真正跑通了。
+
+### 关键突破：Trusted Publisher 真实建立
+`NPM_PASSKEY_REAL_CHALLENGE=1 node dist/cli.js auth challenge -- trust github npm-passkey-publisher-test --file stage-publish-oidc.yml --repo Swcmb/npm-passkey-publisher-test --allow-stage-publish --yes`
+→ `state=COMPLETED`、`npm.exitCode=0`、`browser.ok=true`，npm 输出：
+```
+Trust configuration created successfully for npm-passkey-publisher-test with the following settings:
+type: github
+id: fd179543-dcfc-496e-843c-d56d7998105b
+file: stage-publish-oidc.yml
+repository: Swcmb/npm-passkey-publisher-test
+permissions: stage publish
+```
+→ 这一步**由本工具的 `auth challenge --` 全程驱动**（观测 authUrl → 派发系统 Edge → npm 自行轮询 doneUrl），最终在用户于浏览器完成 passkey 确认后成立。
+（注：`npm trust list` 自身也需 2FA，直接被 `EOTP` 挡住，属正常现象，不作为「未建立」的证据。）
+
+### 三次 run 逐层剥开的真实阻塞（每一层都是不同性质的原因）
+| run | 结果 | npm 报错 | 含义 |
+| --- | --- | --- | --- |
+| 46372532304 | failure | `ENEEDAUTH` | 无 Trusted Publisher，OIDC token 交换失败 |
+| 46376848544 | failure | `E422 ... Unsupported GitHub Actions source repository visibility: "private"` | Trust 已生效，OIDC 交换**成功**；但 provenance 要求源仓库 public |
+| 46376974799 | failure | `E409 Cannot stage previously published version "0.1.0"` | provenance **校验通过**；仅版本号已被本地那次 stage 占用 |
+| **46377122358** | **success** | — | 版本提到 `0.1.1` 后完全跑通 |
+
+中间两次失败的日志里已出现决定性证据：`Signed provenance statement with source and build information from GitHub Actions` 与 `Provenance statement published to transparency log: https://search.sigstore.dev/?logIndex=…`。
+
+### 成功的真实证据（run 46377122358，commit 97cae3e）
+7 个 step 全 `success`（含两个 pinned action step）。stage 步骤日志：
+```
+npm notice Staging to https://registry.npmjs.org/ with tag latest and public access
+npm notice stage Signed provenance statement with source and build information from GitHub Actions
+npm notice stage Provenance statement published to transparency log: https://search.sigstore.dev/?logIndex=4187106976
++ npm-passkey-publisher-test@0.1.1 (staged with id 81aff3ba-0b54-4dae-a69e-c26e49e41432)
+npm notice stage package npm-passkey-publisher-test@0.1.1 has been staged with tag latest
+```
+
+### 闭环回读（本工具独立验证，非同一进程）
+- `NPM_PASSKEY_REAL_STAGE=1 stage list` → `records=2`：
+  - `81aff3ba-…@0.1.1 status=validating` ← **OIDC workflow 产出**
+  - `be20b4ed-…@0.1.0 status=staged` ← 本地 `auth challenge` 产出
+- `NPM_PASSKEY_REAL_STAGE=1 stage inspect 81aff3ba-…` → `state=INSPECTED`，`...was inspected through the native command and the result was verified`
+
+→ 由 GitHub-hosted runner 通过 **native npm OIDC**（无 `NPM_TOKEN`、无长寿命 token）产出的 stage，被本工具的只读适配器独立读到并验证。
+
+### 结论：② 从 BLOCKED 转为 REAL_SERVICE_VERIFIED
+`npm stage publish --provenance` 在 GitHub-hosted runner 上经 native OIDC **成功**，provenance 已签名并上 sigstore 透明日志，产物被本工具回读确认。这是无人值守 OIDC 发布的完整真实链路。
+
+### 两点必须如实标注的限制
+1. **provenance 要求源仓库 public**（registry 侧硬约束，`E422`）。private 仓库在 `--provenance` 下无法发布，这是平台规则而非本工具缺陷；测试仓库已为此改为 public。
+2. **stage publish 只是「暂存」**：真实版本号仍需 `npm stage approve` 才对外可见。OIDC 产出的是 staged 记录（`0.1.1`，`status=validating`），registry 上对外版本仍是 `0.0.0-stage` 占位。要把 `0.1.1` 真正发布出去，仍需一次 approve（passkey），这一步本轮未完成。
+
+### 状态标注（最终）
+| 项目 | 状态 |
+| --- | --- |
+| Trusted Publisher（CLI 建立） | **REAL_SERVICE_VERIFIED** |
+| OIDC token 交换 | **REAL_SERVICE_VERIFIED** |
+| provenance 签名 + sigstore 透明日志 | **REAL_SERVICE_VERIFIED** |
+| GitHub-hosted runner `npm stage publish` | **REAL_SERVICE_VERIFIED**（run 46377122358 success） |
+| 本工具回读 OIDC 产物 | **REAL_SERVICE_VERIFIED**（`81aff3ba-…@0.1.1`） |
+| `npm stage approve`（把 staged 变成已发布） | **BLOCKED_BY_USER_AUTHORIZATION**（authUrl 需人在浏览器实时确认） |
