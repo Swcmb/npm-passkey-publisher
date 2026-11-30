@@ -57,6 +57,7 @@ src/doctor.ts
 src/evidence-gate.ts
 src/exec-edge.ts
 src/exit-codes.ts
+src/human-gated-executor.ts
 src/keepass-adapter.ts
 src/keepass-real-cli.ts
 src/keepassxc-passkey-provider.ts
@@ -112,6 +113,7 @@ test/contract/cli-real-exec.test.ts
 test/contract/cli-real-stage.test.ts
 test/contract/command-coverage.test.ts
 test/contract/docs-truth.test.ts
+test/contract/human-gated-executor-contract.test.ts
 test/contract/distribution.test.ts
 test/contract/doctor-probe-boundary.test.ts
 test/contract/exec-contract.test.ts
@@ -183,6 +185,7 @@ test/security/command-coverage-security.test.ts
 test/security/config-security.test.ts
 test/security/doctor-probe-security.test.ts
 test/security/exec-security.test.ts
+test/security/human-gated-executor-security.test.ts
 test/security/keepass-adapter-security.test.ts
 test/security/keepass-real-cli-security.test.ts
 test/security/manifest-security.test.ts
@@ -219,6 +222,7 @@ test/unit/doctor.test.ts
 test/unit/exit-code-classification.test.ts
 test/unit/exit-codes.test.ts
 test/unit/help.test.ts
+test/unit/human-gated-executor.test.ts
 test/unit/keepass-real-cli.test.ts
 test/unit/manifest.test.ts
 test/unit/npm-otp-injection.test.ts
