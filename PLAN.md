@@ -422,3 +422,43 @@
 - `doneUrl` 轮询由 npm 自己完成，不是本工具。
 - `src/stage-cli-adapter.ts` 仍是程序化 seam，未被公共 CLI 默认选中。
 - OIDC Trusted Publisher 无人值守发布仍未执行。
+
+## Phase E — Stage adapter 接入公共 CLI（只读 opt-in，REAL_SERVICE_VERIFIED，2026-11-30）
+
+### 目标与结论
+把此前仅作程序化 seam 的 `src/stage-cli-adapter.ts` 接入公共 CLI，但**只开放只读**路径，写路径继续 fail-closed。
+
+- `NPM_PASSKEY_REAL_STAGE=1` opt-in：`stage list` / `stage inspect` 走真实本地 npm（`npm stage list --json` / `npm stage view <id> --json`），经 `createStageCliAdapter({ runner: createRealNpmPtyRunner(), executionMode:'real-local', allowWrites:false })`；`allowWrites:false` 使 approve/reject/publish 全被拒绝，任何写不可达。
+- 未开启 opt-in：保持 recording/trapping stand-in（行为与既有一致）。
+- `stage approve`/`stage reject` 仍 recording-only + trapping；写操作唯一可行路径是 `auth challenge -- stage approve|reject <id>`（真实验证见 Phase C）。
+
+### 实现要点
+- `src/cli.ts`：`realStageDeps()` 统一构造只读 adapter（消除两分支重复）；`buildRouteContext` 仅在 `NPM_PASSKEY_REAL_STAGE=1` 时注入，其余缺省 recording。
+- `src/stage-edge.ts`：`createStageList/InspectRouteContext` 接受注入的 `stageBoundary`；`executionMode` 由 `resolveExecutionMode` 依 boundary 存在性推导（显式 override 优先），避免真实读取被误标为 recording。
+- `src/commands.ts`：`StageResult` 新增 `executionMode`，渲染 `executionMode=...`；help effects 披露只读 opt-in 与「写仍为手动门」。
+- `src/npm-pty-runner.ts`：worker PTY 加 `useConptyDll:true`，拆除不再 fork `conpty_console_list_agent`（`AttachConsole failed` 崩溃），真实读取后 stderr 干净。
+
+### 真实执行记录（本工具自身 CLI）
+```
+NPM_PASSKEY_REAL_STAGE=1 node dist/cli.js stage list
+→ STAGE LIST RECORDING RESULT: state=LISTED exitCode=0
+  executionMode=real-local, records=0, realWrite=NONE, EXIT=0，stderr 空
+NPM_PASSKEY_REAL_STAGE=1 node dist/cli.js stage inspect nonexistent-stage-id
+→ state=FAILED exitCode=1（诚实的只读失败，未崩溃）
+node dist/cli.js stage list
+→ executionMode=recording（缺省）
+```
+
+### 测试与门禁
+- 新增 `test/contract/cli-real-stage.test.ts`（hermetic：真实 adapter + 注入假 runner 走 edge/workflow/渲染，7 用例）；新增 `test/integration/cli-real-stage.integration.test.ts`（默认优雅跳过，`NPM_PASSKEY_CLI_REAL_STAGE_INTEGRATION=1` 才真跑）。
+- 调整 `test/security/stage-cli-security.test.ts` 的 effects 断言：只读 opt-in 是真实只读，非写。
+- 全量 11-gate 全绿：lint / typecheck / unit 419 / contract 307 / integration 32 pass + 4 skip / security 204 / webauthn 9 / phase-gates 4 / e2e 47 / check:license / check:public-hygiene。
+- OCR 门禁：Non-DSH local `ocr` v1.14.4，默认 Delegation Mode（provider 未配置，`ocr review` 报无 LLM 端点，按规则由当前会话模型评审），审查 4/4 reviewable 源文件 + 5 个测试/文档文件；0 critical / 0 high / 0 medium / 0 low（自审发现 2 处质量项已在提交前修复：cli 重复构造 adapter → `realStageDeps()`；executionMode 漏标风险 → boundary 推导兜底）。
+
+### 证据边界（不夸大）
+- 真实通过的是**只读** `npm stage list/view`；这不代表 Registry 认证或 passkey ceremony。
+- approve/reject **写**仍不经公共 CLI（`allowWrites:false` 阻断），必须走 `auth challenge --`。
+- ① 把 broker 接线到 `auth challenge` 已在 Phase C 完成（真实 reject 走通）；② OIDC 无人值守发布仍 **BLOCKED_BY_USER_AUTHORIZATION**（需用户创建/授权 `Swcmb/npm-passkey-publisher-test` 空仓库后触发 GitHub-hosted OIDC Stage publish）。
+
+### Commit
+`29ef034` feat(stage): opt-in real read-only stage list/inspect via NPM_PASSKEY_REAL_STAGE
