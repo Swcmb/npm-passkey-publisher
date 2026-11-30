@@ -14,7 +14,7 @@
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { posix, win32 } from 'node:path';
 import type { BrowserDispatchRequest, BrowserDispatchResult, BrowserPort } from './browser-auth-adapter.js';
 
 export type SystemBrowserKind = 'edge' | 'chrome';
@@ -46,6 +46,13 @@ export function browserCandidates(
 ): readonly string[] {
   const pathSep = platform === 'win32' ? ';' : ':';
   const pathDirs = (env.PATH ?? '').split(pathSep).filter(Boolean);
+  // Join with the separator of the TARGET platform, not the host's. Using the
+  // host `join` produced `C:\Program Files/Microsoft/Edge/...` when the win32
+  // candidates were computed on a POSIX host (e.g. Linux CI), which broke the
+  // win32 layout expectations and would mis-resolve a real Windows path if the
+  // function ever ran cross-platform. Only win32 differs from POSIX here.
+  const joinFor = (parts: string[]): string =>
+    platform === 'win32' ? win32.join(...parts) : posix.join(...parts);
 
   if (platform === 'win32') {
     const roots = [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA]
@@ -53,26 +60,26 @@ export function browserCandidates(
     const dirs = [...roots, ...pathDirs];
     return kind === 'edge'
       ? [
-        ...dirs.map((dir) => join(dir, 'Microsoft', 'Edge', 'Application', 'msedge.exe')),
-        ...dirs.map((dir) => join(dir, 'msedge.exe'))
+        ...dirs.map((dir) => joinFor([dir, 'Microsoft', 'Edge', 'Application', 'msedge.exe'])),
+        ...dirs.map((dir) => joinFor([dir, 'msedge.exe']))
       ]
       : [
-        ...dirs.map((dir) => join(dir, 'Google', 'Chrome', 'Application', 'chrome.exe')),
-        ...dirs.map((dir) => join(dir, 'chrome.exe'))
+        ...dirs.map((dir) => joinFor([dir, 'Google', 'Chrome', 'Application', 'chrome.exe'])),
+        ...dirs.map((dir) => joinFor([dir, 'chrome.exe']))
       ];
   }
 
   if (platform === 'darwin') {
     const dirs = ['/Applications', ...pathDirs];
     return kind === 'edge'
-      ? dirs.map((dir) => join(dir, 'Microsoft Edge.app', 'Contents', 'MacOS', 'Microsoft Edge'))
-      : dirs.map((dir) => join(dir, 'Google Chrome.app', 'Contents', 'MacOS', 'Google Chrome'));
+      ? dirs.map((dir) => joinFor([dir, 'Microsoft Edge.app', 'Contents', 'MacOS', 'Microsoft Edge']))
+      : dirs.map((dir) => joinFor([dir, 'Google Chrome.app', 'Contents', 'MacOS', 'Google Chrome']));
   }
 
   const dirs = ['/usr/bin', '/usr/local/bin', '/opt', ...pathDirs];
   return kind === 'edge'
-    ? [...dirs.map((dir) => join(dir, 'microsoft-edge')), ...dirs.map((dir) => join(dir, 'microsoft-edge-stable'))]
-    : [...dirs.map((dir) => join(dir, 'google-chrome')), ...dirs.map((dir) => join(dir, 'google-chrome-stable'))];
+    ? [...dirs.map((dir) => joinFor([dir, 'microsoft-edge'])), ...dirs.map((dir) => joinFor([dir, 'microsoft-edge-stable']))]
+    : [...dirs.map((dir) => joinFor([dir, 'google-chrome'])), ...dirs.map((dir) => joinFor([dir, 'google-chrome-stable']))];
 }
 
 /** Resolve the first existing candidate, or undefined. */

@@ -17,6 +17,29 @@ test('win32 edge candidates prefer the Edge install layout', () => {
   assert.ok(!candidates.some((path) => path.toLowerCase().includes('chrome')));
 });
 
+// Regression guard for the cross-platform path bug: on a POSIX host the old
+// code used the host `join`, producing `C:\Program Files/Microsoft/Edge/...`
+// (forward slashes) and failing on Linux CI. Candidate paths must use the
+// separator of the TARGET platform, independent of the host they are computed
+// on. Explicit separator assertions catch this on every host.
+test('win32 candidates always use backslash separators regardless of host', () => {
+  const env = { PROGRAMFILES: 'C:\\Program Files' };
+  const candidates = browserCandidates('edge', 'win32', env);
+  for (const candidate of candidates) {
+    assert.ok(!candidate.includes('/'), `win32 candidate must not contain a forward slash: ${candidate}`);
+    assert.ok(candidate.includes('\\'), `win32 candidate must use backslashes: ${candidate}`);
+  }
+});
+
+test('posix candidates always use forward slashes', () => {
+  for (const platform of ['linux', 'darwin'] as const) {
+    const candidates = browserCandidates('edge', platform, { PATH: '/usr/bin:/opt' });
+    for (const candidate of candidates) {
+      assert.ok(!candidate.includes('\\'), `${platform} candidate must not contain a backslash: ${candidate}`);
+    }
+  }
+});
+
 test('win32 chrome candidates never include Edge', () => {
   const env = { PROGRAMFILES: 'C:\\Program Files' };
   const candidates = browserCandidates('chrome', 'win32', env);
