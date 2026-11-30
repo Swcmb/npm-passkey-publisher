@@ -40,7 +40,7 @@
  * lets the scheduler safely re-execute because the write demonstrably did not
  * land.
  */
-import type { NpmProcessRunner } from './npm-exec.js';
+import type { NpmProcessResult, NpmProcessRunner } from './npm-exec.js';
 import { containsSecret, redact } from './redact.js';
 import type {
   RegistryReadBoundary,
@@ -176,7 +176,7 @@ export function createReadOnlyRegistryBoundary(
     if (args.some((arg) => containsSecret(arg) || arg.includes('\n'))) {
       throw new RegistryReadbackUnavailableError('secret-bearing or malformed read-back argv');
     }
-    let result;
+    let result: NpmProcessResult;
     try {
       result = options.runner(args, env, {
         globalConfigAccess: 'none',
@@ -246,7 +246,10 @@ export function createReadOnlyRegistryBoundary(
       if (!observed.applied) {
         return { applied: false };
       }
-      const observedDigest = observed.integrity as string;
+      const observedDigest = observed.integrity;
+      if (observedDigest === undefined) {
+        throw new RegistryReadbackUnavailableError('applied verdict carried no observed integrity digest');
+      }
       if (query.expectedDigest === undefined) {
         return { applied: true, digestMatch: true, observedDigest };
       }
