@@ -717,3 +717,44 @@ browser.ok=true  (dispatched to system Edge)
 npm.exitCode=124  (60s 窗口内无人完成 WebAuthn 确认，npm 轮询 doneUrl 超时)
 ```
 结论不变：工具侧 observe + dispatch 正常（拿到真实 authUrl、派发到系统 Edge 成功）；唯一缺失是**人在浏览器内实时完成 passkey 确认**，这无法被自动化（KeePassXC 无程序化签名 API；伪造被规范禁止）。因此 `npm stage approve`（把 staged 的 `0.1.1` 变成对外可见版本）维持 **BLOCKED_BY_USER_AUTHORIZATION**。这是本轮唯一需要用户亲自完成的动作。
+
+---
+
+## Phase J — `npm stage approve` 真实完成：staged `0.1.1` 转为对外发布（2026-11-30，REAL_SERVICE_VERIFIED）
+
+Phase I 的唯一阻塞项是「需要人在浏览器实时完成 passkey 确认」。本轮用户在系统 Edge 内亲自完成了一次真实 KeePassXC passkey 确认，`npm stage approve` 由此从 `BLOCKED_BY_USER_AUTHORIZATION` 转为 **REAL_SERVICE_VERIFIED**。这是整条「stage → approve(passkey) → Registry 回读」链路的最后一个缺口。
+
+### 真实端到端证据（本工具自身 CLI，非 fake）
+```
+$ NPM_PASSKEY_REAL_CHALLENGE=1 NPM_PASSKEY_CHALLENGE_BROWSER=edge NPM_PASSKEY_CHALLENGE_TIMEOUT_MS=240000 \
+    node dist/cli.js auth challenge -- stage approve 81aff3ba-0b54-4dae-a69e-c26e49e41432
+state=COMPLETED
+challenge.authUrl=https://www.npmjs.com/auth/cli/15d0c18b-4ccc-4334-8107-6decc69457be
+browser.ok=true  (dispatched to system Edge: C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe)
+npm.exitCode=0
+npm output tail: "Staged package 81aff3ba-0b54-4dae-a69e-c26e49e41432 approved and published successfully."
+```
+工具侧 observe（真实 PTY 拿到 authUrl）+ dispatch（派发系统 Edge）+ npm 自轮询 doneUrl 全部正常；**人在 Edge 页面用 KeePassXC passkey 确认**后 npm exit 0，与 Phase I 的结构完全一致——唯一变化就是这一次窗口内确实有人完成了确认，从而 `state` 从 `BROWSER_DISPATCHED`（超时 124）变为 `COMPLETED`（exit 0）。
+
+### 独立 Registry 回读（不采信 npm 自身口供，直连 registry 核对）
+| 回读项 | Registry 实际值 | 与 approve 前对比 |
+| --- | --- | --- |
+| `npm view <pkg> version` | `0.1.1` | approve 前是占位 `0.0.0-stage`，现已推进到 `0.1.1` |
+| `npm view <pkg> dist-tags` | `{ latest: "0.1.1" }` | `latest` 指向已发布版本 |
+| `npm view <pkg>@0.1.1 dist.integrity` | `sha512-wfjMKEGpqvyn7c091H7k06tMuQuJzgNLB9HKRkEPJY0s7bUo+vjwA84HXmV/jtPqQPz9ny6c6L6ecwIhb3bmoA==` | **与 Phase I `stage download 81aff3ba` 读到的 tarball 摘要逐字节一致** |
+| `npm view <pkg>@0.1.1 dist.shasum` | `c8a48ff443dc8b89f8c8d4bb6d875eb2d66adb92` | **与 `stage list` 中该 stage 记录的 shasum 一致** |
+| 本工具 `NPM_PASSKEY_REAL_STAGE=1 stage list` | `records=1`（只剩 `be20b4ed-…@0.1.0`） | `81aff3ba-…` 已从 staged 列表消失＝已转为正式版本 |
+
+**字节级吻合的意义**：approve 前后 tarball 的 `integrity`/`shasum` 完全一致，证明 `npm stage approve` **没有重新打包**——approve 发布的正是 Phase I `stage download` 核对过的那份暂存产物。no-repack 契约在真实服务上成立。
+
+### 状态标注
+| 项目 | 状态 |
+| --- | --- |
+| `npm stage approve <id>`（staged→对外发布，passkey 门） | **REAL_SERVICE_VERIFIED**（`81aff3ba-…@0.1.1`，`state=COMPLETED`、`npm.exitCode=0`、Registry 回读逐字节一致） |
+| stage → approve(passkey) → Registry 回读 全链路 | **REAL_SERVICE_VERIFIED**（闭环） |
+| approve/reject 的写操作自动派发（无人工确认的无人值守） | 仍 **manual-gated**：passkey 确认必须由人在浏览器完成，KeePassXC 无程序化签名 API，伪造被规范禁止。本次是用户在 Edge 内亲自确认完成的，不是工具自动完成 |
+
+### 边界披露
+- 本次 approve **仍是人工确认路径**：工具负责 observe authUrl + 派发系统 Edge + 让 npm 自轮询 doneUrl，但「按 passkey」这一步由**用户本人在浏览器内完成**。工具没有、也做不到自动完成 WebAuthn 断言。
+- `stage approve` 的**写自动化**（无人值守 approve/reject）依旧维持 manual-gate；本轮只证明了在人工确认下整条链路真实可通，且 Registry 回读与 approve 前产物字节一致。
+- `be20b4ed-…@0.1.0` 仍处于 staged（未被本轮触碰），保持原状。
