@@ -298,7 +298,13 @@
   显式标注 `weakensHumanConfirmation` / `notOfficialKeePassApi`）、`AuthenticationBroker`（状态机 + 恢复，
   不伪造 token、不静默重试）。
 - 规格：`project-context/specs/passkey-authentication-architecture-spec.md`（含流程图、证据边界、状态目标）。
-- 测试：`test/contract/passkey-auth-architecture.test.ts` 6/6 通过（观察失败关闭、浏览器 URL/源校验、
-  provider 无 sign 方法、UIA 默认关闭+披露、Broker 完整链路 + 4 类终态失败无重试）。
+- 测试：`test/contract/passkey-auth-architecture.test.ts` 8/8 通过（观察失败关闭、浏览器 URL/源校验、
+  provider 无 sign 方法、UIA 默认关闭+披露、Broker 完整链路 + 4 类终态失败无重试、
+  注入异常转 fail-closed 结果、Broker 注入异常转 ERROR 终态）。
+- OCR 门禁：Non-DSH local `ocr` v1.14.4 Delegation Mode，5/5 reviewable 代码文件审查；
+  4 处 async 异常处理 finding（browser port / confirmation gate / UIA driver / webOtp receiver 抛异常会绕过
+  fail-closed 结果与状态机）已修复，重审 0 findings；证据 `.superpowers/sdd/cce/review-passkey-architecture.txt`。
+- 全量 11-gate：11 pass / 0 fail（Node 24.22.2 / npm 11.19.1）。
+- Commit：`7ed935c`（本地 `phase-a/local-wiring`，尚未 push）。
 - 状态：五模块全部 `CONTRACT_TESTED`；真实 npm challenge = `REAL_SERVICE_PENDING`；真实 KDBX passkey 确认 =
   `BLOCKED_BY_USER_AUTHORIZATION`。不把 UIA 自动化操作确认窗口包装成官方无头签名能力。
