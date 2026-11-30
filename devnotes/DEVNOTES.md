@@ -27,10 +27,11 @@ Do not promote a feature to real-service verified because a mock, contract test,
 | Node.js | v24.22.2 | Measured |
 | npm | v11.19.1 | Measured |
 | KeePassXC CLI | Not installed/found in the recorded environment | Untested |
-| Playwright | Not installed as a project dependency | Untested |
-| Browser WebAuthn | No real ceremony executed | PENDING |
+| Playwright | v1.65.1 built-in dependency, dynamically imported and opt-in; system-installed Chrome or Edge only (no bundled Chromium) | Integration-tested (real Microsoft Edge 158) |
+| Browser WebAuthn | Real headless ceremony via system-installed Edge + Playwright Credentials: real `navigator.credentials.get()` ECDSA P-256 assertion produced and crypto-verified (Task 9, Integration-tested); RP page faked offline via `page.route()` | Integration-tested (real Edge + real browser assertion); real npm challenge PENDING |
 | npm Registry | No authenticated write executed | PENDING |
 | GitHub OIDC | Static workflow checks only | PENDING |
+| CI | `.github/workflows/ci.yml` runs the 11-gate chain on push:main + PR (least privilege, pinned actions, no secrets); hosted runners skip the two real-browser webauthn tests via `NPM_PASSKEY_SKIP_REAL_BROWSER=1` (`EXPLICIT_SKIP`); hosted runs `46286732474` (PR #18), `46286784595` (PR #17) and `46288869713` (PR #19, unified trunk) completed with `gates: success` on both OS matrix legs | Contract-only static gate; not real-service evidence |
 
 Only the measured Windows/Node/npm combination is currently recorded as tested. Treat other versions and operating systems as unverified.
 
@@ -70,6 +71,11 @@ Only document variable names and purpose. Never put values containing secrets in
 | NPM_PASSKEY_CONFIG_PATH | Overrides the local non-secret configuration path | No |
 | NPM_PASSKEY_STATE_FILE | Selects the local scheduler SQLite state file used by status/verify paths | Only when using a custom state file |
 | NPM_PASSKEY_BATCH_APPROVAL | Supplies a serialized approval input to the public batch-run edge; validation and policy gates still apply | No |
+| NPM_PASSKEY_SKIP_REAL_BROWSER | Set to `1` to opt out of the real-browser WebAuthn ceremony in `test:integration` (hermetic CI gate); reports `EXPLICIT_SKIP` and never launches a browser | No |
+| NPM_PASSKEY_REAL_BROWSER_CHANNEL | Pins the real-browser channel to `msedge` or `chrome`; existence is still verified, invalid values fail closed with `INVALID_CHANNEL_OVERRIDE` | No |
+| NPM_PASSKEY_DOCTOR_PROBE_MODE | Set to `local` to enable bounded local version probes (Node/npm/KeePassXC CLI/system browser/Git); any other value fails closed to the offline snapshot | No |
+| NPM_PASSKEY_DOCTOR_NETWORK_PROBE | Set to `1` to request a Registry identity probe; no network call is made — `npmWhoami` becomes `BLOCKED_BY_POLICY` with a fixed reason | No |
+| NPM_PASSKEY_REAL_DOCTOR_PROBES | Set to `1` to run the opt-in `test:integration` real-local-host probe gate `P1-doctor-probe-local`; skipped by default | No |
 
 The managed child-process policy in src/npm-exec.ts uses a fixed environment allowlist. Do not broaden it casually. Do not pass secrets through command-line arguments, environment variables, process output or persisted run state.
 
@@ -80,10 +86,10 @@ The managed child-process policy in src/npm-exec.ts uses a fixed environment all
 | CLI entry and routing | src/cli.ts, src/commands.ts | Real local CLI; command effects are explicitly described in the registry |
 | Configuration | src/config.ts | Local JSON validation and setup |
 | Environment | src/doctor.ts, src/doctor-edge.ts | Local snapshot; no external component probe |
-| Authentication | src/auth.ts, src/challenge-router.ts, src/auth-edge.ts | Static provider inventory and local self-test |
-| KeePassXC | src/keepass-adapter.ts | Injected read-only contract; live database access PENDING |
-| WebAuthn | src/webauthn-bridge.ts | Validation contract; browser automation disabled |
-| npm execution | src/npm-exec.ts, src/exec-edge.ts | Catalog + recording process runner; no real npm spawn from public CLI |
+| Authentication | src/auth.ts, src/challenge-router.ts, src/auth-edge.ts, src/auth-broker.ts | Static provider inventory, local self-test, plus a real KeePassXC→RFC 6238 TOTP code provider (contract-tested; live npm 2FA PENDING) |
+| KeePassXC | src/keepass-adapter.ts, src/keepass-real-cli.ts | Injected read-only contract plus keyfile-only real local CLI/KDBX read; TOTP seed read remains contract-only assumption |
+| WebAuthn | src/webauthn-bridge.ts, src/webauthn-headless-poc.ts, src/webauthn-playwright-real.ts | Validation contract + injected headless PoC boundary (launcher URL parsing, EOTP `authUrl`/`doneUrl` observation, passkey PEM→base64url adaptation, async manual-confirm gate) + real system-browser factory (Chrome/Edge, no bundled Chromium; Playwright Credentials seed/install/navigate/close); real Edge WebAuthn assertion Integration-tested, real npm challenge PENDING |
+| npm execution | src/npm-exec.ts, src/exec-edge.ts, src/npm-pty-runner.ts, src/npm-otp-injection.ts | Catalog + recording public runner; opt-in real PTY runner plus an injected OTP-injection bridge (two-gate prompt detection, main-thread broker code read, one-shot stdin write); no real npm spawn or 2FA ceremony from the public CLI |
 | Scan/preflight | src/scan.ts, src/preflight.ts, src/candidate.ts | Pure logic over injected local/Registry boundaries |
 | Batch | src/manifest.ts, src/scheduler.ts, src/scheduler-store.ts, src/scheduler-edge.ts | Planner and durable local state; public CLI does not execute remote operations |
 | Publish/Stage | src/stage-workflow.ts, src/publish-edge.ts, src/stage-edge.ts | Pure workflows plus recording/trapping external boundaries |
@@ -99,12 +105,17 @@ The design separates workflow logic from external adapters. Preserve that seam w
 - The managed npm catalog contains 24 shapes: three supported and 21 unsupported. Supported means contract-tested argument shape, not a live npm invocation.
 - auth list displays provider types; it does not inspect or export stored credentials.
 - auth test tests local classification and routing; it does not authenticate.
+- The TOTP provider (`src/auth-broker.ts`) computes a real RFC 6238 code from a KeePassXC seed reached through the injected read-only adapter. It is fail-closed without `verifiedTotp`, and the adapter's own `verifiedOperations.totp` gate is a second independent guard. RFC 6238 Appendix B vectors and secret-hygiene are tested; a real CLI TOTP read and a live npm 2FA challenge are PENDING.
+- The injected PTY OTP-injection bridge (`src/npm-otp-injection.ts`) detects an npm-style OTP prompt with two independent gates (worker regex + injected main-thread detector), reads one code from the injected broker source on the main thread, and writes it once to PTY stdin via `term.write()` for npm's own `otplease()` to validate. The exact code is scrubbed from echoed stdout and the code area is zeroed on DONE/ERROR/timeout. Contract/unit/security tested with an injected fake worker; a live npm 2FA challenge, exact npm prompt text and `term.write()` remain contract-only assumptions and PENDING.
+- Scope fact (verified from npm/cli and npm/npm-profile source): a real npm account that has registered a passkey/security key uses a Web OTP challenge — the EOTP body carries `authUrl` and `doneUrl`, npm's `webAuthOpener` opens `authUrl` and polls `doneUrl` for a `token`, then retries the original command with it as `otp`. It is NOT a six-digit TOTP. Therefore the TOTP provider and the PTY OTP-injection bridge cannot satisfy that account's live publish 2FA; do not wire them into a passkey-only path.
+- The WebAuthn headless PoC (`src/webauthn-headless-poc.ts`) is a standalone injectable boundary: it parses the shell-appended launcher URL against a strict npm-origin allowlist, observes an EOTP `authUrl`/`doneUrl` pair without reimplementing npm's polling, adapts KeePassXC passkey PEM into a Playwright Credentials seed in memory (deriving SPKI from the private key), and orchestrates an injected headless browser behind an async timeout-bounded manual-confirm gate. Fail-closed on origin/RP ID/freshness/replay/enablement; fixed-enum reasons never echo input; replay `add()` is synchronous before the first `await`. Contract/unit/security tested with fakes only.
+- Task 9 real factory (`src/webauthn-playwright-real.ts`) implements that injected boundary with a **system-installed** Chrome or Edge — this project deliberately does NOT use Playwright's bundled Chromium. Playwright is a built-in dependency imported dynamically; the factory is opt-in and there is no public CLI wiring. Integration-tested on Microsoft Edge 158: a real Playwright Credentials virtual authenticator answers `navigator.credentials.get()` with a real ECDSA P-256 signature that is verified with `node:crypto` against the seeded SPKI key, and `runHeadlessCeremony` reaches `contract-passed` with the real browser. The relying-party page is faked offline via `page.route()`; a real npm `authUrl`/`doneUrl` challenge, real KeePassXC passkey read and public CLI opt-in remain PENDING/BLOCKED.
 - exec -- uses a recording runner at the public boundary.
 - batch plan validates and hashes a manifest. batch run creates a local record; no remote operation executor is exposed.
 - resume reports reconciliation; it does not replay unknown operations.
 - publish, stage and trust routes use recording/trapping boundaries. realWrite=NONE and real-service gates remain PENDING.
 - workflow generate returns a YAML template; it does not write the file or run GitHub Actions.
-- The repository currently has no .github/workflows directory.
+- `.github/workflows/ci.yml` runs the 11-gate chain on push:main/feat/** + PR across `ubuntu-latest` and `windows-latest` (Node 24.22.2). It is a static gate runner: no secrets, no registry writes, and the two real-browser webauthn tests are **configured** to skip on every hosted runner (`NPM_PASSKEY_SKIP_REAL_BROWSER=1` → `EXPLICIT_SKIP`). Detection (`test/integration/system-browser.ts`) reports only system-installed Chrome/Edge, never bundled Chromium. Hosted runs `46286732474` (phase1-doctor-probes / PR #18), `46286784595` (ci-baseline / PR #17) and `46288869713` (integration/unified / PR #19) completed with `gates: success`; this is static-gate evidence only, NOT real-service verification. Real Registry/OIDC gates remain PENDING.
 - package.json is marked private and does not expose a package bin command.
 
 For exact command arguments and user-facing effects, read npm run cli -- --help and keep README's command tables synchronized.
@@ -130,9 +141,13 @@ The first end-to-end authenticated read-only operation is the best next mileston
 | Decision | Current rule |
 | --- | --- |
 | Unknown challenge | Fail closed; no implicit provider fallback |
-| Passkey | Automation disabled until a real WebAuthn gate passes |
-| KeePassXC | Read-only/injected contract until real CLI and KDBX behavior is verified |
-| npm process | No real public CLI process execution through the recording edge |
+| Passkey | Automation disabled until a real WebAuthn gate passes; npm passkey-only accounts use a Web OTP (`authUrl`/`doneUrl`) challenge, not TOTP |
+| WebAuthn headless PoC | Standalone injected boundary only; strict npm-origin allowlist (contract-only assumption), rpId suffix enforced on authUrl only, async manual gate with soft timeout, cleanup error overrides primary, fixed-enum reasons never echo URL/PEM/key; no public CLI wiring |
+| Real headless WebAuthn factory | System-installed Chrome/Edge only (no bundled Chromium); Playwright built-in + dynamically imported + opt-in; real Edge WebAuthn assertion Integration-tested with offline RP page; real npm challenge and public CLI wiring PENDING |
+| KeePassXC | Keyfile-only read-only real CLI/KDBX read is integration-tested; TOTP seed read is a contract-only assumption; TOTP provider fails closed without explicit `verifiedTotp` plus the adapter's own `totp` gate |
+| TOTP provider | Real RFC 6238 code computation is contract/unit/security-tested; no seed or code in argv/env/logs/results except `TotpCodeResult.code`; live npm 2FA response is PENDING |
+| npm process | Public CLI still uses the recording edge; an opt-in real PTY runner exists as a programmatic `NpmProcessRunner` (worker + Atomics, TTY/no-shell/env-allowlist/timeout/redact), not a public default |
+| OTP injection bridge | Standalone injected boundary (not reachable from `runNpmExec`): two independent gates before a single `term.write(code + '\r')`, one-shot injection, exact code scrubbed from echoed stdout, code area zeroed on DONE/ERROR/timeout; explicit `authAutomation` + `challengeInspection` opt-in with `providerSelection` false; never validates the code itself — npm does |
 | Publish | No real Registry write from public CLI |
 | Stage | Stage-first logic exists; first-Stage consequence and no-repack evidence remain pending |
 | Trust | Stage-only policy; recording boundary; no real mutation |
@@ -160,9 +175,14 @@ The allowlist and source-notice template are policy artifacts, not narrative doc
 - [ ] Complete an independent review of the current repository state.
 - [ ] Implement and test a real KeePassXC adapter on a disposable database.
 - [ ] Complete the real npm WebAuthn gate before enabling Passkey automation.
+- [x] Implement a real npm PTY process boundary (opt-in `createRealNpmPtyRunner`; worker + Atomics; TTY/no-shell/env-allowlist/timeout/redact; real local `npm --version` PTY test passes under `NPM_PASSKEY_REAL_PTY_INTEGRATION=1`). Public CLI default remains the recording edge.
+- [x] Implement a real KeePassXC→RFC 6238 TOTP code provider (`src/auth-broker.ts`) with dual fail-closed gates and secret hygiene; RFC 6238 vectors and contract/security tests pass. Real-cli TOTP read and live npm 2FA remain PENDING.
+- [x] Implement an injected PTY OTP-injection bridge (`src/npm-otp-injection.ts`): two-gate prompt detection, one-shot broker code write to PTY stdin, echoed-code scrub and fail-closed policy; contract/unit/security tested with an injected fake worker. Live npm 2FA ceremony, exact npm prompt text and `term.write()` remain contract-only assumptions and PENDING.
+- [x] Implement an injected WebAuthn headless PoC boundary (`src/webauthn-headless-poc.ts`): launcher URL allowlist, EOTP `authUrl`/`doneUrl` observation, passkey PEM→base64url adaptation, async manual gate and injected browser orchestration; contract/unit/security tested with fakes. Real browser ceremony is covered by the Task 9 factory below; real npm WebAuthn challenge and real passkey read remain PENDING/BLOCKED; no public CLI wiring.
+- [x] Implement a real headless WebAuthn factory (`src/webauthn-playwright-real.ts`) with Playwright v1.65.1 built in: system-installed Chrome or Edge only (no bundled Chromium), dynamically imported and opt-in; real Microsoft Edge 158 + Playwright Credentials virtual authenticator produces a crypto-verified ECDSA P-256 assertion and `runHeadlessCeremony` reaches `contract-passed` (Integration-tested, offline RP page via `page.route()`). Real npm WebAuthn challenge, real KeePassXC passkey read and public CLI wiring remain PENDING/BLOCKED.
 - [ ] Implement one authenticated read-only npm operation.
 - [ ] Add real Registry read-back before Stage/Trust write support.
-- [ ] Add GitHub Actions CI.
+- [x] Add GitHub Actions CI (`.github/workflows/ci.yml`): 11-gate chain on push:main + PR, least-privilege `contents: read`, pinned actions, no secrets, no registry writes; hosted runners are **configured** to skip the two real-browser webauthn tests (`NPM_PASSKEY_SKIP_REAL_BROWSER=1` → `EXPLICIT_SKIP`) via an existence-only system-browser detector that never selects bundled Chromium; hosted behavior not yet observed. Contract-only static gate, not real-service evidence.
 - [ ] Decide and implement npm package distribution (private, bin, package contents and release policy).
 - [ ] Update README and phase gates whenever command status or external evidence changes.
 

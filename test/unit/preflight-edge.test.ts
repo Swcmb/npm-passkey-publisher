@@ -46,13 +46,28 @@ test('Important-1: shell metacharacters in packageDir or artifactDir are rejecte
   assert.equal(spawns.length, 0);
 });
 
-test('Important-1: safe artifactDir containing spaces reaches spawn exactly once, quoted and unmodified', () => {
+// Both cases use the SAME artifactDir string so the only variable is the
+// injected platform: win32 needs cmd.exe quoting, POSIX uses an argv array.
+test('Important-1: win32 shell quotes a safe artifactDir containing spaces exactly once', () => {
   const { spawns, spawn } = recordingSpawn();
-  const exec = createNativePackExecutor({ spawnImpl: spawn });
+  const exec = createNativePackExecutor({ spawnImpl: spawn, platform: 'win32' });
   const artifactDir = 'C:\\tmp out dir';
   exec.pack('C:\\tmp\\pkg', artifactDir, 'x-1.0.0.tgz');
   assert.equal(spawns.length, 1);
   const args = spawns[0]?.args ?? [];
+  // platform:'win32' is injected, so quoting is deterministic on every host.
   assert.ok(args.includes(`"${artifactDir}"`), `expected quoted artifactDir in ${JSON.stringify(args)}`);
+  assert.ok(!args.some((arg) => arg.includes(' & ') || arg.includes('|')), 'no shell metacharacter may reach the command line');
+});
+
+test('Important-1: POSIX argv passes a safe artifactDir containing spaces unquoted and unmodified', () => {
+  const { spawns, spawn } = recordingSpawn();
+  const exec = createNativePackExecutor({ spawnImpl: spawn, platform: 'linux' });
+  const artifactDir = 'C:\\tmp out dir';
+  exec.pack('C:\\tmp\\pkg', artifactDir, 'x-1.0.0.tgz');
+  assert.equal(spawns.length, 1);
+  const args = spawns[0]?.args ?? [];
+  assert.ok(args.includes(artifactDir), `expected raw artifactDir in ${JSON.stringify(args)}`);
+  assert.ok(!args.some((arg) => arg.startsWith('"')), `POSIX argv must not carry cmd.exe quoting: ${JSON.stringify(args)}`);
   assert.ok(!args.some((arg) => arg.includes(' & ') || arg.includes('|')), 'no shell metacharacter may reach the command line');
 });

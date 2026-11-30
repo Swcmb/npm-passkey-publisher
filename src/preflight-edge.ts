@@ -61,8 +61,13 @@ export type NpmSpawnFunction = (
   env: Record<string, string>
 ) => SpawnOutcome;
 
-function defaultNpmSpawn(npmExecutable: string, args: readonly string[], cwd: string, env: Record<string, string>): SpawnOutcome {
-  const usesShell = process.platform === 'win32';
+function defaultNpmSpawn(
+  npmExecutable: string,
+  args: readonly string[],
+  cwd: string,
+  env: Record<string, string>,
+  usesShell: boolean
+): SpawnOutcome {
   // Node 24 emits DEP0190 when an argv array is passed with shell:true. On
   // win32 the shell is still required to reach npm.cmd, so compose the already
   // shell-validated command line explicitly; this keeps spawned CLI stderr
@@ -121,6 +126,8 @@ export interface NativePackExecutorOptions {
   allowRegistryEnvForwarding?: false;
   /** Injectable spawn seam for tests; defaults to the real managed spawnSync. */
   spawnImpl?: NpmSpawnFunction;
+  /** Injectable platform so quoting tests are host-independent; defaults to process.platform. */
+  platform?: NodeJS.Platform;
 }
 
 /**
@@ -133,9 +140,12 @@ export interface NativePackExecutorOptions {
  */
 export function createNativePackExecutor(options: NativePackExecutorOptions = {}): PackBoundary {
   const npmExecutable = options.npmExecutable ?? 'npm';
-  const spawn: NpmSpawnFunction = options.spawnImpl ?? defaultNpmSpawn;
   const env = buildAllowlistedChildEnv();
-  const usesShell = process.platform === 'win32';
+  // Injected platform keeps quoting AND the shell: decision deterministic on
+  // any CI host; production always falls back to the real process.platform.
+  const usesShell = (options.platform ?? process.platform) === 'win32';
+  const spawn: NpmSpawnFunction = options.spawnImpl
+    ?? ((exe, args, cwd, childEnv) => defaultNpmSpawn(exe, args, cwd, childEnv, usesShell));
 
   const assertShellSafe = (field: string, value: string): void => {
     if (!isShellSafePath(value)) {

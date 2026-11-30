@@ -86,7 +86,7 @@ test('C-14: catalog truth is unchanged — three read-only supported entries, re
     assert.equal(entry.riskClass, 'read-only');
     assert.equal(entry.contractTestStatus, 'contract-tested');
   }
-  assert.equal(NPM_COMMAND_CATALOG.filter((entry) => entry.status === 'unsupported').length, 21);
+  assert.equal(NPM_COMMAND_CATALOG.filter((entry) => entry.status === 'unsupported').length, 20);
   assert.deepEqual(validateNpmCommandCatalog(), []);
 });
 

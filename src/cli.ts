@@ -3,9 +3,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createAuthRouteContext } from './auth-edge.js';
 import { createBatchPlanRouteContext } from './batch-plan-edge.js';
-import { effectiveConfigPath } from './config.js';
+import { effectiveConfigPath, validateConfigText, type Config } from './config.js';
 import { routeCommand, type RouteContext, type RouteResult } from './commands.js';
-import { createLocalDoctorInputs } from './doctor-edge.js';
+import { createDoctorInputs } from './doctor-edge.js';
 import { createExecRouteContext } from './exec-edge.js';
 import { createPublishRouteContext } from './publish-edge.js';
 import { createScanRouteContext } from './scan-edge.js';
@@ -24,8 +24,7 @@ import { createStatusOverviewInputs, createStatusRouteContext } from './status-e
 import {
   createTrustApplyRouteContext,
   createTrustListRouteContext,
-  createTrustRevokeRouteContext,
-  createTrustVerifyRouteContext
+  createTrustRevokeRouteContext
 } from './trust-edge.js';
 import { createWorkflowGenerateRouteContext } from './workflow-edge.js';
 
@@ -57,6 +56,16 @@ function statusConfigRead(path: string): string | undefined {
   return defaultConfigRead(process.env[CONFIG_PATH_ENV] || path);
 }
 
+/**
+ * Doctor probe mode comes from the same config path as setup/status. An absent
+ * or invalid file yields an empty config, which keeps the offline default.
+ */
+function doctorConfig(): Config {
+  const configPath = effectiveConfigPath(process.env[CONFIG_PATH_ENV]);
+  const validation = validateConfigText('', () => defaultConfigRead(configPath));
+  return validation.ok ? validation.config : ({} as Config);
+}
+
 /** The public CLI supplies approval only through an explicit injected env boundary. */
 function approvalFromEnv(): unknown {
   const raw = process.env[BATCH_APPROVAL_ENV];
@@ -76,6 +85,9 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
   const isCancel = args[0] === 'cancel' && args.length === 2;
   const isDoctor = args[0] === 'doctor' && args.length === 1;
   const isAuth = args[0] === 'auth' && (args[1] === 'list' || args[1] === 'test');
+  // Deliberately narrower than isAuth: only the exact two-token shape opens the
+  // opt-in real-reader gate, and it is never swallowed by createAuthRouteContext().
+  const isKeepassRead = args[0] === 'auth' && args[1] === 'keepass-read' && args.length === 2;
   const isExec = args[0] === 'exec' && args[1] === '--' && args.length >= 3;
   const isScan = args[0] === 'scan' && args.length >= 2 && !['--help', '-h'].includes(args[1] ?? '');
   const isBatchPlan = args[0] === 'batch' && args[1] === 'plan' && args.length === 3;
@@ -108,16 +120,25 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
     const statusContext = createStatusRouteContext();
     if (isNoArgStatus) {
       // Edge-only snapshot building: pure validation plus local doctor inputs,
-      // no secret access, no process, no registry call, no writable store.
+      // no secret access, no registry call, no writable store. Offline doctor
+      // mode spawns no process; opt-in probeMode: 'local' runs bounded probes.
       return {
         ...statusContext,
         statusOverview: createStatusOverviewInputs({
           configRead: statusConfigRead,
-          doctorInputs: createLocalDoctorInputs()
+          doctorInputs: createDoctorInputs(doctorConfig())
         })
       };
     }
     return statusContext;
+  }
+  if (isKeepassRead) {
+    return {
+      keepassRead: {
+        configText: defaultConfigRead(process.env[CONFIG_PATH_ENV] ?? effectiveConfigPath()),
+        keyfilePath: process.env.NPM_PASSKEY_KEEPASS_KEYFILE
+      }
+    };
   }
   if (isAuth) return createAuthRouteContext();
   if (isExec) return createExecRouteContext(args);
@@ -130,7 +151,13 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
   if (isStageWithId('reject')) return createStageRejectRouteContext(args);
   if (isTrustList) return createTrustListRouteContext(args);
   if (isTrustWithPackage('apply')) return createTrustApplyRouteContext(args);
-  if (isTrustWithPackage('verify')) return createTrustVerifyRouteContext(args);
+  // The public `trust verify` name stays a CLI-only alias: its read is the
+  // real `trust list` boundary with a package filter, never a fabricated
+  // npm trust verify subcommand.
+  if (isTrustWithPackage('verify')) {
+    const packageName = args[0] === 'trust' ? args[2] : args[1];
+    return createTrustListRouteContext(['trust', 'list'], { request: { packageName } });
+  }
   if (isTrustWithPackage('revoke')) return createTrustRevokeRouteContext(args);
   if (isWorkflowGenerate) return createWorkflowGenerateRouteContext(args);
   if (isBatchRun) return createBatchRunRouteContext(args, { approval: approvalFromEnv() });
@@ -152,7 +179,7 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
     };
   }
   if (isDoctor) {
-    return { doctorInputs: createLocalDoctorInputs() };
+    return { doctorInputs: createDoctorInputs(doctorConfig()) };
   }
   return undefined;
 }

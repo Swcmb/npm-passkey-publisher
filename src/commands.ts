@@ -8,6 +8,8 @@ import {
 import { effectiveConfigPath, serializeConfig, validateConfigText } from './config.js';
 import { runDoctor, type DoctorProbeInputs } from './doctor.js';
 import { EXIT_CODES } from './exit-codes.js';
+import { createKeepassAdapter, type KeepassRoot } from './keepass-adapter.js';
+import { createRealKeepassCliRunner } from './keepass-real-cli.js';
 import { planManifest, type PlanManifestRequest } from './manifest.js';
 import { runNpmExec, type NpmExecRequest } from './npm-exec.js';
 import { redact } from './redact.js';
@@ -172,6 +174,8 @@ export interface RouteContext {
   configPath?: string;
   configWrite?: (path: string, text: string) => void;
   effectiveConfigPath?: string;
+  /** Opt-in real KeePassXC read inputs built by the CLI edge (or by a test). */
+  keepassRead?: { configText?: string; keyfilePath?: string };
   doctorInputs?: DoctorProbeInputs;
   authInventory?: AuthInventory;
   authSelfTest?: AuthSelfTestReport;
@@ -248,11 +252,12 @@ export const NO_SIDE_EFFECTS: RouteContext = Object.freeze({
 export const COMMANDS: readonly CommandSpec[] = Object.freeze([
   { name: 'setup', status: 'available', inputs: 'configuration JSON string', effects: 'local config write: validates configuration then writes non-secret JSON to the local config path; no child processes or remote writes', confirmations: 'none; inline JSON is the explicit configuration', pattern: ['setup', '<json>'] },
   { name: 'config validate', status: 'available', inputs: 'injected or default config text', effects: 'none; pure read-only validation', confirmations: 'none for read-only validation', pattern: ['config', 'validate'] },
-  { name: 'doctor', status: 'available', inputs: 'none', effects: 'read-only local environment snapshot; no external probes', confirmations: 'none for read-only inspection', pattern: ['doctor'] },
+  { name: 'doctor', status: 'available', inputs: 'none', effects: 'read-only local environment snapshot; opt-in bounded local version probes, zero Registry calls', confirmations: 'none for read-only inspection', pattern: ['doctor'] },
   { name: 'status', status: 'available', inputs: 'none', effects: 'read-only local overview of account references, validated non-secret config, candidate credential availability, batch runs and Trust records; evidence source and time per section; no remote writes, child processes or secret values', confirmations: 'none for read-only inspection; unavailable local snapshots degrade the report to DEGRADED (exit 4) instead of claiming success', pattern: ['status'] },
   { name: 'status <runId>', status: 'available', inputs: 'stable run id', effects: 'read-only status aggregation over persisted local state; no remote operations', confirmations: 'none for read-only inspection', pattern: ['status', '<runId>'] },
   { name: 'auth test', status: 'available', inputs: 'none; built-in constructed challenge observations', effects: 'read-only local classifier and routing self-check; no child process, browser, credential access, registry call, or real WebAuthn ceremony; real npm WebAuthn challenge stays an explicit user-started manual gate', confirmations: 'none for the read-only self-test; real WebAuthn challenge requires a separate explicit user-started manual gate', pattern: ['auth', 'test'] },
   { name: 'auth list', status: 'available', inputs: 'none', effects: 'read-only provider type inventory from local directory constants; no secret values read, no child processes, no remote writes', confirmations: 'none for read-only inspection', pattern: ['auth', 'list'] },
+  { name: 'auth keepass-read', status: 'available', inputs: 'local validated config and NPM_PASSKEY_KEEPASS_KEYFILE from the parent environment', effects: 'opt-in real local KeePassXC keyfile-only read via keepassxc-cli when keepassRealAdapter config is true; no Registry/Stage/OIDC/network; requires NPM_PASSKEY_KEEPASS_KEYFILE; default (gate off) returns NEEDS_USER_ACTION exit 4 with no CLI call', confirmations: 'none; the explicit keepassRealAdapter=true config gate and parent-supplied keyfile path are required; verification stays user-authorized-manual-gate', pattern: ['auth', 'keepass-read'], hidden: true },
   { name: 'exec -- <npm args>', status: 'available', inputs: 'allowlisted npm arguments after -- from the versioned npm command catalog', effects: 'mock/contract npm-exec boundary only: a recording stand-in process runner; no real npm process, registry write, provider automation, or global/user npm config access', confirmations: 'managed mode is catalog-only with no confirmation; manual-only pass-through is programmatic-only and not exposed on the public CLI', pattern: ['exec', '--', '<npm args>'] },
   { name: 'scan <dir>', status: 'available', inputs: 'package directory and optional --output <file> path', effects: 'read-only local preflight: package.json, Git remote, offline registry availability, publish-path evidence gate and native npm pack --dry-run; writes a sanitized inventory only to the explicitly requested local --output path; zero remote writes', confirmations: 'none for read-only inspection; the --output path is an explicit local write', pattern: ['scan', '<dir>'] },
   { name: 'batch plan <manifest>', status: 'available', inputs: 'local manifest path', effects: 'read-only local manifest read plus pure validation, canonical hashing, risk classification and dry-run report; no npm pack, child process, registry call, or remote write', confirmations: 'none for the read-only dry run; destructive operations are planned-only and require future separate per-action confirmation', pattern: ['batch', 'plan', '<manifest>'] },
@@ -270,7 +275,7 @@ export const COMMANDS: readonly CommandSpec[] = Object.freeze([
   { name: 'stage reject', status: 'available', inputs: 'exactly one Stage id', effects: 'recording-only per-ID rejection workflow; the default stops at NEEDS_USER_ACTION (exit 4) with zero writes; a separate rejectDestructive confirmation reaches a trapping boundary that records and refuses the write; zero remote writes and no native Stage capability', confirmations: 'a separate destructive-action confirmation is required for each Stage id; no bulk rejection; website bulk approval stays experimental-only-unsupported', pattern: ['stage', 'reject', '<id>'] },
   { name: 'trust apply <package>', status: 'available', inputs: 'package, repository, workflow and account from the CLI edge', effects: 'runs the pure stage-only Trust apply workflow through a recording boundary: read capability preflight (npm version, package existence, 2FA, write permission, repo/workflow identity, CLI/site capability), read-only trust discovery and a conflict stop; the default stops at USAGE_REJECTED (exit 2, zero writes) until the explicit stageOnlyTrust confirmation is supplied; an explicit confirmation reaches a trapping boundary that records and refuses the write; zero remote writes and no native Trust capability; --allow-publish is never implied or generated', confirmations: 'an explicit stageOnlyTrust confirmation (permission is always stage-only) is required before any write; an existing Trust entry or multiple/conflicting entries stop automatic mutation; native npm-exec catalog entries remain unsupported', pattern: ['trust', 'apply', '<package>'] },
   { name: 'trust list', status: 'available', inputs: 'optional account and package filters from the CLI edge', effects: 'runs the pure read-only Trust list workflow through a recording boundary; zero remote writes, no child process, no Registry call, and no native Trust capability; the default returns zero recording-only entries and real Trust state stays a manual gate', confirmations: 'none for read-only inspection', pattern: ['trust', 'list'] },
-  { name: 'trust verify <package>', status: 'available', inputs: 'exactly one package name', effects: 'runs the pure read-only Trust verify workflow through a recording boundary that reports a valid recording-only entry shape; zero remote writes, no Registry call, and no native Trust capability', confirmations: 'none for read-only verification', pattern: ['trust', 'verify', '<package>'] },
+  { name: 'trust verify <package>', status: 'available', inputs: 'exactly one package name', effects: 'CLI-only alias that renders the real read-only Trust list boundary through a recording stand-in; zero remote writes, no Registry call, no native Trust capability, and no fabricated npm trust verify subcommand', confirmations: 'none for read-only verification', pattern: ['trust', 'verify', '<package>'] },
   { name: 'trust revoke <package>', status: 'available', inputs: 'exactly one package name', effects: 'runs the pure Trust revoke workflow; the default stops at USAGE_REJECTED (exit 2, zero writes) until its own revokeDestructive confirmation is supplied, and even then FR-19 forbids revoking existing Trust so the automated core reports read-only findings and never mutates; zero remote writes and no native Trust capability', confirmations: 'a separate destructive-action confirmation is required; the tool MUST NOT revoke existing Trust, so real revoke is a manual gate', pattern: ['trust', 'revoke', '<package>'] },
   { name: 'inspect', status: 'available', inputs: 'exactly one Stage id (hidden legacy alias)', effects: 'same recording-only read-only inspect workflow as stage inspect; zero remote writes and no native Stage capability', confirmations: 'none for read-only inspection', pattern: ['inspect', '<id>'], hidden: true, canonicalName: 'stage inspect' },
   { name: 'approve', status: 'available', inputs: 'exactly one Stage id (hidden legacy alias)', effects: 'same confirmation-gated recording-only approval workflow as stage approve; zero remote writes and no native Stage capability', confirmations: 'the same full six-field approval summary confirmation as stage approve', pattern: ['approve', '<id>'], hidden: true, canonicalName: 'stage approve' },
@@ -509,6 +514,57 @@ function routeAuthTest(context: RouteContext): RouteResult {
   return {
     exitCode: context.authSelfTest.ok ? EXIT_CODES.success : EXIT_CODES.operationalFailure,
     stdout: renderAuthSelfTest(context.authSelfTest),
+    stderr: ''
+  };
+}
+
+/**
+ * Opt-in real KeePassXC read route. The enablement gate is evaluated before any
+ * adapter or CLI runner is created: gate off, invalid config or a missing
+ * keyfile fail closed with exit 4/2/3 and never reach a child process.
+ */
+function routeKeepassRead(context: RouteContext): RouteResult {
+  const inputs = context.keepassRead;
+  const validation = validateConfigText(inputs?.configText ?? '', () => undefined);
+  if (!validation.ok) {
+    return { exitCode: validation.exitCode, stdout: '', stderr: `${validation.error}\n` };
+  }
+  const config = validation.config;
+  if (config.keepassRealAdapter !== true) {
+    return {
+      exitCode: EXIT_CODES.userActionRequired,
+      stdout: '',
+      stderr: 'KEEPASS NEEDS_USER_ACTION: keepassRealAdapter is off; no KeePassXC CLI call was made. Enable it explicitly in config and supply NPM_PASSKEY_KEEPASS_KEYFILE.\n'
+    };
+  }
+  const keyfilePath = inputs?.keyfilePath;
+  if (keyfilePath === undefined || keyfilePath.length === 0) {
+    return {
+      exitCode: EXIT_CODES.userActionRequired,
+      stdout: '',
+      stderr: 'KEEPASS NEEDS_USER_ACTION: NPM_PASSKEY_KEEPASS_KEYFILE is required for the opt-in keyfile-only read; no CLI call was made.\n'
+    };
+  }
+
+  const root: KeepassRoot = {
+    cliPath: config.keepassCliPath,
+    databasePath: config.databasePath,
+    entryReference: config.entryReference,
+    keyfilePath
+  };
+  const result = createKeepassAdapter({ verification: 'user-authorized-manual-gate' }).inspectEntry({
+    root,
+    operation: 'entry-metadata',
+    argv: [],
+    env: {},
+    cli: createRealKeepassCliRunner()
+  });
+  if (!result.ok) {
+    return { exitCode: result.exitCode, stdout: '', stderr: `${redact(result.error)}\n` };
+  }
+  return {
+    exitCode: result.exitCode,
+    stdout: `${result.stdout.join('\n')}\n`,
     stderr: ''
   };
 }
@@ -1004,6 +1060,9 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
     if (matched.name === 'auth test') {
       return routeAuthTest(context);
     }
+    if (matched.name === 'auth keepass-read') {
+      return routeKeepassRead(context);
+    }
     if (matched.name === 'doctor' && context.doctorInputs !== undefined) {
       return runDoctor(context.doctorInputs);
     }
@@ -1047,7 +1106,7 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
       return routeTrust('list', context);
     }
     if (matched.name === 'trust verify <package>') {
-      return routeTrust('verify', context);
+      return routeTrust('list', context);
     }
     if (matched.name === 'trust apply <package>') {
       return routeTrust('apply', context);

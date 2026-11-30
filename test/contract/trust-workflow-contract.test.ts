@@ -26,7 +26,7 @@ test('trust command catalog entries keep FR-19 shapes and risk classes', () => {
   assert.equal(byId.get('npm-trust-apply')?.auth, 'native-oidc');
   assert.equal(byId.get('npm-trust-revoke')?.riskClass, 'destructive');
   assert.equal(byId.get('npm-trust-list')?.riskClass, 'read-only');
-  assert.equal(byId.get('npm-trust-verify')?.riskClass, 'read-only');
+  assert.equal(byId.has('npm-trust-verify'), false);
   for (const entry of trustEntries) {
     assert.match(entry.upstreamSourceRef, /https:\/\/docs\.npmjs\.com\//);
   }

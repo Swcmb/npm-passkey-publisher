@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Repeatable delivery baseline. Static gate runner only: no registry writes,
+# no tokens, no releases, no real npm/browser/Registry challenges.
+name: CI
+
+on:
+  push:
+    branches: [main, 'feat/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+# Cancel superseded runs on the same ref to keep the baseline cheap and repeatable.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      # Both hosted runners may ship Chrome or Edge; keep the gate hermetic on
+      # every OS. Expected skip reason is EXPLICIT_SKIP.
+      NPM_PASSKEY_SKIP_REAL_BROWSER: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.2'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm run test:unit
+
+      - name: Contract tests
+        run: npm run test:contract
+
+      - name: Integration tests (real-browser ceremony configured to skip)
+        run: npm run test:integration
+
+      - name: Security tests
+        run: npm run test:security
+
+      - name: WebAuthn contract tests
+        run: npm run test:webauthn:contract
+
+      - name: Phase-gate tests
+        run: npm run test:phase-gates
+
+      - name: E2E tests
+        run: npm run test:e2e
+
+      - name: License check
+        run: npm run check:license
+
+      - name: Public-file hygiene check
+        run: npm run check:public-hygiene

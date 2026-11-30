@@ -14,13 +14,13 @@
 | `PENDING` | Required evidence has not been collected. It is not a pass. |
 | `BLOCKED` | A prerequisite is absent; dependent capability must remain disabled. |
 
-The reference environment recorded in README is Windows 11 x64, Node.js v24.22.2, and npm 11.19.1. KeePassXC CLI, browser WebAuthn, Playwright, live npm authentication, Registry writes, and OIDC execution remain unverified.
+The reference environment recorded in README is Windows 11 x64, Node.js v24.22.2, and npm 11.19.1. A real local KeePassXC CLI keyfile-only read against an isolated KDBX is integration-tested; the password-bearing unlock path remains BLOCKED/out of scope. Browser WebAuthn, Playwright, live npm authentication, Registry writes, and OIDC execution remain unverified/PENDING.
 
 ## Overall status
 
 | Phase | Scope | Local / contract status | Real-service status |
 | --- | --- | --- | --- |
-| 1 | Environment Inspector | Implemented and contract-tested | PENDING: external component probes and compatibility evidence |
+| 1 | Environment Inspector | Implemented and contract-tested; opt-in bounded local version probes are Integration-tested on the reference Windows host (`P1-doctor-probe-local` PASS) | PENDING: real npm identity/challenge evidence and compatibility evidence |
 | 2 | Headless WebAuthn PoC | Validation bridge contracts exist; automation disabled | BLOCKED / PENDING: real npm WebAuthn ceremony |
 | 3 | npm Auth Broker | Provider inventory, fail-closed routing, injected adapter contracts | PENDING: real KeePassXC, npm process and interactive challenge |
 | 4 | Command Catalog + Batch Engine | Catalog, manifest planner, durable local scheduler state, reconciliation contracts | PENDING: actual operation executor and Registry reconciliation |
@@ -98,7 +98,7 @@ Implemented:
 
 Missing:
 
-- Real KeePassXC CLI execution and secure KDBX unlock.
+- Password-bearing KDBX unlock through a secure stdin/prompt path (keyfile-only local CLI/KDBX read is integration-tested; the password path is BLOCKED/out of scope for Task 6).
 - Real credential retrieval through an explicit supported integration path.
 - Native npm process creation with TTY/PTY or ConPTY preservation.
 - npm browser launcher integration and actual interactive challenge handling.
@@ -202,13 +202,13 @@ Current catalog truth:
 
 - 44 visible CLI command shapes are documented in README and compared with generated help.
 - The visible command registry includes available, planned and unsupported shapes; availability describes only the declared local/recording boundary.
-- The managed npm execution catalog currently has three supported contract-tested shapes and 21 unsupported shapes.
+- The managed npm execution catalog declares 23 entries with 24 exact shapes: three entries are supported for contract execution and 20 are unsupported (the trust apply entry declares two concrete shapes).
 - Hidden aliases are intentionally omitted from canonical help.
 - No public command currently performs a real authenticated npm Registry write.
 
 Additional missing release gates:
 
-- Add GitHub Actions CI; the current repository tree does not contain .github/workflows.
+- Extend the existing Linux/Windows CI workflow with real-service gates; the current workflow runs only the local gate.
 - Add a package bin entry and define whether/when the package becomes publishable; package.json currently has private: true.
 - Add an installation/upgrade/release test.
 - Run real integration coverage on supported OS and tool versions.

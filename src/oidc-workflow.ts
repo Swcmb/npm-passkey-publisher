@@ -73,6 +73,7 @@ export interface GeneratedWorkflowMetadata {
   readonly permissions: Readonly<Record<'contents' | 'id-token', string>>;
   readonly oidcMode: 'native-npm-oidc';
   readonly publishCommand: string;
+  readonly publishMode: 'stage-only';
   readonly persistentWriteToken: false;
   readonly realOidcPublishGate: typeof REAL_OIDC_PUBLISH_GATE;
 }
@@ -273,8 +274,8 @@ export function generateOidcWorkflow(input: OidcWorkflowInput): GenerateOidcWork
   const registryScope = typeof rawScope === 'string' ? rawScope : '';
 
   const publishCommand = registryScope.length > 0
-    ? 'npm publish --provenance --access public'
-    : 'npm publish --provenance';
+    ? 'npm stage publish --provenance --access public'
+    : 'npm stage publish --provenance';
 
   const yaml = buildYaml(packageName, trigger, reviewedActions, registryScope, publishCommand);
 
@@ -288,6 +289,7 @@ export function generateOidcWorkflow(input: OidcWorkflowInput): GenerateOidcWork
     permissions: { contents: 'read', 'id-token': 'write' },
     oidcMode: 'native-npm-oidc',
     publishCommand,
+    publishMode: 'stage-only',
     persistentWriteToken: false,
     realOidcPublishGate: REAL_OIDC_PUBLISH_GATE
   };
@@ -413,13 +415,18 @@ function checkSecrets(text: string): PolicyCheckItem | { field: string; detail: 
 }
 
 function checkPublishStep(text: string): PolicyCheckItem | { field: string; detail: string } {
-  const occurrences = lineMatches(text, /npm publish\b([^\n]*)/g);
+  // Stage-only templates must never carry a direct publish, even alongside a
+  // valid Stage step: direct publish is a separate explicit opt-in.
+  if (lineMatches(text, /\bnpm\s+publish\b/g).length > 0) {
+    return { field: 'publishStep', detail: 'field=publishStep: direct npm publish is forbidden in a stage-only template; use npm stage publish --provenance' };
+  }
+  const occurrences = lineMatches(text, /\bnpm\s+stage\s+publish\b([^\n]*)/g);
   if (occurrences.length === 0) {
-    return { field: 'publishStep', detail: 'field=publishStep: no npm publish step found; the Stage publish step via native npm OIDC is required' };
+    return { field: 'publishStep', detail: 'field=publishStep: no npm stage publish step found; the Stage publish step via native npm OIDC is required' };
   }
   for (const match of occurrences) {
     if (!(match[1] ?? '').includes('--provenance')) {
-      return { field: 'publishStep', detail: 'field=publishStep: npm publish without --provenance is forbidden; native npm OIDC requires provenance' };
+      return { field: 'publishStep', detail: 'field=publishStep: npm stage publish without --provenance is forbidden; native npm OIDC requires provenance' };
     }
   }
   return { id: 'publishStep', field: 'publishStep', status: 'pass' };

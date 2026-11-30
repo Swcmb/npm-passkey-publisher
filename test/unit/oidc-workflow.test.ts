@@ -74,10 +74,28 @@ test('yaml permissions are exactly contents: read and id-token: write', () => {
 
 test('publish step uses native npm OIDC with provenance and no token secrets', () => {
   const yaml = mustGenerate(VALID_INPUT).yaml;
-  assert.match(yaml, /npm publish --provenance/);
+  assert.match(yaml, /npm stage publish --provenance/);
+  assert.doesNotMatch(yaml, /\bnpm publish\b/);
   assert.ok(!yaml.includes('NPM_TOKEN'));
   assert.ok(!yaml.includes('NODE_AUTH_TOKEN'));
   assert.ok(!yaml.includes('${{ secrets.'));
+});
+
+test('stage-only template never emits direct npm publish', () => {
+  const result = generateOidcWorkflow(VALID_INPUT);
+  assert.ok(result.ok);
+  assert.match(result.workflow.yaml, /npm stage publish --provenance/);
+  assert.doesNotMatch(result.workflow.yaml, /npm publish --provenance/);
+  assert.doesNotMatch(result.workflow.yaml, /\bnpm publish\b/);
+  assert.equal(result.workflow.metadata.publishMode, 'stage-only');
+});
+
+test('scoped package emits stage publish with --access public', () => {
+  const result = generateOidcWorkflow(VALID_INPUT);
+  assert.ok(result.ok);
+  assert.match(result.workflow.yaml, /npm stage publish --provenance --access public/);
+  assert.equal(result.workflow.metadata.publishCommand, 'npm stage publish --provenance --access public');
+  assert.equal(result.workflow.metadata.publishMode, 'stage-only');
 });
 
 test('every third-party action ref is a reviewed full 40-hex SHA from the caller table', () => {
@@ -99,7 +117,8 @@ test('metadata records the reviewed SHA table, scope, and publish command', () =
   const metadata = mustGenerate(VALID_INPUT).metadata;
   assert.deepEqual(metadata.reviewedActions, REVIEWED_ACTIONS);
   assert.equal(metadata.registryScope, '@example-scope');
-  assert.equal(metadata.publishCommand, 'npm publish --provenance --access public');
+  assert.equal(metadata.publishCommand, 'npm stage publish --provenance --access public');
+  assert.equal(metadata.publishMode, 'stage-only');
   assert.equal(metadata.persistentWriteToken, false);
   assert.equal(metadata.oidcMode, 'native-npm-oidc');
 });
@@ -123,8 +142,10 @@ test('no output claims a real OIDC publish succeeded', () => {
 
 test('unscoped package omits --access public', () => {
   const workflow = mustGenerate(VALID_ACTIONS_ONLY);
-  assert.equal(workflow.metadata.publishCommand, 'npm publish --provenance');
-  assert.match(workflow.yaml, /npm publish --provenance/);
+  assert.equal(workflow.metadata.publishCommand, 'npm stage publish --provenance');
+  assert.match(workflow.yaml, /npm stage publish --provenance/);
+  assert.doesNotMatch(workflow.yaml, /--access public/);
+  assert.equal(workflow.metadata.publishMode, 'stage-only');
 });
 
 test('empty packageName fails closed naming the field', () => {

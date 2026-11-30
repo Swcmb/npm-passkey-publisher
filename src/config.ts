@@ -16,6 +16,10 @@ export interface Config {
   publishMode: string;
   trustPermission: string;
   writeConcurrency: number;
+  /** Opt-in enablement gate for the real keyfile-only KeePassXC CLI read. Absence means off. */
+  keepassRealAdapter?: boolean;
+  /** Opt-in doctor probe boundary; omission means offline. */
+  probeMode?: 'offline' | 'local';
 }
 
 export type ConfigRead = (path: string) => string | undefined;
@@ -31,7 +35,9 @@ const CONFIG_FIELD_ORDER = [
   'providerPreference',
   'publishMode',
   'trustPermission',
-  'writeConcurrency'
+  'writeConcurrency',
+  'keepassRealAdapter',
+  'probeMode'
 ] as const;
 
 /** Serialize a validated config in the FR-C2 field order only. */
@@ -56,7 +62,9 @@ const ALLOWED_KEYS = new Set([
   'providerPreference',
   'publishMode',
   'trustPermission',
-  'writeConcurrency'
+  'writeConcurrency',
+  'keepassRealAdapter',
+  'probeMode'
 ]);
 
 const SECRET_KEY_PATTERN = /(password|passwd|token|otp|privatekey|secret|cookie|assertion|credential|apikey|accesstoken|refreshtoken|bearer)/i;
@@ -67,7 +75,8 @@ const ENUMS: Record<string, readonly string[]> = {
   profilePolicy: ['managed', 'isolated'],
   providerPreference: ['passkey', 'external'],
   publishMode: ['stage', 'direct'],
-  trustPermission: ['stage-only', 'publish']
+  trustPermission: ['stage-only', 'publish'],
+  probeMode: ['offline', 'local']
 };
 
 const DEFAULTS = Object.freeze({
@@ -190,6 +199,9 @@ function validateObject(value: unknown): ConfigResult {
       value[field] = DEFAULTS[field as keyof typeof DEFAULTS];
     }
     const enumValue = value[field];
+    // probeMode is optional: omission means offline and must stay undefined so
+    // serialized configs for existing files remain byte-identical.
+    if (field === 'probeMode' && enumValue === undefined) continue;
     if (typeof enumValue !== 'string' || !allowed.includes(enumValue)) {
       return failure(
         EXIT_CODES.usageError,
@@ -203,6 +215,12 @@ function validateObject(value: unknown): ConfigResult {
   }
   if (value.writeConcurrency !== 1) {
     return failure(EXIT_CODES.usageError, 'CONFIG INVALID: field=writeConcurrency must equal 1');
+  }
+
+  // Explicit opt-in only. Absence is off and must not change serialized bytes;
+  // every present-but-non-boolean value is a usage error (never coerced to true).
+  if (value.keepassRealAdapter !== undefined && typeof value.keepassRealAdapter !== 'boolean') {
+    return failure(EXIT_CODES.usageError, 'CONFIG INVALID: field=keepassRealAdapter must be a boolean');
   }
 
   if (value.publishMode === 'direct' && value.trustPermission === 'publish') {

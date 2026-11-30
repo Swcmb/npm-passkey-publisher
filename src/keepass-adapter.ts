@@ -24,6 +24,7 @@ export interface KeepassRoot {
   cliPath: string;
   databasePath: string;
   entryReference: string;
+  keyfilePath?: string;
 }
 
 export interface KeepassCliCall {
@@ -94,9 +95,30 @@ const SECRET_ARG_NAMES = new Set([
 const SECRET_ENV_PATTERN = /^(?:KEEPASSXC_(?:PASSWORD|PASSWD|PW|PASSPHRASE)|KPEX_(?:UNLOCK_SECRET|PASSWORD|PASSWD|PW|PASSPHRASE|OTP|TOKEN)|.*(?:PASSWORD|PASSWD|PASSPHRASE|SECRET|TOKEN))$/i;
 
 const ALLOWED_ARGV = new Set([
-  '--version', '-v', 'version',
-  'show', '--no-interactive', '--attributes', '--notes', '--username', '--url'
+  '--version', '-v',
+  'show',
+  '-k', '--key-file', '--no-password',
+  '-a', '--attributes',
+  '-q', '--quiet'
 ]);
+
+// KeePassXC `show -a <name>` prints the named attribute in clear text, even without -s.
+// redact() only masks known secret formats, not an arbitrary database password, so this
+// denylist is the enforced guard and must run before any CLI call is created.
+const PROTECTED_ATTRIBUTE_NAMES = new Set([
+  'password', 'passphrase', 'secret', 'token', 'credential', 'credentials',
+  'private key', 'private-key', 'privatekey', 'totp secret', 'otp secret'
+]);
+
+const LOGICAL_ATTRIBUTE_NAMES: Readonly<Record<string, string>> = Object.freeze({
+  username: 'UserName',
+  url: 'URL',
+  notes: 'Notes'
+});
+
+function resolveAttributeName(attribute: string): string {
+  return LOGICAL_ATTRIBUTE_NAMES[attribute.toLowerCase()] ?? attribute;
+}
 
 const DEFAULT_VERIFIED = Object.freeze({
   version: true,
@@ -151,6 +173,20 @@ export function createKeepassAdapter(options: KeepassAdapterOptions = {}): Keepa
         || request.unverifiedReadonlyExperiment === true;
       const argv = request.argv ?? [];
       const env = request.env ?? {};
+      const keyfilePath = request.root.keyfilePath;
+      const readsAttribute = operation === 'totp'
+        || operation === 'protected-attribute'
+        || request.attribute !== undefined;
+      const resolvedAttribute = readsAttribute
+        ? resolveAttributeName(request.attribute ?? (operation === 'totp' ? 'Totp' : 'Title'))
+        : undefined;
+      if (resolvedAttribute !== undefined && PROTECTED_ATTRIBUTE_NAMES.has(resolvedAttribute.toLowerCase())) {
+        return failure(
+          operation,
+          EXIT_CODES.policyBlock,
+          'KEEPASS REJECTED: protected attribute read is prohibited'
+        );
+      }
 
       if (argv.some((arg) => hasSecretArg(arg) || containsSecret(arg))) {
         return failure(
@@ -183,7 +219,7 @@ export function createKeepassAdapter(options: KeepassAdapterOptions = {}): Keepa
         );
       }
 
-      if (operation !== 'version' && !request.securePrompt) {
+      if (operation !== 'version' && !keyfilePath && !request.securePrompt) {
         return failure(
           operation,
           EXIT_CODES.userActionRequired,
@@ -237,19 +273,23 @@ export function createKeepassAdapter(options: KeepassAdapterOptions = {}): Keepa
           );
         }
 
-        secret = request.securePrompt?.();
-        if (!secret) {
-          return failure(
-            operation,
-            EXIT_CODES.userActionRequired,
-            'KEEPASS NEEDS_USER_ACTION: secure interactive prompt did not return an unlock secret'
-          );
+        if (!keyfilePath) {
+          secret = request.securePrompt?.();
+          if (!secret) {
+            return failure(
+              operation,
+              EXIT_CODES.userActionRequired,
+              'KEEPASS NEEDS_USER_ACTION: secure interactive prompt did not return an unlock secret'
+            );
+          }
         }
 
-        const showArgv = ['show', '--no-interactive'];
-        if (operation === 'totp' || operation === 'protected-attribute') {
-          const attribute = request.attribute ?? (operation === 'totp' ? 'Totp' : 'Title');
-          showArgv.push('--attributes', attribute);
+        const showArgv = ['show'];
+        if (keyfilePath) {
+          showArgv.push('-k', keyfilePath, '--no-password');
+        }
+        if (resolvedAttribute !== undefined) {
+          showArgv.push('-a', resolvedAttribute);
         }
         showArgv.push(request.root.databasePath, request.root.entryReference);
 

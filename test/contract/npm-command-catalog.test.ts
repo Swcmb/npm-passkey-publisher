@@ -47,6 +47,9 @@ function concreteArgs(shape: readonly string[]): string[] {
     if (part === '<org>') return 'npm-passkey';
     if (part === '<repository>') return 'owner-repo';
     if (part === '<workflow>') return 'publish-yml';
+    if (part === '<f>') return 'oidc-template.json';
+    if (part === '<r>') return 'owner/repo';
+    if (part === '<trust-id>') return 'trust-1';
     return part;
   });
 }
@@ -158,14 +161,14 @@ test('unimplemented command families are declared and cannot resolve for managed
     ['dist-tag', 'add', '<package>@<version>', '<tag>'],
     ['access', 'set', 'public', '<package>'],
     ['stage', 'list'],
-    ['stage', 'inspect', '<stage-id>'],
+    ['stage', 'view', '<stage-id>'],
     ['stage', 'approve', '<stage-id>'],
     ['stage', 'reject', '<stage-id>'],
     ['stage', 'download', '<stage-id>'],
-    ['trust', 'apply', '<package>', '<repository>', '<workflow>'],
+    ['trust', 'github', '--file', '<f>', '--repository', '<r>', '--allow-stage-publish'],
+    ['trust', 'github', '<package>', '--file', '<f>', '--repository', '<r>', '--allow-stage-publish'],
     ['trust', 'list'],
-    ['trust', 'verify', '<package>'],
-    ['trust', 'revoke', '<package>'],
+    ['trust', 'revoke', '<package>', '--id', '<trust-id>'],
     ['team', 'create', '<team>'],
     ['org', 'members', 'ls', '<org>'],
     ['token', 'list'],
@@ -184,12 +187,12 @@ test('unimplemented command families are declared and cannot resolve for managed
     assert.equal(findManagedNpmCommand(args), undefined, shape.join(' '));
     assertManagedExecRejected(args, shape.join(' '));
   }
-  assert.ok(unsupportedIds.size >= 21);
+  assert.equal(unsupportedIds.size, 20);
 });
 
 test('managed execution rejects every unsupported catalog entry before runner creation', () => {
   const unsupported = NPM_COMMAND_CATALOG.filter((entry) => entry.status === 'unsupported');
-  assert.equal(unsupported.length, 21);
+  assert.equal(unsupported.length, 20);
   for (const entry of unsupported) {
     const shape = entry.shapes[0];
     assert.ok(shape, entry.id);
@@ -199,8 +202,8 @@ test('managed execution rejects every unsupported catalog entry before runner cr
 
 test('named unsupported boundaries remain blocked in managed mode', () => {
   assertManagedExecRejected(['publish'], 'npm-publish');
-  assertManagedExecRejected(['trust', 'apply', 'pkg', 'owner/repo', '.github/workflows/publish.yml'], 'npm-trust-apply');
-  assertManagedExecRejected(['trust', 'revoke', 'pkg'], 'npm-trust-revoke');
+  assertManagedExecRejected(['trust', 'github', '--file', 'oidc-template.json', '--repository', 'owner/repo', '--allow-stage-publish'], 'npm-trust-apply');
+  assertManagedExecRejected(['trust', 'revoke', 'pkg', '--id', 'trust-1'], 'npm-trust-revoke');
 });
 
 test('catalog makes no universal coverage claim', () => {
@@ -208,6 +211,29 @@ test('catalog makes no universal coverage claim', () => {
   assert.ok(!/universal (?:npm )?command coverage/i.test(source));
   assert.ok(!/all npm commands/i.test(source));
   assert.match(source, /no universal-coverage claim/i);
+});
+
+test('stage inspect uses the real npm stage view shape', () => {
+  const entry = NPM_COMMAND_CATALOG.find((item) => item.id === 'npm-stage-inspect');
+  assert.deepEqual(entry?.shapes[0], ['stage', 'view', '<stage-id>']);
+});
+
+test('catalog contains no fabricated trust verify subcommand', () => {
+  assert.equal(NPM_COMMAND_CATALOG.some((entry) => entry.shapes.some((shape) => shape[0] === 'trust' && shape[1] === 'verify')), false);
+});
+
+test('trust revoke requires an id argument', () => {
+  const entry = NPM_COMMAND_CATALOG.find((item) => item.id === 'npm-trust-revoke');
+  assert.ok(entry?.shapes[0]?.includes('--id'));
+});
+
+test('trust apply uses the real github shape with stage-only opt-in', () => {
+  const entry = NPM_COMMAND_CATALOG.find((item) => item.id === 'npm-trust-apply');
+  assert.deepEqual(entry?.shapes, [
+    ['trust', 'github', '--file', '<f>', '--repository', '<r>', '--allow-stage-publish'],
+    ['trust', 'github', '<package>', '--file', '<f>', '--repository', '<r>', '--allow-stage-publish']
+  ]);
+  assert.equal(entry?.shapes.some((shape) => shape.includes('--allow-publish')), false);
 });
 
 test('manual-only pass-through is a separate confirmed gate, not an auto-executing catalog entry', () => {

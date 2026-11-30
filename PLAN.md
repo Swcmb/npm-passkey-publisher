@@ -1,0 +1,255 @@
+# PLAN.md — Unified Integration Progress Ledger
+
+> Current branch: `integration/unified` (from `ci-baseline` @ `83e5b0e`, merging `feat/production-integration` @ `4702890`)
+> Integrated lines: stacked auth/WebAuthn/CI/Doctor line (#11→#18) + `feat/production-integration` line (#10)
+> Specs: `project-context/specs/production-implementation-spec.md`, plus per-task specs linked below
+> Last updated: 2026-11-30
+>
+> This ledger preserves the historical records of both development lines. PR #9 is the only merged PR;
+> all other PR numbers below remain OPEN at the time of writing. Superseded duplicates are marked explicitly.
+
+## Environment baseline (verified, real observations)
+| Item | Value |
+|---|---|
+| Node | v24.22.2 at `D:/ProgramFiles/node24/node-v24.22.2-win-x64` (prepend to PATH) |
+| npm | 11.19.1 |
+| keepassxc-cli | 2.8.0 (real; `--version` observed) |
+| Test KDBX | `D:/npm-passkey-test-resources/npm-passkey-test.kdbx` + `test-db.keyfile`, entry `npm-test-placeholder` (keyfile-only, no master password) |
+| Real read (observed) | `show -k <keyfile> --no-password <db> <entry>` → summary; `-a Username -a URL` → `test-user` / `https://registry.npmjs.org` |
+| Fabricated arg | `--no-interactive` is NOT accepted by real `show`; must be removed |
+| Public CLI | no KeePassXC caller today; adapter used only in tests via injected strict fake (stdin forbidden) |
+
+## Tasks (SDD)
+### K1 — Correct argv shape + allowlist — DONE
+- [x] Remove `--no-interactive`; add `-k/--key-file`, `--no-password`, `-a/--attributes`, `-q/--quiet`; route field reads through `-a <name>`.
+- [x] Contract tests assert exact real shapes + reject fabricated token.
+- Commit: `970f580` · Push: done · Review: Approved (0 Critical/0 High/0 Medium, controller diff review)
+- Verified: contract 185/185, security 162/162, lint OK, typecheck OK.
+
+### K2 — Real runner + enablement gate — DONE (review APPROVED)
+- [x] Real `KeepassCliRunner`: `execFileSync`, timeout, `windowsHide`, no `shell:true`, redaction, `env:{}`.
+- [x] Opt-in enablement switch; default stays contract/recording; no fake flipped to default; fail-closed.
+- [x] Public CLI caller behind gate (`auth keepass-read`, registered `hidden: true` to satisfy docs-truth; 6 existing hidden precedents); security tests.
+- Commit: `c517439` · Push: done (`970f580..c517439`) · Review: independent review APPROVED (0 Critical/High/Medium); OCR PASS (Non-DSH Delegation Mode)
+- Verified: unit 348/348, security 169/169, contract 185/185, lint OK, typecheck OK.
+- Deviations from brief (both approved by controller after verification): (1) `hidden: true` needed for docs-truth; (2) allowlist backfilled 4 baseline-tracked files (PLAN.md, SDD plan, 2 specs) that were missing since `970f580` — C-16 reproduced as failing on baseline HEAD; no content changes to those files.
+
+### K3 — Integration + docs truth — DONE (review APPROVED)
+- [x] Real keyfile-only reads against isolated KDBX (version, summary, attribute); negatives: missing entry, wrong keyfile, protected attribute disabled.
+- [x] Evidence labels: real → `Integration-tested (real local CLI/KDBX)`; default → `Contract only`; Passkey/Registry/OIDC → `PENDING`.
+- [x] Update feature-status.md, README, allowlist; spec §6.2 removed fabricated `--no-interactive`.
+- Commit: `a33de10` · Push: done (`164e024..a33de10`) · Review: independent review APPROVED (0 blocking; 3 Low); OCR 0 reviewable (doc/test files excluded by defaults; host-agent + reviewer covered)
+- Verified: full 11-gate green — lint/typecheck OK; unit 348, contract 185, integration 25 (6 real K3 cases executed, 0 skip), security 169, webauthn:contract 9, phase-gates 4, e2e 47; check:license + check:public-hygiene OK. Graceful-skip bidirectional check: missing resources → 6 skip / exit 0.
+- K3 review Low findings: L1 fabricated `--notes`/`--username`/`--url` still in spec §6.2 → FIXED in `021146f`; L2 version hardcoded `2.8.0` (known, non-blocking); L3 adapter note understates real read (known, non-blocking, source file out of K3 scope).
+- Controller verified: docs-truth locked zones (README CLI commands + npm catalog tables) byte-identical to parent; allowlist missing=0/stale=0; 6 integration cases real CLI stderr observed.
+
+### Final fix — spec §6.2 remaining fabricated tokens — DONE
+- Commit: `021146f` · Push: done (`a33de10..021146f`) · contract re-verified 185/185 green.
+- Removed `--notes`/`--username`/`--url`; allowlist now real shapes `-k/--key-file`, `--no-password`, `-a/--attributes`, `-q/--quiet`; logical field names via `-a <name>`.
+
+## Deferred / blocked
+- stdin password path for password-bearing DB — out of scope (strict fake forbids stdin; no such DB in scope).
+- Passkey signing / browser integration — BLOCKED by user decision (manual confirm accepted).
+- npm PTY runner (Task 5), batch executor (7), Stage (8), Trust/OIDC (9), distribution (10) — separate branches/resources.
+
+## Verification log
+- 2026-11-29 · K1 · contract 185/185, security 162/162, lint OK, typecheck OK · commit `970f580` · review Approved
+- 2026-11-29 · K2 · unit 348/348, security 169/169, contract 185/185, lint OK, typecheck OK · commit `c517439` · Node v24.22.2 / npm 11.19.1 · independent review APPROVED (0 Critical/High/Medium) · OCR PASS (Non-DSH Delegation Mode)
+- 2026-11-29 · K3 · full 11-gate green (unit 348, contract 185, integration 25, security 169, webauthn 9, phase-gates 4, e2e 47, lint/typecheck/license/public-hygiene OK) · commit `a33de10` · independent review APPROVED · OCR 0 reviewable (all doc/test files, excluded by defaults; host-agent + reviewer covered)
+- 2026-11-29 · Final spec fix · contract 185/185 · commit `021146f` (removed remaining fabricated keepassxc-cli argv tokens)
+- 2026-11-29 · C-16 baseline check · `git ls-tree HEAD` vs baseline allowlist → 4 tracked files missing (PLAN.md, SDD plan, 2 specs); reproduced failure at `970f580`; fixed in K2 allowlist backfill.
+- 2026-11-29 · Task 6b TOTP Broker · spec round 1 FAIL → round 2 PASS; RED 3 files fail → GREEN 15/15 → full 11-gate chain exit 0 (unit 358, contract 193, integration 25+1 skip, security 179, webauthn 9, phase-gates 4, e2e 47, lint/typecheck/license/hygiene OK); OCR PASS · commit `091d65b` (local, not pushed).
+- 2026-11-29 · Whole-branch final review · READY TO MERGE (final-auditor, 0 Critical/High; 11-gate all green re-run). One Medium doc-consistency finding (phase-gates.md:17/:101 stale "KeePassXC unverified") → fixed in the follow-up commit below.
+- 2026-11-29 · Docs consistency fix · docs/phase-gates.md:17/:101 aligned to "keyfile-only local read integration-tested; password-bearing + real-service PENDING"; PLAN.md review statuses unified to APPROVED.
+- 2026-11-29 · Task 7a OTP injection · spec round 1 FAIL → round 2 PASS; RED 3 files fail → GREEN 19/19 → full 11-gate chain exit 0 (unit 364, contract 196, integration 25+1 skip, security 189, webauthn 9, phase-gates 4, e2e 47, lint/typecheck/license/hygiene OK); OCR PASS (Non-DSH Delegation Mode; 2 genuine reviewables, 2 self-review fixes applied then gate re-run; 0 Critical/High/Medium/Low) · evidence `.superpowers/sdd/cce/review-task7a-otp-injection.txt`.
+
+- 2026-11-30 · Unified integration hosted CI · run `46288869713` completed/**success** — `gates (ubuntu-latest)` +
+  `gates (windows-latest)` both success, 15/15 steps each, headSha `1c172db`; PR #19 OPEN. Static-gate evidence
+  only; no real-service claim.
+
+## Task 5 — npm PTY runner (separate branch, merged into Broker line)
+- Branch: `agent/task-5-npm-pty-runner` (from `origin/main` @ `a841b70`); cherry-picked into `agent/task-6-auth-broker-totp` as `3966be7`.
+- Spec: `project-context/specs/npm-pty-runner-spec.md`; plan: `docs/superpowers/plans/2026-11-29-npm-pty-runner.md`.
+- Deliverable: opt-in `createRealNpmPtyRunner` (node-pty, Worker + Atomics, argv-array/no-shell, env allowlist, timeout/kill, ANSI strip, redaction). Public CLI default remains the recording edge.
+- Verified: full 11-gate green; opt-in real local `npm --version` PTY test passes under `NPM_PASSKEY_REAL_PTY_INTEGRATION=1`.
+- Review: OCR PASS (Non-DSH Delegation Mode; MEDIUM timeout/orphan + LOW unused parentPort found and fixed).
+- Commit: `9e65158` · Push: done (`agent/task-5-npm-pty-runner` remote verified) · PR: #12 OPEN (base `main`, not merged).
+
+## Task 6b — Authentication Broker: KeePassXC TOTP Provider (completed)
+- Branch: `agent/task-6-auth-broker-totp` (from `feat/keepass-real-adapter` @ `8083e4a` + cherry-picked Task 5 @ `3966be7`); base gate verified green.
+- Spec: `project-context/specs/auth-broker-totp-spec.md` — independent review round 1 FAIL (2 Critical + 5 High) → all resolved → round 2 VERDICT PASS; 2 non-blocking Low also fixed.
+- Plan: `docs/superpowers/plans/2026-11-29-auth-broker-totp.md`.
+- Deliverable: `src/auth-broker.ts` — real RFC 6238 (HMAC-SHA1/256/512 via node:crypto, strict base32 decode, RFC 4226 dynamic truncation), KeePassXC→TOTP code provider with dual fail-closed gates (`verifiedTotp` + adapter's own `verifiedOperations.totp`), `asRouteDependency()` plugs into `challenge-router` without changing it, `safeReason()` secret hygiene.
+- RED: 3 new test files failed with ERR_MODULE_NOT_FOUND (module missing). GREEN: 15/15 targeted tests pass (6 RFC 6238 Appendix B vectors, dual gates, secret sentinels).
+- Full 11-gate: chain exit 0 — lint/typecheck OK; unit 358/358; contract 193/193; integration 25 pass + 1 opt-in skip; security 179/179; webauthn:contract 9/9; phase-gates 4/4; e2e 47/47; check:license + check:public-hygiene OK (6 new files staged; allowlist missing=0/stale=0).
+- OCR: PASS (Non-DSH Delegation Mode; 1 genuine reviewable `src/auth-broker.ts`; 0 Critical/High/Medium/Low). Evidence: `.superpowers/sdd/cce/review-task6b-auth-broker.txt`.
+- Truth labels: this boundary = `Real TOTP credential-to-code computation boundary (contract/unit/security tested; real-cli TOTP read PENDING)`; live npm 2FA challenge / PTY stdin injection / WebAuthn / Registry writes = `PENDING`.
+- Commit: `091d65b` (local, not pushed) · Push: PENDING · PR: none (external writes require explicit authorization).
+- Next deferred task: PTY stdin writer + npm-output OTP challenge detector (live npm 2FA ceremony), then Passkey/WebAuthn bridge.
+
+## Task 7a — npm OTP injection bridge (current)
+- Branch: `agent/task-7-npm-otp-injection` (from `agent/task-6-auth-broker-totp` @ `d517b4a`); base gate verified green (lint/typecheck).
+- Spec: `project-context/specs/npm-otp-injection-spec.md` — independent review round 1 FAIL (2 Critical: worker did not publish output before META_OTP_SEEN, echoed code into stdout; 4 High) → all resolved → round 2 PASS; round-2 Medium/Low (bare-otp detector contradiction, exported layout, CODE_LEN/READY store order, onExit final publish, terminate-once) resolved.
+- Plan: `docs/superpowers/plans/2026-11-29-npm-otp-injection.md`.
+- Deliverable: `src/npm-otp-injection.ts` — exported `OTP_SAB_LAYOUT` (8-Int32 header + 1 MiB output + 64 B code area), `defaultOtpPromptDetector`, `scrubCode`, `createNpmOtpInjectionRunner`. Eval'd worker publishes raw output + META_LEN on every chunk, built-in regex sets META_OTP_SEEN, setInterval polls CODE_READY and writes one code to PTY stdin; main thread uses short-slice `Atomics.wait`, requires TWO independent gates, reads the broker source once on the main thread, stores CODE_LEN before CODE_READY, fails closed on absent opt-in/unsafe options/source failure, scrubs the exact code and zeroes the code area on DONE/ERROR/timeout.
+- RED: 3 new test files (unit/contract/security) failed with ERR_MODULE_NOT_FOUND. GREEN: 19/19 targeted tests pass via a real-thread scripted fake worker (`test/fakes/strict-otp-worker.ts`) that captures `term.write()` and drives the SAB protocol.
+- Full 11-gate: chain exit 0 — lint/typecheck OK; unit 364/364; contract 196/196; integration 25 pass + 1 opt-in skip; security 189/189; webauthn:contract 9/9; phase-gates 4/4; e2e 47/47; check:license + check:public-hygiene OK (7 new files staged; allowlist missing=0/stale=0).
+- Truth labels: this boundary = `Real npm PTY OTP-injection integration boundary (contract/unit/security tested; live npm 2FA ceremony PENDING; npm prompt text and term.write contract-only assumptions)`; live npm prompt observation / 2FA ceremony / WebAuthn / Registry writes = `PENDING`.
+- Commit: `7b5d3f4` + `f9d17d6`. Push: done (remote HEAD `f9d17d6bdcf89361e73ed8de4e049dbb2c976173`). PR: #14 OPEN (base `agent/task-6-auth-broker-totp`, https://github.com/Swcmb/npm-passkey-publisher/pull/14, not merged).
+- Next deferred: live npm 2FA ceremony with a real account/prompt and explicit authorization; public CLI/production wiring of the broker automation flags; Passkey/WebAuthn bridge.
+
+## Direction correction — passkey-only npm accounts (2026-11-29)
+- Verified from npm/cli `lib/utils/auth.js` and npm/npm-profile `lib/index.js`: an npm account that has registered a passkey/security key gets a Web OTP challenge — `err.code === 'EOTP'` with `authUrl` + `doneUrl`; `webAuthOpener` opens `authUrl` and polls `doneUrl` for a `token`, which npm retries as `otp`. It is NOT a six-digit TOTP.
+- Consequence: Task 6b TOTP provider and Task 7a OTP-injection bridge remain valid code boundaries but do NOT satisfy a passkey-only account's live publish 2FA. Do not wire them into that path. This correction was triggered by the user statement "npm只支持通行密钥" and supersedes the earlier plan to write a `Totp` KeePassXC attribute.
+- User decisions: proceed with a WebAuthn headless PoC; accept manual confirmation for KeePassXC passkey (no silent GUI automation); never present contract/fake results as real WebAuthn/npm acceptance.
+
+## Task 8 — WebAuthn headless PoC (current)
+- Branch: `agent/task-8-webauthn-headless-poc` (from `agent/task-7-npm-otp-injection` @ `3afa434`); base 11-gate verified green.
+- Spec: `project-context/specs/webauthn-headless-poc-spec.md` — independent review round 1 **不通过** (4 High: redact() cannot mask URL/PEM, unverified KeePassXC PEM format hardened as a rule, replay TOCTOU + optional seenChallenges fail-open, feature gate "byte-equal" on object + omission fail-open) → all resolved → round 2 **条件通过** (2 Medium + 2 Low) → all resolved → round 3 **VERDICT: PASS**.
+- Plan: `docs/superpowers/plans/2026-11-29-webauthn-headless-poc.md`.
+- Deliverable: `src/webauthn-headless-poc.ts` — injectable boundary: `parseLauncherInvocation` (shell-appended URL, npm-origin allowlist, https-only, userinfo rejection, fixed-enum reasons), `observeWebOtpChallenge` (EOTP `authUrl`/`doneUrl` pair validation, normalized distinctness, no polling reimplementation), `adaptPasskeyCredential` (PEM→base64url in-memory, PKCS#8 + SEC1→PKCS#8, SPKI derivation, fixed-enum reasons, rpId gate), and `runHeadlessCeremony` (async, immutable feature gate default-safe, atomic replay add before first await, async timeout-bounded manual gate, injected headless browser, cleanup-error override, decision→exitCode map). No Playwright dependency; no public CLI/help/catalog change; `runNpmExec` flags unchanged.
+- Verified upstream facts from official source: `otplease` TTY requirement + EOTP `authUrl`/`doneUrl`; `webAuthOpener` parallel open + doneUrl polling (200→token, 202→retry-after); `npm_config_browser` via `@npmcli/promise-spawn` `open()` shell-appends URL (not `%s`); Playwright Credentials `create()`/`install()` field shapes.
+- RED: 3 new test files (unit/contract/security) failed with ERR_MODULE_NOT_FOUND. GREEN: 40/40 targeted tests pass (unit 17, contract 13, security 10) with injected fake browser/gate/seen-set.
+- Full 11-gate: chain exit 0 — lint/typecheck OK; unit/contract/integration/security/webauthn:contract/phase-gates/e2e all exit 0; check:license + check:public-hygiene OK (6 new files + allowlist updated). Re-run after OCR fixes: 11 pass / 0 fail.
+- OCR gate: PASS — Non-DSH local `ocr` v1.14.4 Delegation Mode; `delegate preview` + `delegate rule` + host review of all 2 reviewable files (source reviewed twice, pre- and post-fix); evidence `.superpowers/sdd/cce/review-task8-webauthn-headless-poc.txt` (local-only, gitignored). Pass 1 found 1 High (raw exception text echoed credentialId/key/URL/token into `result.error`) + 3 Medium (supplied PEM keys decoded but not crypto-validated; unguarded `JSON.stringify(featureState)` could throw instead of failing closed; `gateEvaluated=false` reported after the gate ran). All four fixed with regression tests; pass 2 on final state: 0 Critical / 0 High / 0 Medium / 0 Low; all five probes fail closed.
+- Truth labels: launcher parsing / challenge observation / credential adaptation / ceremony orchestration = `Contract/unit/security tested with injected fakes`; real Playwright/Chromium + real npm WebAuthn challenge = `PENDING`; real KeePassXC passkey read = `BLOCKED (no passkey entry in test KDBX; user accepts manual confirmation)`; public CLI/production wiring = `PENDING`.
+- Commit: `38b37bf` (implementation) + `6fceef5` (PLAN hash record). Push: done — `origin/agent/task-8-webauthn-headless-poc` @ `6fceef51bbb4a27a4d1cc4fdce7ce2c8a6afcfc2` (SSH fallback after HTTPS connection reset). PR: #15 OPEN, base `agent/task-7-npm-otp-injection` (stacked), https://github.com/Swcmb/npm-passkey-publisher/pull/15 — created with explicit user authorization. Verified after commit: full 11-gate re-run 11 pass / 0 fail. PR #13 and #14 each received an explicit evidence-boundary comment: TOTP provider / stdin OTP injection are contract-only and NOT live 2FA for passkey-only npm accounts (Web OTP `authUrl`/`doneUrl` path). PRs #10-#15 all remain OPEN, none merged.
+- Next deferred: install Playwright with explicit authorization; observe a real npm `authUrl`/`doneUrl`; verify real KeePassXC passkey format; wire a public opt-in after the real gate; Registry writes / Stage / Trust / OIDC remain downstream.
+
+## Task 9 — Real headless WebAuthn factory (current)
+- 分支: `agent/task-9-playwright-real-webauthn`（基于 `agent/task-8-webauthn-headless-poc` @ `317d310`）；基线门禁已验证通过。
+- 用户明确约束: Playwright 内置到项目（或代为安装）；默认浏览器选 Edge；**不使用 Playwright bundled Chromium**，只用系统已安装的 Chrome 或 Edge。
+- 依赖: `playwright@^1.65.1` 写入 `dependencies`（动态导入、opt-in，公共 CLI 启动不加载），`package-lock.json` 同步更新。已停止 bundled Chromium 下载任务，确认 `chromium-1255` 未下载。
+- 交付物: `src/webauthn-playwright-real.ts` —— 实现 Task 8 的 `HeadlessBrowserFactory` 真实版本：`channel: 'chrome' | 'msedge'`（默认 `msedge`）、可选 `executablePath`、显式 `headless` + 隔离 profile、`credentials.create()/install()` + seed/install/navigate/close、`afterNavigate` hook（解决 WebAuthn 异步断言与 session 关闭竞态）；fail-closed，无公共 CLI 接线。
+- 真实浏览器集成测试: `test/integration/webauthn-playwright-real.integration.test.ts` —— 真实 Microsoft Edge 158 + Playwright Credentials 虚拟认证器产生真实 `navigator.credentials.get()` ECDSA P-256 断言，用 `node:crypto.verify('sha256', signedData, spkiKey, signature)` 验签通过，`runHeadlessCeremony` 在真实浏览器下达到 `contract-passed`。RP 页面通过 `page.route()` 离线伪造 —— 不是真实 npm challenge。
+- 修复记录: 签名字段应为 `assertion.response.signature`（非 `assertion.signature`）；`KeyObject` 无 `verify` 方法，改用 `node:crypto.verify`；ceremony 过早 close 页面导致断言读不到，新增 `afterNavigate` hook。
+- 验证: 全量 11-gate 两次运行均 11 pass / 0 fail（OCR 修复前后各一次）；test:integration 28 tests / 27 pass / 0 fail / 1 skip，两个真实 Edge 用例通过。
+- OCR: PASS — Non-DSH local `ocr` v1.14.4 Delegation Mode；pass 1 发现 1 Medium（`close()` 无 try/finally，context.close() 失败会跳过 browser.close() 导致浏览器进程泄漏）+ 1 Low（测试头注释误称 "REAL Chromium"，实际为系统 Edge 且用户明令禁止 Chromium），均修复；pass 2 最终状态 0 Critical / 0 High / 0 Medium / 0 Low。证据 `.superpowers/sdd/cce/review-task9-playwright-real.txt`（本地 gitignored）。
+- 证据边界: 真实 Edge WebAuthn 断言 = `Integration-tested`；真实 npm `authUrl`/`doneUrl`、真实 KeePassXC passkey read、公共 CLI opt-in wiring = `PENDING/BLOCKED`。不得把离线 RP 页面误称为真实 npm challenge。
+- Commit: `25faa1d`（实现：8 files，435 insertions / 10 deletions）+ `44fa536`（PLAN/OCR 回填）。Push: done — `origin/agent/task-9-playwright-real-webauthn` @ `44fa53655474bae1e1df352a85380fc90dd26075`（HTTPS 推送成功）。PR: #16 OPEN，base `agent/task-8-webauthn-headless-poc`（stacked），https://github.com/Swcmb/npm-passkey-publisher/pull/16。PRs #10–#16 均 OPEN，未合并。
+- Next deferred: 观察真实 npm `authUrl`/`doneUrl`、真实 KeePassXC passkey read、公共 opt-in 接线。
+
+## Task 10 — P0 CI baseline (current)
+- 分支: `ci-baseline`（基于 `origin/agent/task-9-playwright-real-webauthn` @ `9b2111a`，stacked；**非** PR #16 的 head 分支）。注意 `origin/main` @ a841b70 不含 Task 1–9 代码，故不能从 main 切分支。
+- 规格: `project-context/specs/ci-baseline-spec.md` — 独立审查 round 1 FAIL（6 High）→ round 2 FAIL（2 High: CI runner 预装浏览器前提 / 分支保护冲突）→ round 3 **VERDICT: PASS (implementation-ready)**。
+- 计划: `docs/superpowers/plans/2026-11-29-ci-baseline.md`。
+- 交付物: `.github/workflows/ci.yml`（11-gate on push:main + PR，least-privilege `contents: read`，pinned actions，无 secrets，无 registry 写）；`test/integration/system-browser.ts`（存在性检测，永不启动浏览器/下载/返回 bundled Chromium，固定优先级 EXPLICIT_SKIP > INVALID_CHANNEL_OVERRIDE > valid override(仍验证存在) > auto-detect(msedge 优先)）；`test/unit/system-browser.test.ts`（11 用例：10 个检测 + 1 个 CI gate 子进程断言，host-independent）。
+- 集成测试门控: `webauthn-playwright-real.integration.test.ts` 用检测结果决定 channel 与 skip reason，标题动态生成；CI 设 `NPM_PASSKEY_SKIP_REAL_BROWSER=1` → `EXPLICIT_SKIP`（hosted runner **配置为**不跑真实浏览器仪式，hosted 实际行为待绿跑确认），本机有 Edge 时两个真实用例仍执行。
+- TDD: RED（模块缺失 ERR_MODULE_NOT_FOUND，fail 1）→ GREEN（unit 11/11，integration 27 pass / 1 skip，两个真实 Edge 用例通过）。
+- 证据边界: CI 绿标 = Contract-only static gate，不是 real-service evidence；CI **配置为**让真实浏览器测试 `EXPLICIT_SKIP`（hosted 观测待确认），真实 npm challenge / KeePassXC passkey / Registry 写仍 PENDING/BLOCKED。
+- 全量 11-gate（Node 24.22.2 / npm 11.19.1，本机有 Edge）: 11 pass / 0 fail — lint/typecheck OK；unit 392、contract 209、integration 27 pass + 1 skip（两个真实 Edge 用例执行）、security 199、webauthn:contract 9、phase-gates 4、e2e 47；check:license + check:public-hygiene OK。
+- OCR: Non-DSH local `ocr` v1.14.4 Delegation Mode；pass 1 FAIL（H1/M1/M2/L1/L2/L3）→ 修复 → pass 2 PASS（2 Low）→ 再修复（PLAN 计数、DEVNOTES 变量表、pathDirectories 宿主分隔符）→ pass 3 **PASS，0 findings**；evidence `.superpowers/sdd/cce/review-task10-ci-baseline.txt`（gitignored）。
+- Commit: `dce40ce` · Push: done（`ci-baseline` remote verified `dce40ce2c3b53355630099b4f03fdaf4211d7f79`）· PR: **#17 OPEN**（stacked，base `agent/task-9-playwright-real-webauthn`）。
+
+## Phase 1 — Doctor real environment probes (in progress)
+- 分支: `phase1-doctor-probes`（基于 `ci-baseline` @ `faffa59`，stacked；**非** `main`，**非** PR #17 head）。
+- 规格: `project-context/specs/phase1-doctor-probes-spec.md` — 独立审查 round 1 FAIL（5H/4M/3L）→ round 2 FAIL（2H: networkPolicy 输入通道 / comspec 冒充 npm path）→ round 3 **VERDICT: PASS (implementation-ready)**，仅 2 个非阻塞 Low。
+- 计划: `docs/superpowers/plans/2026-11-29-phase1-doctor-probes.md`。
+- 交付物: `src/doctor-probes.ts`（唯一允许运行有界本地版本命令的生产模块；可注入 exec/exists/env/now/platform/nodePath/npmPath；5s 超时、allowlist 子进程环境、redaction、固定枚举原因、平台感知浏览器存在性检测、绝不返回 bundled Chromium、零网络）；`src/doctor.ts` 扩展 `DoctorEvidence`/`ProbeEvidenceStatus`/`evidenceDetail`/`probeMode`/`networkProbe`，四档 `networkPolicy`、evidence 清洗与 `probes:` 渲染（离线输出逐字节不变）；`src/doctor-edge.ts` 新增 `createDoctorInputs()`；`src/cli.ts:119,166` 改用它；三份 RED 测试（unit/contract/security）+ opt-in integration 测试 + allowlist/docs truth 更新。
+- TDD: RED 已确认（unit/security `ERR_MODULE_NOT_FOUND: src/doctor-probes.js`，contract `createDoctorInputs` 导出缺失）→ GREEN：unit 19/19、contract 2/2、security 3/3 新用例通过。测试中发现一处与规格冲突的断言（npm 未解析路径应标 `candidate` 而非 `observed`）已按规格修正；一处 security 用例意外调用真实 exec 已改为注入 fake。
+- opt-in 真实本地门禁证据（`NPM_PASSKEY_REAL_DOCTOR_PROBES=1`，符合 `production-implementation-spec.md` §7.1 全部 8 字段）：`P1_DOCTOR_PROBE_LOCAL_EVIDENCE={"gateId":"P1-doctor-probe-local","status":"PASS","evidenceSource":"integration-tested-real-local-host","evidenceLabel":"Integration-tested (real local host); NOT Real-service verified","observedAt":"2026-11-29T16:33:16.750Z","version":"node=v24.22.2; npm=11.19.1","verificationCommand":"NPM_PASSKEY_REAL_DOCTOR_PROBES=1 npm run test:integration -- test/integration/doctor-probes.integration.test.ts","exitCodeMapping":"0=PASS (bounded version probes completed); 1=FAIL (probe failed or timed out); 3=BLOCKED_BY_POLICY (policy switch, zero probes)","blocks":"Real npm challenge / KeePassXC passkey read / Registry writes stay PENDING until their own authorized gates pass","timeoutMs":5000,"measured":{"node":"v24.22.2","npm":"11.19.1","git":"git version 2.55.0.windows.3","browser":"Google Chrome 158.0.8127.38"}}`。默认 skip 输出 `# NPM_PASSKEY_REAL_DOCTOR_PROBES ...`，CI 确定性不受影响。
+- 证据边界: 本地版本探针 = `Integration-tested (real local host)`；注入式 unit/contract = `Contract-tested`；Registry identity = `BLOCKED_BY_POLICY`（零网络调用）；真实 npm challenge / KeePassXC passkey read / Registry 写仍 PENDING/BLOCKED。不得把本地版本证据升级为 real-service 或 supported-version 声明。
+- 全量 11-gate（Node 24.22.2 / npm 11.19.1，`NODE_NO_WARNINGS=1`）: 11 pass / 0 fail — lint/typecheck OK；unit 412、contract 211、integration 29 tests / 27 pass + 2 skip（opt-in 本地探针门 + hermetic 浏览器门）、security 202、webauthn:contract 9、phase-gates 4、e2e 47；check:license + check:public-hygiene OK（allowlist missing=0 / stale=0）。
+- OCR: Non-DSH local `ocr` v1.14.4 Delegation Mode；pass 1 FAIL（4 Medium：证据对象缺 §7.1 四字段 / 空跑断言 / 自比较恒等式 / 非字符串 source 崩溃；2 Low：退出码优先级未明 / status 测试名不实）→ 全部修复 → pass 2 **PASS，0 findings**；独立审查者逐项复核并用基线源码实测 golden 一致性。证据 `.superpowers/sdd/cce/review-phase1-doctor-probes.txt`（gitignored）。
+- Commit: `3fc8d85` · Push: done（`phase1-doctor-probes` remote verified `3fc8d852ff836eeaa9f0b8a79ab2fb839879bab0`）· PR: **#18 OPEN**（stacked，base `ci-baseline`，https://github.com/Swcmb/npm-passkey-publisher/pull/18）。
+- Backfill commit: `5ea80d7`（docs: [AI] Phase 1 - backfill commit and PR status）· Push: done · SDD progress ledger updated.
+
+## feat/production-integration line — integrated (PR #10)
+
+> Source: `git show 4702890:PLAN.md`. This line was developed in parallel from `origin/main` @ `a841b70`
+> and overlapped 11 files with the stacked line. Its unique catalog/trust/OIDC corrections are kept;
+> its duplicate doctor/CI implementations are superseded by Task 10 and Phase 1 above.
+
+### Environment baseline (production line, verified)
+| Item | Value |
+|---|---|
+| Node | v24.22.2 at `D:/ProgramFiles/node24/node-v24.22.2-win-x64` (prepend to PATH) |
+| npm | 11.19.1 (satisfies Stage/Trust ≥ 11.15.0) |
+| Real npm read | `npm view isexe version` → 4.0.0; `npm whoami` → E401 at the time (later resolved by user `npm login`, account `ianwusb`) |
+| KDBX | `D:/npm-passkey-test-resources/npm-passkey-test.kdbx` + `test-db.keyfile`, entry `npm-test-placeholder` |
+| GitHub test repo | `Swcmb/npm-passkey-publisher-test` (private) |
+
+### Task P1 — Correct npm catalog shapes — DONE
+- [x] stage view / trust apply github stage-only / remove trust-verify / trust revoke --id.
+- Commit: `1b73e67` · Push: done · Unresolved: none.
+
+### Task P2 — OIDC stage publish — DONE
+- [x] `npm stage publish --provenance`, never direct publish.
+- Commit: `4c12ac0` · Push: done · Unresolved: none.
+
+### Task P3 — Doctor real bounded probes — SUPERSEDED
+- This line's `e9d4e7d` + `cf319bf` (Windows npm probe fix) are superseded by the Phase 1 Doctor line above
+  (`3fc8d85`), which adds evidence chains, four `networkPolicy` states, no-COMSPEC-as-npm-path honesty,
+  and an opt-in real-local-host integration gate. Do not merge the older implementation.
+
+### Task P4 — GitHub Actions CI — PARTIALLY SUPERSEDED
+- This line's `c5f4d60` (Linux+Windows matrix) and `e460f98` (cross-platform quoting test) are kept in
+  spirit but reimplemented: Task 10 (`dce40ce`) supplied the hermetic 11-gate job, and the 2026-11-30
+  platform-seam fix below replaced the brittle quoting assertion. The unified workflow uses the Windows
+  matrix with the hermetic skip at job level.
+- CI runs observed on this line: `46237881571`, `46239100718`, `46239886081` — success on both OSes.
+
+### Git checkpoint log (production line)
+| Date | Commit | Description |
+|---|---|---|
+| 2026-11-29 | `1b73e67` | Task P1 catalog shapes |
+| 2026-11-29 | `4c12ac0` | Task P2 OIDC stage publish |
+| 2026-11-29 | `e9d4e7d` / `cf319bf` | Task P3 doctor bounded probes (superseded) |
+| 2026-11-29 | `c5f4d60` / `e460f98` | Task P4 CI matrix + quoting test (superseded by Task 10 + platform seam) |
+| 2026-11-29 | `e22b3ae` / `1e09699` / `4702890` | final accuracy, least-privilege and public-doc truth fixes |
+
+### Final verification (production line at `4702890`)
+- Full local gate: 11 commands pass, 782 tests / 0 fail (unit 349, contract 187, integration 22, security 164,
+  webauthn 9, phase-gates 4, e2e 47); check:license + check:public-hygiene OK.
+- Review: round 1 doc-truth drift fixed by `1e09699`; round 2 six Medium stale statements fixed by `4702890`;
+  independent re-review `Ready to merge`; no Critical/High/Medium and no real-integration overclaiming.
+- Catalog口径 self-consistent: 23 entries / 24 shapes / 3 supported / 20 unsupported.
+
+## PR #11 / #12 — superseded duplicates (do not merge separately)
+- #11 `feat/keepass-real-adapter` is an ancestor of #13's head — already absorbed.
+- #12 `agent/task-5-npm-pty-runner` is NOT an ancestor of #13, but its functionality was re-implemented in
+  #13 via commit `3966be7` (`feat(exec): [AI] add opt-in real npm PTY runner boundary`). Treat as superseded.
+
+## P0 CI platform fix (2026-11-30) — DONE, hosted green
+- Symptom: hosted run `46285614450` failed Unit Tests 411/412 in `test/unit/preflight-edge.test.ts`:
+  `expected quoted artifactDir in ["pack","--pack-destination","C:\\tmp out dir","--json"]`.
+  Root cause: `src/preflight-edge.ts` only quotes on `process.platform === 'win32'`, while the test
+  hard-coded Windows quoting and therefore failed on Ubuntu.
+- Fix (not a skip): added injectable `platform?: NodeJS.Platform` to `NativePackExecutorOptions`; computed
+  `usesShell` once from `options.platform ?? process.platform` and passed it to both `prepareArgs` and
+  `defaultNpmSpawn`, so quoting and the `shell:` decision cannot diverge. Rewrote the test into two
+  host-independent cases: win32 quotes, POSIX keeps raw argv.
+- TDD: RED confirmed (POSIX case failed with quoted arg) → GREEN 5/5; typecheck/lint OK.
+- OCR: Non-DSH local `ocr` v1.14.4 Delegation Mode; self-audit found and fixed one latent seam divergence
+  before final verdict; final **PASS, 0 findings**; evidence `.superpowers/sdd/cce/review-ci-linux-platform-seam.txt`.
+- Commits: `62f4464` (`phase1-doctor-probes`), `83e5b0e` (cherry-pick on `ci-baseline`). Push: done —
+  HTTPS reset fell back to SSH on both pushes, same as earlier phases.
+- Hosted evidence: run `46286732474` (#18) **success**; run `46286784595` (#17) **success** — both
+  `gates: success` with the fix. Full local 11-gate: 11 pass / 0 fail, unit now 413 tests.
+
+## Unified integration (2026-11-30)
+- Branch: `integration/unified` from `ci-baseline` @ `83e5b0e`; merged `feat/production-integration` @ `4702890`.
+- Conflicts resolved (7):
+  - `src/config.ts`: kept BOTH optional fields — `keepassRealAdapter` (security tests) and `probeMode` (doctor).
+  - `.github/workflows/ci.yml`: union — Windows/Linux matrix from #10 + hermetic `NPM_PASSKEY_SKIP_REAL_BROWSER=1`
+    at job level, `concurrency`, SPDX header and 20-minute timeout from Task 10.
+  - `project-context/specs/production-implementation-spec.md` §6.2: kept the CORRECTED real `keepassxc-cli`
+    argv (`-a <name>`); #10's side still contained the fabricated `--notes`/`--username`/`--url` flags that
+    were explicitly removed by `021146f`.
+  - `docs/feature-status.md`, `devnotes/DEVNOTES.md`, `docs/public-file-allowlist.txt`: kept the more accurate
+    stacked-line text, then updated with observed hosted CI runs, the Windows matrix and catalog count 20.
+  - `PLAN.md`: merged both ledgers into this unified document (most complete base from `phase1-doctor-probes`).
+- Remaining real-service gaps (unchanged, must not be overclaimed): real npm `authUrl`/`doneUrl`, real
+  KeePassXC passkey read/signing, public CLI production wiring, Batch executor, Stage publish, Trust/OIDC,
+  distribution. These require real accounts/resources and their own authorized gates.
+- Commits: `4d2439d` (merge production-integration line) · `d7378ab` (merge Phase 1 line) · Push: done
+  (`integration/unified` remote verified; HTTPS reset fell back to SSH).
+- PR: **#19 OPEN** — `integration/unified` → `main`, https://github.com/Swcmb/npm-passkey-publisher/pull/19.
+- Hosted CI: run `46288869713` **success** — both `gates (ubuntu-latest)` and `gates (windows-latest)` completed
+  with `conclusion: success`; all 15 steps green on each OS (headSha `1c172db`, matching unified HEAD). This is
+  static-gate evidence only: the two real-browser webauthn tests remain `EXPLICIT_SKIP` there, and real-service
+  gates stay PENDING/BLOCKED.
+- Final unified-tree verification: full 11-gate exit 0 (Node 24.22.2 / npm 11.19.1, `NODE_NO_WARNINGS=1`);
+  OCR Delegation Mode final verdict PASS / 0 findings after four integration defects were found and fixed
+  (Phase 1 dropped from trunk, duplicate `createDoctorInputs`, nodePath leak into offline snapshot,
+  config-form metadata shape). Evidence `.superpowers/sdd/cce/review-unified-integration.txt` (gitignored).

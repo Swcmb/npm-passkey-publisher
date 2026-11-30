@@ -20,7 +20,7 @@ This is an intentional safety boundary. A successful unit or contract test prove
 |---|---|---|
 | CLI and routing | `src/cli.ts`, `src/commands.ts` | Parse and route the public command shapes; render help and structured results |
 | Configuration | `src/config.ts` | Validate non-secret local configuration and reject unsafe values |
-| Environment | `src/doctor.ts`, `src/doctor-edge.ts` | Build an offline environment snapshot from supplied probe observations |
+| Environment | `src/doctor.ts`, `src/doctor-probes.ts`, `src/doctor-edge.ts` | Offline snapshot by default; all real-probe implementation is isolated in `doctor-probes.ts` and injected through `doctor-edge.ts`; the CLI never imports it directly |
 | Authentication | `src/auth.ts`, `src/challenge-router.ts`, `src/auth-edge.ts` | Model provider inventory and fail-closed challenge classification |
 | KeePassXC | `src/keepass-adapter.ts` | Define a read-only, injectable inspection boundary; live CLI/database verification remains pending |
 | WebAuthn | `src/webauthn-bridge.ts` | Validate a constrained, injected ceremony model; no real browser or signature operation is connected |

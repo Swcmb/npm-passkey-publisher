@@ -11,10 +11,10 @@ npm-passkey-publisher is an experimental local-first project for safer npm authe
 | Area | Current implementation | Evidence boundary |
 | --- | --- | --- |
 | CLI and configuration | Command registry, help, config validation, local setup | Local execution + contract tests |
-| Environment inspection | Local environment snapshot and compatibility evidence model | Local/contract; external components are not probed |
+| Environment inspection | Local snapshot plus opt-in bounded local process probes and compatibility evidence model | Local/integration; probes off by default, no network or credential access |
 | Package scan | Local package preflight and sanitized inventory | Local/contract |
 | Authentication | Provider inventory and challenge-routing self-test | Contract only; no real authentication ceremony |
-| KeePassXC | Injectable, read-only adapter boundary | Contract only; no live KDBX operation verified |
+| KeePassXC | Injectable read-only adapter plus real local CLI/KDBX keyfile-only read | Integration-tested (real local CLI/KDBX, keyfile-only read); Passkey/Registry PENDING |
 | WebAuthn | Validation bridge and security contracts | Contract only; automation disabled |
 | npm execution | Versioned command catalog and recording process boundary | Contract only; no real npm child process from the public CLI |
 | Batch | Manifest planning, durable local records, reconciliation reports | Local/contract; no real operation executor |
@@ -46,7 +46,7 @@ The only measured reference environment currently recorded by the project is:
 - Node.js 24.22.2
 - npm 11.19.1
 
-Other operating systems and versions remain unverified. KeePassXC CLI, a real browser WebAuthn flow, Playwright, and live npm integration have not been verified in the reference environment.
+Other operating systems and versions remain unverified. A real KeePassXC CLI keyfile-only read against an isolated local KDBX is integration-tested in the reference environment; a password-bearing DB path, a real browser WebAuthn flow, Playwright, and live npm integration have not been verified.
 
 ### Install development dependencies
 
@@ -64,6 +64,8 @@ Other operating systems and versions remain unverified. KeePassXC CLI, a real br
     npm run cli -- auth test
 
 The repository does not currently define a package bin entry and package.json has private: true. Therefore the supported invocation is npm run cli -- ... from a checkout; npm-passkey is not yet an installable global command.
+
+The `doctor` command is offline by default and spawns no process. Add `"probeMode": "local"` to the validated config to opt into bounded version probes of node, npm, KeePassXC CLI, chrome, and git. The no-argument `status` overview also uses `createDoctorInputs(config)`, so opt-in `probeMode: 'local'` affects `status` as well as `doctor`. Each probe uses `execFileSync` with a 5-second timeout and no `shell` option (on Windows the npm probe invokes the fixed `cmd.exe /c npm --version` form); it records `source=<command>; observedAt=<ISO>` evidence, never reads credentials, and never calls the network. A failed probe (for example `chrome --version` on Windows) is reported as `NOT_CONFIGURED` with `probeFailed: true`. These checks are local-process evidence only, not real-service verification.
 
 ### Run checks
 
@@ -90,7 +92,7 @@ Only measured environments are described as tested. Candidates are not compatibi
 | OS | Windows 11, win32 10.0.26100, x64 | Reference environment |
 | Node.js | v24.22.2 | Measured locally |
 | npm | v11.19.1 | Measured locally |
-| KeePassXC CLI | Untested | No live CLI/database session verified |
+| KeePassXC CLI | 2.8.0 (measured) | Integration-tested: real keyfile-only read against an isolated local KDBX; password-bearing path not verified |
 | KeePassXC Browser Integration | Untested | No browser extension handshake verified |
 | Chromium | Untested | No live WebAuthn browser ceremony verified |
 | Playwright | Not installed / unverified | No Playwright runtime dependency in the repository |
@@ -119,7 +121,7 @@ Every write-capable command below is local/recording-only. The public CLI curren
 | --- | --- | --- |
 | `setup` | available | Validates and writes non-secret local JSON configuration |
 | `config validate` | available | Pure read-only config validation |
-| `doctor` | available | Read-only local environment snapshot; no external component probes |
+| `doctor` | available | Read-only local environment snapshot; opt-in bounded local version probes via `NPM_PASSKEY_DOCTOR_PROBE_MODE=local` or config `probeMode: "local"`, zero Registry calls |
 | `status` | available | Read-only local overview of configuration, account references, batch runs and Trust records |
 | `status <runId>` | available | Read-only status aggregation over persisted local state |
 | `auth test` | available | Local challenge-classifier and routing self-test; no browser or authentication ceremony |
@@ -140,7 +142,7 @@ Every write-capable command below is local/recording-only. The public CLI curren
 | `stage reject` | available | Per-ID destructive confirmation followed by a trapping write boundary |
 | `trust apply <package>` | available | Stage-only Trust workflow through a recording boundary; no mutation |
 | `trust list` | available | Recording-only Trust inventory; no Registry query |
-| `trust verify <package>` | available | Recording-only Trust verification; no Registry query |
+| `trust verify <package>` | available | CLI-only alias rendering a recording-only Trust list read; no Registry query |
 | `trust revoke <package>` | available | Read-only findings; never mutates Trust |
 | `workflow generate` | available | Generates a reviewed, least-privilege OIDC YAML string; does not write a file or publish |
 | `token` | planned | No side effects |
@@ -166,7 +168,7 @@ Hidden compatibility aliases (verify <runId>, bare inspect/approve/reject/list/r
 
 ### Managed npm execution catalog (exec --, catalog v2)
 
-supported means the exact argument shape is allowlisted and contract-tested against an injected runner. It does **not** mean that the public CLI has launched the real npm process or completed a live Registry request. There are currently three supported shapes and 21 explicitly unsupported shapes.
+supported means the exact argument shape is allowlisted and contract-tested against an injected runner. It does **not** mean that the public CLI has launched the real npm process or completed a live Registry request. There are currently three supported entries and 20 explicitly unsupported catalog entries (the trust apply entry declares two concrete shapes).
 
 | npm command | Family | Status | Auth | Risk class |
 |---|---|---|---|---|
@@ -181,14 +183,13 @@ supported means the exact argument shape is allowlisted and contract-tested agai
 | `npm dist-tag add <package>@<version> <tag>` | package | unsupported | native-session | state-changing |
 | `npm access set public <package>` | package | unsupported | native-session | state-changing |
 | `npm stage list` | stage | unsupported | native-session | read-only |
-| `npm stage inspect <stage-id>` | stage | unsupported | native-session | read-only |
+| `npm stage view <stage-id>` | stage | unsupported | native-session | read-only |
 | `npm stage approve <stage-id>` | stage | unsupported | user | state-changing |
 | `npm stage reject <stage-id>` | stage | unsupported | user | destructive |
 | `npm stage download <stage-id>` | stage | unsupported | native-session | read-only |
-| `npm trust apply <package> <repository> <workflow>` | trust | unsupported | native-oidc | state-changing |
+| `npm trust github --file <f> --repository <r> --allow-stage-publish`<br>`npm trust github <package> --file <f> --repository <r> --allow-stage-publish` | trust | unsupported | native-oidc | state-changing |
 | `npm trust list` | trust | unsupported | native-session | read-only |
-| `npm trust verify <package>` | trust | unsupported | native-session | read-only |
-| `npm trust revoke <package>` | trust | unsupported | user | destructive |
+| `npm trust revoke <package> --id <trust-id>` | trust | unsupported | user | destructive |
 | `npm token list` | tokens | unsupported | native-session | read-only |
 | `npm owner ls <package>` | owners | unsupported | native-session | read-only |
 | `npm team create <team>` | teams | unsupported | native-session | state-changing |
@@ -219,7 +220,7 @@ The implementation is deliberately split into pure workflow logic and injectable
 Key modules:
 
 - config.ts — configuration validation and effective paths.
-- doctor.ts — local environment snapshot and evidence registry.
+- doctor.ts — local environment snapshot and evidence registry; doctor-probes.ts — opt-in bounded local version probes (isolated from the CLI path).
 - auth.ts / challenge-router.ts — provider inventory and fail-closed challenge routing.
 - keepass-adapter.ts — injectable, read-only KeePassXC adapter contract.
 - webauthn-bridge.ts — WebAuthn input/credential validation contracts; automation is disabled.
@@ -239,16 +240,16 @@ The next development work should be ordered by dependency and risk, rather than 
 | Priority | Missing capability | Why it matters | Completion evidence |
 | --- | --- | --- | --- |
 | P0 | Real npm process adapter with TTY/PTY or ConPTY preservation | The current exec boundary uses a recording runner; native npm authentication cannot happen | Spawn the measured npm binary in an isolated test and prove TTY, exit code, signal, output and config isolation |
-| P0 | Live KeePassXC integration | The adapter is injected and read-only; no real KDBX session or credential lookup is verified | Test a disposable KDBX database with a real KeePassXC CLI; prove secure unlock input and redaction |
+| P0 | Password-bearing KeePassXC unlock path | Keyfile-only reads are integration-tested against an isolated local KDBX; the stdin/prompt path is BLOCKED/out of scope for Task 6 | Test password-bearing unlock through a documented secure TTY prompt with no secret persistence; prove redaction |
 | P0 | Real WebAuthn ceremony | Passkey automation is disabled; no Playwright dependency or browser ceremony is verified | User-authorized disposable npm account succeeds in headless Chromium with Origin/RP ID/challenge/credential checks |
 | P0 | Real Registry read/write adapters | Publish, Stage and Trust edges currently trap writes and return no real service result | Separate opt-in integration tests prove read-back, digest identity and safe UNKNOWN_OUTCOME handling |
 | P0 | Batch operation executor | batch run persists local state; it does not execute a real authenticated operation queue | Restart/resume test with an isolated Registry adapter and no blind retry |
 | P1 | Real npm Stage and Trusted Publisher lifecycle | Current Stage/Trust workflows are recording-only | Live disposable-package Stage lifecycle and npm Trust discovery/mutation evidence |
 | P1 | OIDC workflow file installation and end-to-end run | workflow generate returns YAML only; no file is written and no Actions run is performed | Write reviewed workflow to a selected path, validate it, then run a GitHub-hosted Stage-only OIDC test |
 | P1 | Installable CLI distribution | package.json is private and has no bin entry | Add a safe package entrypoint, packaging tests, npm pack verification, and a release plan |
-| P1 | Automated CI | No .github/workflows directory exists in the current tree | CI runs lint, typecheck, every test suite, license and public-hygiene checks on pull requests |
+| P1 | CI with real-service gates | `.github/workflows/ci.yml` runs the full local gate on Linux/Windows; no real Registry/OIDC gate is wired | Add opt-in real npm Registry/OIDC gate jobs to the existing CI workflow |
 | P2 | Remaining npm command families | Most package/profile/token/team/organization shapes are unsupported | Add each operation only with versioned upstream evidence, risk classification and contract + real tests |
-| P2 | Cross-platform support | Only one Windows reference environment is measured | Windows/macOS/Linux test matrix with real KeePassXC and browser coverage |
+| P2 | Cross-platform support | Linux and Windows are covered by the CI full gate; macOS is still unmeasured | Add macOS matrix with real KeePassXC and browser coverage |
 | P2 | Release and upgrade lifecycle | No installable release artifact or compatibility migration policy exists | Reproducible release artifact, version policy, upgrade tests and rollback notes |
 
 A practical next milestone is **one end-to-end authenticated read-only npm operation**, followed by one controlled Stage write against a disposable package. This validates the real process, KeePassXC, and WebAuthn boundaries before enabling destructive or bulk operations.
@@ -268,7 +269,7 @@ Implemented policy boundaries, verified locally or through contract tests:
 - OIDC templates enforce least-privilege workflow permissions and do not generate persistent npm write tokens.
 - Unknown post-write outcomes are not retried, rolled back, or republished automatically.
 
-These tests verify local program behavior. They are not a production security audit and do not prove real KeePassXC, browser, npm, Registry, or GitHub behavior.
+These tests verify local program behavior. They are not a production security audit and do not prove password-bearing KeePassXC, browser, npm, Registry, or GitHub behavior; keyfile-only KeePassXC reads are integration-tested against an isolated local CLI/KDBX.
 
 Never store KDBX passwords, Passkey private keys, TOTP secrets, OTP values, npm tokens, WebAuthn assertions, cookies, or OIDC tokens in repository files, manifests, logs, argv, environment variables, or persistent application state.
 

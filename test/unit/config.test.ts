@@ -103,7 +103,8 @@ test('out-of-range enum values are rejected as usage errors', () => {
     ['profilePolicy', 'shared'],
     ['providerPreference', 'password'],
     ['publishMode', 'bootstrap'],
-    ['trustPermission', 'allow-publish']
+    ['trustPermission', 'allow-publish'],
+    ['probeMode', 'remote']
   ] as const;
   for (const [field, value] of enumCases) {
     invalid(JSON.stringify({ ...VALID_CONFIG, [field]: value }), field, EXIT_CODES.usageError);
@@ -206,4 +207,16 @@ test('omitted trustPermission and writeConcurrency use safe defaults', () => {
 test('explicit invalid trustPermission and writeConcurrency remain rejected', () => {
   invalid(JSON.stringify({ ...VALID_CONFIG, trustPermission: 'allow-publish' }), 'trustPermission', EXIT_CODES.usageError);
   invalid(JSON.stringify({ ...VALID_CONFIG, writeConcurrency: 2 }), 'writeConcurrency', EXIT_CODES.usageError);
+});
+
+test('optional probeMode is omitted by default and local is accepted', () => {
+  const result = parse(JSON.stringify(VALID_CONFIG));
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.config.probeMode, undefined);
+  assert.ok(!serializeConfig(result.config).includes('probeMode'));
+
+  const local = parse(JSON.stringify({ ...VALID_CONFIG, probeMode: 'local' }));
+  assert.equal(local.ok, true);
+  if (local.ok) assert.equal(local.config.probeMode, 'local');
 });
