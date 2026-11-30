@@ -43,6 +43,7 @@ src/authentication-broker.ts
 src/batch-executor.ts
 src/batch-plan-edge.ts
 src/browser-auth-adapter.ts
+src/browser-system-port.ts
 src/candidate.ts
 src/capability.ts
 src/challenge-router.ts
@@ -64,12 +65,14 @@ src/npm-challenge-observer.ts
 src/npm-exec.ts
 src/npm-otp-injection.ts
 src/npm-pty-runner.ts
+src/npm-pty-stream.ts
 src/oidc-workflow.ts
 src/placeholder-evidence.ts
 src/preflight-boundaries.ts
 src/preflight-edge.ts
 src/preflight.ts
 src/publish-edge.ts
+src/real-challenge.ts
 src/redact.ts
 src/scan-edge.ts
 src/scan.ts
@@ -100,6 +103,7 @@ test/contract/batch-exec-cli.test.ts
 test/contract/batch-executor.test.ts
 test/contract/batch-plan-contract.test.ts
 test/contract/batch-run-contract.test.ts
+test/contract/browser-system-port.test.ts
 test/contract/challenge-router.test.ts
 test/contract/cli-help.test.ts
 test/contract/cli-real-exec.test.ts
@@ -114,11 +118,13 @@ test/contract/npm-command-catalog.test.ts
 test/contract/npm-exec.test.ts
 test/contract/npm-otp-injection-contract.test.ts
 test/contract/npm-pty-runner-contract.test.ts
+test/contract/npm-pty-stream.test.ts
 test/contract/oidc-workflow-contract.test.ts
 test/contract/passkey-auth-architecture.test.ts
 test/contract/placeholder.test.ts
 test/contract/preflight-local-fixture.test.ts
 test/contract/publish-contract.test.ts
+test/contract/real-challenge.test.ts
 test/contract/scan-contract.test.ts
 test/contract/setup-contract.test.ts
 test/contract/stage-cli-adapter.test.ts

@@ -12,6 +12,7 @@ import { createDoctorInputs } from './doctor-edge.js';
 import { createExecRouteContext, createRecordingNpmProcessRunner } from './exec-edge.js';
 import { EXIT_CODES } from './exit-codes.js';
 import { createRealNpmPtyRunner } from './npm-pty-runner.js';
+import { challengeRunOptionsFromEnv, runRealChallenge } from './real-challenge.js';
 import { createPublishRouteContext } from './publish-edge.js';
 import { createScanRouteContext } from './scan-edge.js';
 import {
@@ -101,6 +102,9 @@ async function buildRouteContext(args: readonly string[]): Promise<RouteContext 
   // opt-in real-reader gate, and it is never swallowed by createAuthRouteContext().
   const isKeepassRead = args[0] === 'auth' && args[1] === 'keepass-read' && args.length === 2;
   const isAuthPasskey = args[0] === 'auth' && args[1] === 'passkey' && args.length === 2;
+  // `auth challenge -- <npm args>` is the only shape that may run a real 2FA
+  // ceremony, and only with NPM_PASSKEY_REAL_CHALLENGE=1 (checked in the edge).
+  const isAuthChallenge = args[0] === 'auth' && args[1] === 'challenge' && args[2] === '--' && args.length >= 4;
   const isExec = args[0] === 'exec' && args[1] === '--' && args.length >= 3;
   const isScan = args[0] === 'scan' && args.length >= 2 && !['--help', '-h'].includes(args[1] ?? '');
   const isBatchPlan = args[0] === 'batch' && args[1] === 'plan' && args.length === 3;
@@ -154,6 +158,17 @@ async function buildRouteContext(args: readonly string[]): Promise<RouteContext 
     };
   }
   if (isAuthPasskey) return createPasskeyAuthRouteContext();
+  if (isAuthChallenge) {
+    const npmArgs = args.slice(3);
+    const opts = challengeRunOptionsFromEnv(process.env);
+    return {
+      challengeRun: await runRealChallenge(npmArgs, {
+        enabled: opts.enabled,
+        browser: opts.browser,
+        timeoutMs: opts.timeoutMs
+      })
+    };
+  }
   if (isAuth) return createAuthRouteContext();
   if (isExec) {
     // Phase A opt-in: NPM_PASSKEY_REAL_EXEC=1 launches the real local PTY
@@ -263,5 +278,12 @@ const invokedDirectly = /cli\.(?:ts|js)$/.test(process.argv[1] ?? '');
 if (invokedDirectly) {
   void (async (): Promise<void> => {
     process.exitCode = await runCli(process.argv.slice(2));
+    // A real PTY ceremony can leave an OS handle (the Windows ConPTY conout
+    // socket) that keeps the event loop alive after the work is done and the
+    // result rendered. Schedule an explicit exit. The timer is unref'd, so it
+    // never delays a command whose loop drains naturally; it only fires when a
+    // stray handle would otherwise hang the process past the result.
+    const forceExit = setTimeout(() => process.exit(process.exitCode ?? 0), 400);
+    forceExit.unref();
   })();
 }

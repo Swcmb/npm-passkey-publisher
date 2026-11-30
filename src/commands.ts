@@ -14,6 +14,7 @@ import { createRealKeepassCliRunner } from './keepass-real-cli.js';
 import { planManifest, type PlanManifestRequest } from './manifest.js';
 import { runNpmExec, type NpmExecRequest } from './npm-exec.js';
 import { redact } from './redact.js';
+import type { ChallengeRunResult } from './real-challenge.js';
 import { runScan, type ScanRequest } from './scan.js';
 import type { StageApprovalRecord, StageRecord } from './stage-boundaries.js';
 import type { TrustEntry, TrustPreflightRecord } from './trust-boundaries.js';
@@ -193,6 +194,8 @@ export interface RouteContext {
   /** Precomputed five-module broker result for the auth passkey route. */
   passkeyAuthResult?: BrokerResult;
   passkeyAuthInputsError?: string;
+  /** Precomputed result of a real (opt-in) npm 2FA ceremony run by this tool. */
+  challengeRun?: ChallengeRunResult;
   scanInputs?: ScanRequest;
   scanInputsError?: string;
   /** Fully built managed npm-exec request from the CLI edge (or a test). */
@@ -272,6 +275,7 @@ export const COMMANDS: readonly CommandSpec[] = Object.freeze([
   { name: 'auth list', status: 'available', inputs: 'none', effects: 'read-only provider type inventory from local directory constants; no secret values read, no child processes, no remote writes', confirmations: 'none for read-only inspection', pattern: ['auth', 'list'] },
   { name: 'auth keepass-read', status: 'available', inputs: 'local validated config and NPM_PASSKEY_KEEPASS_KEYFILE from the parent environment', effects: 'opt-in real local KeePassXC keyfile-only read via keepassxc-cli when keepassRealAdapter config is true; no Registry/Stage/OIDC/network; requires NPM_PASSKEY_KEEPASS_KEYFILE; default (gate off) returns NEEDS_USER_ACTION exit 4 with no CLI call', confirmations: 'none; the explicit keepassRealAdapter=true config gate and parent-supplied keyfile path are required; verification stays user-authorized-manual-gate', pattern: ['auth', 'keepass-read'], hidden: true },
   { name: 'auth passkey', status: 'available', inputs: 'no arguments; real challenge source, browser port, confirmation gate and token receiver are injected programmatically by a future Phase B/C adapter', effects: 'runs the five-module AuthenticationBroker with fail-closed defaults: empty challenge source, blocked browser port, manual-only confirmation gate and no webOtp receiver; no real npm challenge, browser launch, KeePassXC access, Registry call or token fabrication; an injected dependency exception becomes a terminal ERROR state', confirmations: 'none for the default read-only contract path; real npm 2FA still requires a user-started challenge and a real KeePassXC passkey confirmation', pattern: ['auth', 'passkey'] },
+  { name: 'auth challenge -- <npm args...>', status: 'available', inputs: 'npm arguments after --; opt in with NPM_PASSKEY_REAL_CHALLENGE=1; NPM_PASSKEY_CHALLENGE_BROWSER selects edge (default) or chrome; NPM_PASSKEY_CHALLENGE_TIMEOUT_MS bounds the wait', effects: 'opt-in real npm 2FA ceremony: runs the given npm command under a real PTY so npm emits its Web OTP challenge, extracts the authUrl, dispatches it to a system-installed Edge/Chrome, and lets npm poll its own doneUrl. Default (gate off) starts no process and reports NOT_ATTEMPTED. Never fabricates an assertion or captures a token; a masked authUrl (no TTY) is reported as FAILED', confirmations: 'explicit env opt-in plus a real user confirmation in the KeePassXC desktop app; no automatic confirmation path exists', pattern: ['auth', 'challenge', '--', '<npm args>'] },
   { name: 'exec -- <npm args>', status: 'available', inputs: 'allowlisted npm arguments after -- from the versioned npm command catalog', effects: 'catalog-only npm-exec boundary: by default a recording stand-in runner (no real npm process); opt in with NPM_PASSKEY_REAL_EXEC=1 to launch a real local npm process via the PTY runner for supported read-only shapes. Never a Registry-authenticated operation, provider automation, or global/user npm config access', confirmations: 'managed mode is catalog-only with no confirmation; realExec launches a local process only for supported read-only shapes; manual-only pass-through remains programmatic-only and not exposed on the public CLI', pattern: ['exec', '--', '<npm args>'] },
   { name: 'scan <dir>', status: 'available', inputs: 'package directory and optional --output <file> path', effects: 'read-only local preflight: package.json, Git remote, offline registry availability, publish-path evidence gate and native npm pack --dry-run; writes a sanitized inventory only to the explicitly requested local --output path; zero remote writes', confirmations: 'none for read-only inspection; the --output path is an explicit local write', pattern: ['scan', '<dir>'] },
   { name: 'batch plan <manifest>', status: 'available', inputs: 'local manifest path', effects: 'read-only local manifest read plus pure validation, canonical hashing, risk classification and dry-run report; no npm pack, child process, registry call, or remote write', confirmations: 'none for the read-only dry run; destructive operations are planned-only and require future separate per-action confirmation', pattern: ['batch', 'plan', '<manifest>'] },
@@ -530,6 +534,42 @@ function routeAuthTest(context: RouteContext): RouteResult {
     stdout: renderAuthSelfTest(context.authSelfTest),
     stderr: ''
   };
+}
+
+function routeAuthChallenge(context: RouteContext): RouteResult {
+  const run = context.challengeRun;
+  if (run === undefined) {
+    return {
+      exitCode: EXIT_CODES.usageError,
+      stdout: '',
+      stderr: renderUsageError('AUTH CHALLENGE USAGE ERROR: no challenge run result was produced')
+    };
+  }
+  const lines = [
+    'AUTH CHALLENGE RUN:',
+    `state=${run.state}`,
+    `argv=${run.argv.map((token) => redact(token)).join(' ')}`,
+    ...(run.challenge === undefined ? [] : [
+      `challenge.authUrl=${redact(run.challenge.authUrl)}`,
+      ...(run.challenge.doneUrl === undefined ? [] : [`challenge.doneUrl=${redact(run.challenge.doneUrl)}`])
+    ]),
+    ...(run.browserOk === undefined ? [] : [`browser.ok=${String(run.browserOk)}`]),
+    ...(run.browserNote === undefined ? [] : [`browser.note=${redact(run.browserNote)}`]),
+    ...(run.npmExitCode === undefined ? [] : [`npm.exitCode=${String(run.npmExitCode)}`]),
+    ...(run.redacted === true ? ['authUrl.redacted=true (child had no TTY; no challenge could be dispatched)'] : []),
+    ...run.notes.map((note) => `note=${redact(note)}`),
+    ...(run.outputTail === undefined ? [] : ['--- npm output tail ---', redact(run.outputTail)])
+  ];
+  // Only npm's own exit 0 plus an observed-and-dispatched challenge counts as
+  // completed. `NO_CHALLENGE_REQUIRED` is also a real npm exit 0 (the command
+  // simply did not need 2FA), so it maps to success. Everything else is a
+  // user-action or operational gate.
+  const exitCode = run.state === 'COMPLETED' || run.state === 'NO_CHALLENGE_REQUIRED'
+    ? EXIT_CODES.success
+    : run.state === 'FAILED'
+      ? EXIT_CODES.operationalFailure
+      : EXIT_CODES.userActionRequired;
+  return { exitCode, stdout: `${lines.join('\n')}\n`, stderr: '' };
 }
 
 /**
@@ -1124,6 +1164,9 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
     }
     if (matched.name === 'auth passkey') {
       return routeAuthPasskey(context);
+    }
+    if (matched.name === 'auth challenge -- <npm args...>') {
+      return routeAuthChallenge(context);
     }
     if (matched.name === 'doctor' && context.doctorInputs !== undefined) {
       return runDoctor(context.doctorInputs);

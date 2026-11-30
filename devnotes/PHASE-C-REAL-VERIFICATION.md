@@ -121,6 +121,74 @@ The staged→approve split matters: `stage publish` itself did **not** challenge
 (tokens with write scope can stage), while `stage approve` **did**. Only the
 approve step is real passkey evidence for this account.
 
+## Part 2b — Wiring the ceremony into this tool's own CLI (`auth challenge`)
+
+The broker, observer, browser adapter and provider existed, but nothing fed them
+a challenge from a real npm run. `auth challenge -- <npm args>` closes that gap:
+it runs the given npm command under a real streaming PTY, extracts the `authUrl`,
+dispatches it to a system-installed Edge/Chrome (`createSystemBrowserPort`) and
+lets npm poll its own `doneUrl`. Several defects surfaced and were fixed while
+validating it against a real `npm stage reject`:
+
+1. **`NO_CHALLENGE_REQUIRED` was reported as `FAILED`.** A read-only command
+   (`npm stage view`) exits 0 without ever emitting a challenge. The old state
+   machine mapped "no challenge" to failure. It now distinguishes
+   `npm exit 0 + no challenge` → `NO_CHALLENGE_REQUIRED` (success) from
+   `npm exit≠0 + no challenge` → `FAILED`.
+2. **The CLI hung after npm finished / then crashed on timeout.** Two separate
+   Windows ConPTY problems: (a) the conout socket kept the event loop alive
+   after npm exited, so a clean run only stopped via an outer `timeout`; and
+   (b) on the timeout path the child was killed **twice** (timer handler and
+   `finish()`), and a double-kill of the ConPTY handle crashes the parent with
+   `Error: AttachConsole failed` (native `process.exit(127)`, no rendered
+   output). Fixed by performing a **single** kill (only in `finish()` when
+   `timedOut`), never force-killing a cleanly-exited child, and arming an
+   `unref`'d force-exit timer in the CLI for the rare lingering-handle case.
+3. **Dispatch keyed on a `doneUrl` npm never prints.** The first extractor
+   required an `authUrl`/`doneUrl` pair, but npm's `webAuthOpener` polls
+   `doneUrl` *internally* and only echoes `authUrl` to the terminal
+   (npm-profile lib/index.js). Requiring the pair meant the browser was never
+   dispatched and npm blocked until the timeout. `ObservedChallenge.doneUrl` is
+   now optional and dispatch keys off `authUrl` alone.
+4. **npm blocked on its interactive `Press ENTER to open in the browser...`
+   prompt.** `openUrlPrompt` only returns early when `config.get('browser')` is
+   the **boolean** `false`; the env form `npm_config_browser=false` parses to the
+   **string** `"false"` (browser's type includes String, verified via
+   `npm config list --json`) and therefore still prompts. Only the argv form
+   `--browser=false` coerces to boolean `false`. The runner now injects
+   `--browser=false` as an argument when it is the one opening the browser, so
+   npm returns immediately while `webAuthOpener` keeps polling in parallel and
+   `otplease()` still proceeds because stdin/stdout remain real TTYs.
+5. **`useConptyDll: true`** is passed to the spawn: it selects node-pty's ConPTY
+   DLL teardown path, whose kill does not fork a console-list helper that calls
+   `AttachConsole` (that helper crashed the parent with `Error: AttachConsole
+   failed` when the classic path was force-killed).
+6. **tsx is not a usable runtime for the real ceremony.** Driving the PTY runner
+   under `tsx` (the dev `npm run cli` path) aborts the process (`exit 127`, an
+   `AttachConsole failed`/native crash) once the 2FA output streams, even though
+   the identical logic run as a plain compiled `.js` works. Run the real ceremony
+   from the built binary (`npm run build && node dist/cli.js auth challenge -- …`)
+   or the installed bin, never under `tsx`.
+
+### First real run through the tool's own CLI (2026-11-30, REAL_SERVICE_VERIFIED)
+
+Command: `npm run build && NPM_PASSKEY_REAL_CHALLENGE=1 NPM_PASSKEY_CHALLENGE_BROWSER=edge node dist/cli.js auth challenge -- stage reject 77598cd8-1e57-4dfe-9d3b-06099c024d66`.
+This also performed the user-requested cleanup of the stale 2026-11-29 staged
+package `npm-passkey-publisher-e2e-test`.
+
+| Step | Observed |
+| --- | --- |
+| `state` / `browser` | `COMPLETED`; `browser.ok=true` dispatched to system Edge |
+| Challenge | real `authUrl=https://www.npmjs.com/auth/cli/879b6006-…` (printed **unredacted** — real TTY) |
+| Confirmation | user confirmed the passkey in the KeePassXC desktop app |
+| npm result | `npm.exitCode=0`; npm printed `Staged package 77598cd8-… has been rejected.`; CLI exit 0 |
+| Read-back | `auth challenge -- stage list` → `No staged packages found.` |
+
+This is the first time the tool's **own** CLI (not the raw npm CLI) drove the full
+real ceremony: streaming ConPTY observed the challenge, the system-browser port
+dispatched it, the human confirmed the passkey, and npm's own `doneUrl` polling
+returned the token and completed the reject.
+
 ## Part 3 — OIDC Trusted Publisher route (unattended)
 
 1. Generate the stage-only workflow with a caller-supplied reviewed full-SHA table:
