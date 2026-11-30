@@ -26,7 +26,7 @@ The reference environment recorded in README is Windows 11 x64, Node.js v24.22.2
 | 4 | Command Catalog + Batch Engine | Catalog, manifest planner, durable local scheduler state, reconciliation contracts; bounded read-only executor; real read-only Registry read-back | `real` for read-only cataloged shapes (`NPM_PASSKEY_BATCH_EXEC=1` + real PTY); `real` read-only Registry reconciliation for `resume` (`NPM_PASSKEY_BATCH_RECONCILE=1`). PENDING: authenticated/Registry-**write** reconciliation and a tarball-download sha256 digest reader |
 | 5 | First Publish + Stage | Preflight and frozen-candidate workflows with trapping boundaries | `real` for the manual route: real Stage publish + passkey-approved approve with Registry read-back (`0.1.1` public, byte-identical integrity). PENDING: non-interactive write adapter wired into the default public CLI |
 | 6 | OIDC Trust Manager | Trust workflow contracts and static OIDC template validation (9 checks incl. `yamlSafety`) | `real`: Trusted Publisher created via `auth challenge -- trust github …`; GitHub-hosted OIDC stage publish run `46377122358` all 7 steps success, signed provenance, staged `0.1.1` read back. PENDING: Trust revoke cleanup |
-| 7 | Coverage + Hardening | CLI command registry, help, status/verify and documentation truth tests | PARTIAL: real CI runs the 11-gate chain green on both OSes (run `46394519117`); installable bin verified locally. PENDING: real-service CI gates, macOS, independent whole-repo review |
+| 7 | Coverage + Hardening | CLI command registry, help, status/verify and documentation truth tests | PARTIAL: real CI runs the 11-gate chain green on both OSes (latest run `46420082645`, commit `ad7ef11`; also `46412091212`); installable bin verified locally. PENDING: real-service CI gates, macOS, independent whole-repo review |
 
 ## Phase 1 — Environment Inspector
 
@@ -227,12 +227,12 @@ Additional missing release gates:
 | Public file boundary | Allowlist enumerates tracked files and has a self-check | npm run test:unit |
 | License | GPL-3.0-or-later and source-header check exist | npm run check:license |
 | Public hygiene | Forbidden paths/patterns checked against tracked files | npm run check:public-hygiene |
-| CI | **Configured and green**: `.github/workflows/ci.yml` runs the 11-gate chain on `ubuntu-latest` + `windows-latest` | Run `46394519117` (commit `3fde595`) success on both OS legs |
+| CI | **Configured and green**: `.github/workflows/ci.yml` runs the 11-gate chain on `ubuntu-latest` + `windows-latest` | Latest run `46420082645` (#33, commit `ad7ef11`) success on both OS legs; earlier green runs `46412091212` (#32, `ba11c63`), `46394519117` (#31, `3fde595`) |
 | Installable CLI | Configured: `bin`=`./dist/cli.js`, `files`, `build`/`prepack`; `npm pack`/local/global install produce a runnable bin | Packaging and installation tests (manual verification recorded) |
 | Real npm/Passkey/KeePassXC | `real` for the human `auth challenge --` route (real Web OTP + human KeePassXC passkey); password-bearing KDBX and unattended automation still PENDING/BLOCKED | User-authorized disposable integration tests |
 | Real Registry Stage/Trust | `real` for the manual route: Stage publish/approve with Registry read-back; Trusted Publisher creation | Read/write plus postcondition evidence (2026-11-30) |
 | OIDC | `real`: GitHub-hosted OIDC stage publish, run `46377122358` all 7 steps success | Hosted Stage-only OIDC run |
-| Cross-platform path building | `real`: `browserCandidates` builds for the target platform, not the host (unit regression, host-independent) | `3fde595` + green CI run `46394519117` on both OSes |
+| Cross-platform path building | `real`: `browserCandidates` builds for the target platform, not the host (unit regression, host-independent) | `ad7ef11` + latest green CI run `46420082645` (#33) on both OSes (also `46412091212` on `ba11c63`) |
 
 ## Verification commands
 
