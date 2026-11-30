@@ -50,6 +50,7 @@ function defaultConfigRead(path: string): string | undefined {
 
 const BATCH_APPROVAL_ENV = 'NPM_PASSKEY_BATCH_APPROVAL';
 const CONFIG_PATH_ENV = 'NPM_PASSKEY_CONFIG_PATH';
+const REAL_EXEC_ENV = 'NPM_PASSKEY_REAL_EXEC';
 
 /** The status overview reads config through the same explicit path boundary as setup. */
 function statusConfigRead(path: string): string | undefined {
@@ -141,7 +142,14 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
     };
   }
   if (isAuth) return createAuthRouteContext();
-  if (isExec) return createExecRouteContext(args);
+  if (isExec) {
+    // Phase A opt-in: NPM_PASSKEY_REAL_EXEC=1 launches the real local PTY
+    // runner for catalog-only read-only shapes. Absent/other values keep the
+    // recording boundary (fail-closed). No Registry auth or passkey ceremony.
+    return createExecRouteContext(args, process.env, undefined, {
+      realExec: process.env[REAL_EXEC_ENV] === '1'
+    });
+  }
   if (isScan) return createScanRouteContext(args);
   if (isBatchPlan) return createBatchPlanRouteContext(args);
   if (isPublish) return createPublishRouteContext(args);

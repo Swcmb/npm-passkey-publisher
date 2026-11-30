@@ -88,6 +88,7 @@ test/contract/batch-plan-contract.test.ts
 test/contract/batch-run-contract.test.ts
 test/contract/challenge-router.test.ts
 test/contract/cli-help.test.ts
+test/contract/cli-real-exec.test.ts
 test/contract/command-coverage.test.ts
 test/contract/docs-truth.test.ts
 test/contract/doctor-probe-boundary.test.ts
@@ -136,6 +137,7 @@ test/fixtures/scan-sample/README.md
 test/fixtures/scan-sample/package.json
 test/fixtures/scheduler-plan.ts
 test/integration/doctor.integration.test.ts
+test/integration/cli-real-exec.integration.test.ts
 test/integration/doctor-probes.integration.test.ts
 test/integration/keepass-real.integration.test.ts
 test/integration/npm-pty-runner.integration.test.ts

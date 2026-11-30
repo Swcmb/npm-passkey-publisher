@@ -126,7 +126,7 @@ Every write-capable command below is local/recording-only. The public CLI curren
 | `status <runId>` | available | Read-only status aggregation over persisted local state |
 | `auth test` | available | Local challenge-classifier and routing self-test; no browser or authentication ceremony |
 | `auth list` | available | Static provider-type inventory; no credential values |
-| `exec -- <npm args>` | available | Recording npm-exec boundary; no real npm child process or Registry write |
+| `exec -- <npm args>` | available | Catalog-only npm-exec boundary; recording stand-in by default. `NPM_PASSKEY_REAL_EXEC=1` opts into a real local npm process for supported read-only shapes; still no Registry authentication or write |
 | `scan <dir>` | available | Local package preflight; optional sanitized inventory output |
 | `batch plan <manifest>` | available | Read-only manifest validation, canonical hash and dry-run report |
 | `batch run` | available | Creates a durable local run record; no remote operation executor |
@@ -239,7 +239,7 @@ The next development work should be ordered by dependency and risk, rather than 
 
 | Priority | Missing capability | Why it matters | Completion evidence |
 | --- | --- | --- | --- |
-| P0 | Real npm process adapter with TTY/PTY or ConPTY preservation | The current exec boundary uses a recording runner; native npm authentication cannot happen | Spawn the measured npm binary in an isolated test and prove TTY, exit code, signal, output and config isolation |
+| P0 | Real npm process adapter with TTY/PTY or ConPTY preservation | Opt-in `NPM_PASSKEY_REAL_EXEC=1` now launches a real local npm process via the PTY runner for cataloged read-only shapes; native authenticated npm still cannot happen because there is no provider ceremony wired | Prove TTY, exit code, signal, output and config isolation (done for `npm --version` locally); wire a real KeePassXC/WebAuthn provider into the challenge path |
 | P0 | Password-bearing KeePassXC unlock path | Keyfile-only reads are integration-tested against an isolated local KDBX; the stdin/prompt path is BLOCKED/out of scope for Task 6 | Test password-bearing unlock through a documented secure TTY prompt with no secret persistence; prove redaction |
 | P0 | Real WebAuthn ceremony | Passkey automation is disabled; no Playwright dependency or browser ceremony is verified | User-authorized disposable npm account succeeds in headless Chromium with Origin/RP ID/challenge/credential checks |
 | P0 | Real Registry read/write adapters | Publish, Stage and Trust edges currently trap writes and return no real service result | Separate opt-in integration tests prove read-back, digest identity and safe UNKNOWN_OUTCOME handling |

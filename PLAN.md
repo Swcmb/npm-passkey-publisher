@@ -253,3 +253,36 @@
   OCR Delegation Mode final verdict PASS / 0 findings after four integration defects were found and fixed
   (Phase 1 dropped from trunk, duplicate `createDoctorInputs`, nodePath leak into offline snapshot,
   config-form metadata shape). Evidence `.superpowers/sdd/cce/review-unified-integration.txt` (gitignored).
+
+## BLOCKED 纠偏基线（2026-11-30, `21b1d0d`）
+- 用户规则：重新审计仓库真实状态，不沿用历史 BLOCKED 结论；按「实现/环境/外部资源/用户授权」四类重分类；
+  七大重点功能逐项七维拆解；状态标记统一为 `NOT_IMPLEMENTED`/`IMPLEMENTED`/`LOCAL_TESTED`/
+  `CONTRACT_TESTED`/`INTEGRATION_TESTED`/`REAL_SERVICE_PENDING`/`REAL_SERVICE_VERIFIED`/
+  `BLOCKED_BY_USER_AUTHORIZATION`。
+- 纠偏结论：公共 CLI opt-in 接线、Batch 真实执行器、分发安装体系 = **实现阻塞（本轮实施）**，不是外部资源阻塞。
+  真实 npm WebAuthn challenge、真实 KeePassXC passkey 读取/签名、真实 Stage/OIDC、npm 公开发布才需资源/授权。
+- 交付：`project-context/docs/2026-11-30-blocked-breakdown.md`（审计 + 七功能七维表 + Phase A/B/C/D）；
+  `docs/public-file-allowlist.txt` 同步 +1。Commit `21b1d0d`（本地 ahead 1）。
+- 用户随后确认：两条路线都要（KeePassXC passkey 半自动 + OIDC Trusted Publisher 无人值守）；可提供含 passkey 的
+  KDBX 条目、已启用 Browser Integration、disposable npm 包、测试 GitHub repo；授权仅限 disposable 包真实写。
+  具体资源标识尚未给出；Phase C 真实验收保持 `REAL_SERVICE_PENDING`，不伪造。
+
+## Phase A-1 — 公共 CLI realExec opt-in（`phase-a/local-wiring`）
+- 目标：把已集成测试过的 `createRealNpmPtyRunner` 接到 `exec --`，以显式 opt-in 启动真实本地 npm 进程；
+  默认仍为 recording stand-in（fail-closed）。范围仅限 catalog 中 supported 只读形状，不触及 Registry 认证。
+- 实现：
+  - `src/npm-exec.ts`：`NpmExecRequest.executionMode?: 'recorded' | 'real-local'`（默认 recorded）；
+    `NpmExecSuccess.verification` 扩展为 `'mock-or-contract-only' | 'real-local-process'`；
+    `NpmExecLauncher.kind` 扩展为 `'pty-stub' | 'real-pty'` + `verified: boolean`；
+    real-local 模式注入 `real-pty`/`verified:true` launcher 与诚实 note；`real-local` + `manual-only` 组合 fail-closed。
+  - `src/exec-edge.ts`：`ExecRouteOptions { realExec?, realRunnerFactory? }`；`createExecRouteContext` 增加第 4 参数；
+    显式注入 runner 仍优先（向后兼容）。
+  - `src/cli.ts`：`NPM_PASSKEY_REAL_EXEC=1` 开边界，其他值缺省 recording。
+  - `src/npm-pty-runner.ts`：`rejectReason` 接受 `pty-stub`/`verified:false` 与 `real-pty`/`verified:true`，
+    `shell` 等仍拒绝；全部 secret/config/brokerAutomation 不变。
+- 测试：新增 `test/contract/cli-real-exec.test.ts`（5 用例：真实工厂注入+证据标签、catalog-only 强制、
+  secret argv/env fail-closed、默认 recording、help 诚实）；新增 `test/integration/cli-real-exec.integration.test.ts`
+  （`NPM_PASSKEY_CLI_REAL_EXEC_INTEGRATION=1` 时经 `runCli` 真跑 `npm --version`，本地 opt-in 通过）。
+- 证据边界：`verification=real-local-process` 明确表示「真实本地 npm 进程，catalog 只读形状」，
+  **不是** Registry 认证/passkey ceremony/authenticated write；`manualGate=PENDING` 保持。
+- 全量 11-gate：11 pass / 0 fail（Node 24.22.2 / npm 11.19.1）。
