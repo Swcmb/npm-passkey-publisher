@@ -47,17 +47,22 @@ test('router never imports a real npm runner or browser launcher', () => {
   assert.equal(code.includes('npm-exec'), false);
 });
 
-test('CLI write-path wiring supplies no argv provider', () => {
+test('CLI write-path argv provider comes only from the explicit approval document', () => {
   const cli = readFileSync(CLI, 'utf8');
   const routerCallStart = cli.indexOf('createWritePathRouter({ readExecutor, writeExecutor, policy })');
   assert.ok(routerCallStart >= 0, 'CLI must wire the router through the opt-in gate');
-  const humanGatedCall = cli.indexOf('createHumanGatedExecutor({');
+  const blockStart = cli.indexOf('const policy = writePathPolicyFromEnv(process.env);');
+  const humanGatedCall = cli.indexOf('createHumanGatedExecutor({', blockStart);
   assert.ok(humanGatedCall >= 0, 'CLI must build the human-gated write executor');
-  const block = cli.slice(humanGatedCall, cli.indexOf('});', humanGatedCall) + 3)
+  const block = cli.slice(blockStart, cli.indexOf('});', humanGatedCall) + 3)
     .split('\n')
     .filter((line) => !line.trimStart().startsWith('//') && !line.trimStart().startsWith('*'))
     .join('\n');
-  assert.equal(block.includes('argvProvider'), false, 'CLI executable code must not supply an argvProvider (no invented argv)');
+  assert.match(block, /argvProvider/, 'CLI must wire an argv provider into the write executor');
+  assert.match(block, /createApprovedArgvProvider\(writeApprovalFromEnv\(process\.env\)\)/, 'the provider must come only from the explicit approval env');
+  // No argv is derived from manifest/catalog shapes in the CLI write block.
+  assert.equal(block.includes('manifest'), false, 'CLI must not derive argv from the manifest');
+  assert.equal(block.includes('catalog'), false, 'CLI must not derive argv from a catalog shape');
 });
 
 test('CLI write path is behind the batch-write opt-in gate', () => {

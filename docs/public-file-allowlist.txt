@@ -4,6 +4,7 @@ LICENSE
 PLAN.md
 README.md
 devnotes/DEVNOTES.md
+devnotes/P1-real-service-runbook.md
 devnotes/PHASE-C-REAL-VERIFICATION.md
 docs/architecture.md
 docs/feature-status.md
@@ -98,6 +99,7 @@ src/webauthn-playwright-real.ts
 src/windows-ui-automation-adapter.ts
 src/workflow-edge.ts
 src/workflow-writer.ts
+src/write-argv-approval.ts
 src/write-path-router.ts
 test/contract/auth-broker-contract.test.ts
 test/contract/auth-contract.test.ts
@@ -177,6 +179,7 @@ test/integration/scheduler-restart.integration.test.ts
 test/integration/stage-workflow.integration.test.ts
 test/integration/system-browser.ts
 test/integration/webauthn-playwright-real.integration.test.ts
+test/integration/write-path-full-chain.integration.test.ts
 test/phase-gates/stage-gates.test.ts
 test/security/auth-broker-security.test.ts
 test/security/auth-security.test.ts
@@ -208,6 +211,7 @@ test/security/trust-workflow-security.test.ts
 test/security/webauthn-bridge-security.test.ts
 test/security/webauthn-headless-poc-security.test.ts
 test/security/workflow-cli-security.test.ts
+test/security/write-argv-approval-security.test.ts
 test/security/write-path-router-security.test.ts
 test/unit/auth-broker.test.ts
 test/unit/auth.test.ts
@@ -247,6 +251,7 @@ test/unit/status-workflow.test.ts
 test/unit/system-browser.test.ts
 test/unit/trust-workflow.test.ts
 test/unit/webauthn-headless-poc.test.ts
+test/unit/write-argv-approval.test.ts
 test/unit/write-path-router.test.ts
 test/webauthn-contract/webauthn-bridge.test.ts
 test/webauthn-contract/webauthn-gate.test.ts

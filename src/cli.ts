@@ -15,6 +15,7 @@ import { createHumanGatedExecutor } from './human-gated-executor.js';
 import { createRealNpmPtyRunner } from './npm-pty-runner.js';
 import { createReadOnlyRegistryBoundary } from './registry-read-boundary.js';
 import { challengeRunOptionsFromEnv, runRealChallenge } from './real-challenge.js';
+import { approvalFromEnv as writeApprovalFromEnv, createApprovedArgvProvider } from './write-argv-approval.js';
 import { BATCH_WRITE_ENV, createWritePathRouter, writePathPolicyFromEnv } from './write-path-router.js';
 import { createPublishRouteContext } from './publish-edge.js';
 import { createScanRouteContext } from './scan-edge.js';
@@ -67,7 +68,7 @@ function defaultConfigRead(path: string): string | undefined {
 const BATCH_APPROVAL_ENV = 'NPM_PASSKEY_BATCH_APPROVAL';
 const BATCH_EXEC_ENV = 'NPM_PASSKEY_BATCH_EXEC';
 const BATCH_RECONCILE_ENV = 'NPM_PASSKEY_BATCH_RECONCILE';
-// BATCH_WRITE_ENV is exported from write-path-router.ts (single source of truth).
+// BATCH_WRITE_ENV and WRITE_APPROVAL_ENV are exported from their modules (single source of truth).
 const CONFIG_PATH_ENV = 'NPM_PASSKEY_CONFIG_PATH';
 const REAL_EXEC_ENV = 'NPM_PASSKEY_REAL_EXEC';
 const REAL_STAGE_ENV = 'NPM_PASSKEY_REAL_STAGE';
@@ -259,18 +260,20 @@ async function buildRouteContext(args: readonly string[]): Promise<RouteContext 
     const readExecutor = createCatalogNpmExecutor({ runner, executionMode });
     // Opt-in write-path skeleton: NPM_PASSKEY_BATCH_WRITE=1 additionally routes
     // state-changing operations to a human-gated executor. The dual gate also
-    // requires NPM_PASSKEY_REAL_CHALLENGE=1 (see writePathPolicyFromEnv), and
-    // the CLI deliberately supplies NO argv provider. So even with both gates
-    // open every write resolves to blockedByPolicy until an authorized caller
-    // injects a configured write executor programmatically — no npm argv is
-    // invented from a manifest/catalog shape, and no passkey confirmation is
-    // automated. The public CLI therefore gains zero real write capability.
+    // requires NPM_PASSKEY_REAL_CHALLENGE=1 (see writePathPolicyFromEnv). The
+    // only argv source is an explicit NPM_PASSKEY_WRITE_APPROVAL document that
+    // binds exact argv to operationId/catalogId/package; with no valid document
+    // the provider is undefined and every write stays blockedByPolicy. The CLI
+    // never derives argv from a manifest/catalog shape, and no passkey
+    // confirmation is automated. Every real write still requires a human in
+    // runRealChallenge.
     if (process.env[BATCH_WRITE_ENV] === '1') {
       const policy = writePathPolicyFromEnv(process.env);
+      const argvProvider = createApprovedArgvProvider(writeApprovalFromEnv(process.env));
       const writeExecutor = createHumanGatedExecutor({
         allowWrites: policy.allowWrites,
-        challenge: challengeRunOptionsFromEnv(process.env)
-        // argvProvider intentionally omitted: writes stay blockedByPolicy.
+        challenge: challengeRunOptionsFromEnv(process.env),
+        ...(argvProvider === undefined ? {} : { argvProvider })
       });
       return createBatchRunWithExecutorContext(args, {
         approval: approvalFromEnv(),

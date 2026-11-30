@@ -127,18 +127,57 @@ test('an unresolved write outcome flows back as unknown (no fabricated success)'
   assert.equal(out.digest, undefined);
 });
 
-test('CLI wires the write path only behind the batch-write gate, with no argv provider', () => {
+test('CLI wires the write path only behind the gate, with an approval-sourced argv provider', () => {
   const cli = readFileSync(CLI, 'utf8');
   const gate = cli.indexOf(`process.env[BATCH_WRITE_ENV] === '1'`);
   const router = cli.indexOf('createWritePathRouter(');
-  const human = cli.indexOf('createHumanGatedExecutor({');
+  const blockStart = cli.indexOf('const policy = writePathPolicyFromEnv(process.env);', gate);
+  const human = cli.indexOf('createHumanGatedExecutor({', blockStart);
   assert.ok(gate >= 0, 'batch-write gate present');
   assert.ok(router > gate, 'router created only inside the gate');
+  assert.ok(blockStart > gate, 'argv provider is built only inside the gate');
   assert.ok(human > gate, 'human-gated executor created only inside the gate');
-  const humanBlock = cli.slice(human, cli.indexOf('});', human) + 3)
+  const humanBlock = cli.slice(blockStart, cli.indexOf('});', human) + 3)
     .split('\n')
     .filter((line) => !line.trimStart().startsWith('//') && !line.trimStart().startsWith('*'))
     .join('\n');
-  assert.equal(humanBlock.includes('argvProvider'), false, 'CLI supplies no argvProvider in executable code');
+  assert.match(humanBlock, /argvProvider/, 'CLI wires an argv provider');
+  assert.match(humanBlock, /createApprovedArgvProvider\(writeApprovalFromEnv\(process\.env\)\)/, 'provider comes only from the explicit approval env');
   assert.match(cli, /writePathPolicyFromEnv\(process\.env\)/, 'dual gate is applied');
+});
+
+test('approval document binds exact argv to operation/catalog/package (hermetic)', async () => {
+  const { parseWriteApproval, createApprovedArgvProvider } = await import('../../src/write-argv-approval.js');
+  const doc = parseWriteApproval(JSON.stringify({
+    version: 1,
+    writes: {
+      'op-1': { catalogId: 'npm-publish', package: '@fixture/core', argv: ['publish', '--provenance'] }
+    }
+  }));
+  assert.ok(doc !== undefined, 'valid document parses');
+  const provider = createApprovedArgvProvider(doc);
+  assert.ok(provider !== undefined);
+  // exact match -> approved argv
+  assert.deepEqual(provider!(writeRequest()), ['publish', '--provenance']);
+  // wrong operation -> blocked
+  assert.equal(provider!(writeRequest({ operationId: 'op-2' })), undefined);
+  // wrong catalog -> blocked
+  assert.equal(provider!(writeRequest({ catalogId: 'npm-unpublish' })), undefined);
+  // wrong package -> blocked
+  assert.equal(provider!(writeRequest({ packageName: '@fixture/other' })), undefined);
+});
+
+test('malformed / secret-bearing approval documents are rejected fail-closed', async () => {
+  const { parseWriteApproval } = await import('../../src/write-argv-approval.js');
+  assert.equal(parseWriteApproval(undefined), undefined);
+  assert.equal(parseWriteApproval('not json'), undefined);
+  assert.equal(parseWriteApproval(JSON.stringify({ version: 2, writes: {} })), undefined);
+  assert.equal(parseWriteApproval(JSON.stringify({
+    version: 1,
+    writes: { 'op-1': { catalogId: 'npm-publish', argv: ['publish', '--token', 'ghp_abcdefghijklmnopqrstuvwxyz'] } }
+  })), undefined, 'secret flag in argv is rejected');
+  assert.equal(parseWriteApproval(JSON.stringify({
+    version: 1,
+    writes: { 'op-1': { catalogId: 'npm-publish', argv: ['publish\nrm -rf /'] } }
+  })), undefined, 'newline in argv is rejected');
 });
