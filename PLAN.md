@@ -380,3 +380,5 @@
   - hosted CI `gates` 在 `ubuntu-latest` 与 `windows-latest` 运行中（run 46343380792）。
 - 本次合并内容：Phase A-1 realExec opt-in、五模块 passkey 架构、`auth passkey` CLI、batch executor 接线、Stage/Registry adapter、OIDC workflow writer、npm 分发安装体系。
 - 证据边界不变：真实 npm WebAuthn / KeePassXC passkey / Registry 读回 / Stage 生命周期 / OIDC 真实发布仍 PENDING 或用户授权阻塞，代码层不冒充已验证。
+- hosted CI run 46343453143：`gates (ubuntu-latest)` pass 1m2s、`gates (windows-latest)` pass 1m21s，两 OS 全绿。
+- **已合并**：PR #20 MERGED @ `b5d340b`（merge commit），远程分支 `phase-a/local-wiring` 已删除，仓库仅保留 `main`。
