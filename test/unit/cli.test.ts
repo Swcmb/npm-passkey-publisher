@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCli } from '../../src/cli.js';
 
-test('runCli writes stdout and stderr through the supplied sinks and returns exit code', () => {
+test('runCli writes stdout and stderr through the supplied sinks and returns exit code', async () => {
   const stdout: string[] = [];
   const stderr: string[] = [];
-  const exitCode = runCli(['frobnicate'], {
+  const exitCode = await runCli(['frobnicate'], {
     writeStdout: (text) => stdout.push(text),
     writeStderr: (text) => stderr.push(text)
   });
@@ -19,7 +19,7 @@ test('runCli writes stdout and stderr through the supplied sinks and returns exi
   assert.match(stderr.join(''), /UNKNOWN COMMAND/);
 });
 
-test('runCli routes setup with an inline config through the injected local writer', () => {
+test('runCli routes setup with an inline config through the injected local writer', async () => {
   const stdout: string[] = [];
   const stderr: string[] = [];
   const config = {
@@ -41,7 +41,7 @@ test('runCli routes setup with an inline config through the injected local write
   process.env.NPM_PASSKEY_CONFIG_PATH = configPath;
   let exitCode: number;
   try {
-    exitCode = runCli(['setup', JSON.stringify(config)], {
+    exitCode = await runCli(['setup', JSON.stringify(config)], {
       writeStdout: (text) => stdout.push(text),
       writeStderr: (text) => stderr.push(text)
     });

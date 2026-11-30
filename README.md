@@ -126,6 +126,7 @@ Every write-capable command below is local/recording-only. The public CLI curren
 | `status <runId>` | available | Read-only status aggregation over persisted local state |
 | `auth test` | available | Local challenge-classifier and routing self-test; no browser or authentication ceremony |
 | `auth list` | available | Static provider-type inventory; no credential values |
+| `auth passkey` | available | Runs the five-module passkey broker with fail-closed defaults; no real npm challenge, browser launch, KeePassXC access or token fabrication; real npm 2FA stays a manual gate |
 | `exec -- <npm args>` | available | Catalog-only npm-exec boundary; recording stand-in by default. `NPM_PASSKEY_REAL_EXEC=1` opts into a real local npm process for supported read-only shapes; still no Registry authentication or write |
 | `scan <dir>` | available | Local package preflight; optional sanitized inventory output |
 | `batch plan <manifest>` | available | Read-only manifest validation, canonical hash and dry-run report |

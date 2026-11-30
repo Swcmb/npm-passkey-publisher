@@ -36,6 +36,7 @@ scripts/check-license.ts
 scripts/check-public-hygiene.ts
 src/auth-broker.ts
 src/auth-edge.ts
+src/auth-passkey-edge.ts
 src/auth.ts
 src/authentication-broker.ts
 src/batch-plan-edge.ts
@@ -90,6 +91,7 @@ src/windows-ui-automation-adapter.ts
 src/workflow-edge.ts
 test/contract/auth-broker-contract.test.ts
 test/contract/auth-contract.test.ts
+test/contract/auth-passkey-route.test.ts
 test/contract/batch-plan-contract.test.ts
 test/contract/batch-run-contract.test.ts
 test/contract/challenge-router.test.ts

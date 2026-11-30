@@ -14,13 +14,13 @@ import { runCli } from '../../src/cli.js';
 const optIn = process.env.NPM_PASSKEY_CLI_REAL_EXEC_INTEGRATION === '1';
 const nodePtyPresent = existsSync(new URL('../../node_modules/node-pty/package.json', import.meta.url));
 
-test('runCli with REAL_EXEC=1 runs npm --version through the real PTY runner', { skip: !optIn || !nodePtyPresent }, () => {
+test('runCli with REAL_EXEC=1 runs npm --version through the real PTY runner', { skip: !optIn || !nodePtyPresent }, async () => {
   const previous = process.env.NPM_PASSKEY_REAL_EXEC;
   let stdout = '';
   let stderr = '';
   try {
     process.env.NPM_PASSKEY_REAL_EXEC = '1';
-    const exitCode = runCli(['exec', '--', '--version'], {
+    const exitCode = await runCli(['exec', '--', '--version'], {
       writeStdout: (text) => { stdout += text; },
       writeStderr: (text) => { stderr += text; }
     });
@@ -35,13 +35,13 @@ test('runCli with REAL_EXEC=1 runs npm --version through the real PTY runner', {
   }
 });
 
-test('runCli without REAL_EXEC stays in the recording boundary', () => {
+test('runCli without REAL_EXEC stays in the recording boundary', async () => {
   const previous = process.env.NPM_PASSKEY_REAL_EXEC;
   let stdout = '';
   let stderr = '';
   try {
     delete process.env.NPM_PASSKEY_REAL_EXEC;
-    const exitCode = runCli(['exec', '--', '--version'], {
+    const exitCode = await runCli(['exec', '--', '--version'], {
       writeStdout: (text) => { stdout += text; },
       writeStderr: (text) => { stderr += text; }
     });

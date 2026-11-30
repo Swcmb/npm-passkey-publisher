@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import type { BrokerResult } from './authentication-broker.js';
 import {
   renderAuthInventory,
   renderAuthSelfTest,
@@ -180,6 +181,9 @@ export interface RouteContext {
   authInventory?: AuthInventory;
   authSelfTest?: AuthSelfTestReport;
   authInputsError?: string;
+  /** Precomputed five-module broker result for the auth passkey route. */
+  passkeyAuthResult?: BrokerResult;
+  passkeyAuthInputsError?: string;
   scanInputs?: ScanRequest;
   scanInputsError?: string;
   /** Fully built managed npm-exec request from the CLI edge (or a test). */
@@ -258,6 +262,7 @@ export const COMMANDS: readonly CommandSpec[] = Object.freeze([
   { name: 'auth test', status: 'available', inputs: 'none; built-in constructed challenge observations', effects: 'read-only local classifier and routing self-check; no child process, browser, credential access, registry call, or real WebAuthn ceremony; real npm WebAuthn challenge stays an explicit user-started manual gate', confirmations: 'none for the read-only self-test; real WebAuthn challenge requires a separate explicit user-started manual gate', pattern: ['auth', 'test'] },
   { name: 'auth list', status: 'available', inputs: 'none', effects: 'read-only provider type inventory from local directory constants; no secret values read, no child processes, no remote writes', confirmations: 'none for read-only inspection', pattern: ['auth', 'list'] },
   { name: 'auth keepass-read', status: 'available', inputs: 'local validated config and NPM_PASSKEY_KEEPASS_KEYFILE from the parent environment', effects: 'opt-in real local KeePassXC keyfile-only read via keepassxc-cli when keepassRealAdapter config is true; no Registry/Stage/OIDC/network; requires NPM_PASSKEY_KEEPASS_KEYFILE; default (gate off) returns NEEDS_USER_ACTION exit 4 with no CLI call', confirmations: 'none; the explicit keepassRealAdapter=true config gate and parent-supplied keyfile path are required; verification stays user-authorized-manual-gate', pattern: ['auth', 'keepass-read'], hidden: true },
+  { name: 'auth passkey', status: 'available', inputs: 'no arguments; real challenge source, browser port, confirmation gate and token receiver are injected programmatically by a future Phase B/C adapter', effects: 'runs the five-module AuthenticationBroker with fail-closed defaults: empty challenge source, blocked browser port, manual-only confirmation gate and no webOtp receiver; no real npm challenge, browser launch, KeePassXC access, Registry call or token fabrication; an injected dependency exception becomes a terminal ERROR state', confirmations: 'none for the default read-only contract path; real npm 2FA still requires a user-started challenge and a real KeePassXC passkey confirmation', pattern: ['auth', 'passkey'] },
   { name: 'exec -- <npm args>', status: 'available', inputs: 'allowlisted npm arguments after -- from the versioned npm command catalog', effects: 'catalog-only npm-exec boundary: by default a recording stand-in runner (no real npm process); opt in with NPM_PASSKEY_REAL_EXEC=1 to launch a real local npm process via the PTY runner for supported read-only shapes. Never a Registry-authenticated operation, provider automation, or global/user npm config access', confirmations: 'managed mode is catalog-only with no confirmation; realExec launches a local process only for supported read-only shapes; manual-only pass-through remains programmatic-only and not exposed on the public CLI', pattern: ['exec', '--', '<npm args>'] },
   { name: 'scan <dir>', status: 'available', inputs: 'package directory and optional --output <file> path', effects: 'read-only local preflight: package.json, Git remote, offline registry availability, publish-path evidence gate and native npm pack --dry-run; writes a sanitized inventory only to the explicitly requested local --output path; zero remote writes', confirmations: 'none for read-only inspection; the --output path is an explicit local write', pattern: ['scan', '<dir>'] },
   { name: 'batch plan <manifest>', status: 'available', inputs: 'local manifest path', effects: 'read-only local manifest read plus pure validation, canonical hashing, risk classification and dry-run report; no npm pack, child process, registry call, or remote write', confirmations: 'none for the read-only dry run; destructive operations are planned-only and require future separate per-action confirmation', pattern: ['batch', 'plan', '<manifest>'] },
@@ -514,6 +519,43 @@ function routeAuthTest(context: RouteContext): RouteResult {
   return {
     exitCode: context.authSelfTest.ok ? EXIT_CODES.success : EXIT_CODES.operationalFailure,
     stdout: renderAuthSelfTest(context.authSelfTest),
+    stderr: ''
+  };
+}
+
+/**
+ * Five-module passkey broker route. The edge has already run the broker and
+ * precomputed its redacted result; this function only renders it. No browser,
+ * credential, Registry or token boundary is reachable from here. The default
+ * fail-closed result stays a user-action gate, never a claimed success.
+ */
+function routeAuthPasskey(context: RouteContext): RouteResult {
+  const result = context.passkeyAuthResult;
+  if (result === undefined) {
+    const detail = context.passkeyAuthInputsError ?? 'no passkey authentication inputs were configured';
+    return {
+      exitCode: EXIT_CODES.usageError,
+      stdout: '',
+      stderr: renderUsageError(`AUTH PASSKEY USAGE ERROR: ${detail}`)
+    };
+  }
+  const lines = [
+    'AUTH PASSKEY BROKER RESULT:',
+    `state=${redact(result.state)}`,
+    `evidence=${redact(result.evidence)}`,
+    `tokenReceived=${String(result.tokenReceived)}`,
+    ...(result.challenge === undefined ? [] : [
+      `challenge.status=${redact(result.challenge.status)}`,
+      `challenge.evidence=${redact(result.challenge.evidence)}`
+    ]),
+    ...(result.browser === undefined ? [] : [`browser.ok=${String(result.browser.ok)}`]),
+    ...(result.confirmation === undefined ? [] : [`confirmation.outcome=${redact(result.confirmation.outcome)}`]),
+    `note=${redact(result.note)}`,
+    'realServiceGate=PENDING (no real npm challenge or KeePassXC passkey was supplied)'
+  ];
+  return {
+    exitCode: result.state === 'COMPLETED' ? EXIT_CODES.success : EXIT_CODES.userActionRequired,
+    stdout: `${lines.join('\n')}\n`,
     stderr: ''
   };
 }
@@ -1062,6 +1104,9 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
     }
     if (matched.name === 'auth keepass-read') {
       return routeKeepassRead(context);
+    }
+    if (matched.name === 'auth passkey') {
+      return routeAuthPasskey(context);
     }
     if (matched.name === 'doctor' && context.doctorInputs !== undefined) {
       return runDoctor(context.doctorInputs);

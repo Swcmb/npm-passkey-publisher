@@ -25,10 +25,10 @@ function commandNamed(name: string): CommandSpec {
   return command;
 }
 
-function cli(args: string[]): { exitCode: number; stdout: string; stderr: string } {
+async function cli(args: string[]): Promise<{ exitCode: number; stdout: string; stderr: string }> {
   const stdout: string[] = [];
   const stderr: string[] = [];
-  const exitCode = runCli(args, {
+  const exitCode = await runCli(args, {
     writeStdout: (text) => stdout.push(text),
     writeStderr: (text) => stderr.push(text)
   });
@@ -162,7 +162,7 @@ test('help matrix exactly reflects visible registry entries including status inp
   }
 });
 
-test('canonical no-argument status is available and fails closed without a local state backend', () => {
+test('canonical no-argument status is available and fails closed without a local state backend', async () => {
   const command = commandNamed('status');
   assert.equal(command.status, 'available');
   assert.match(command.effects, /read-only/i);
@@ -173,13 +173,13 @@ test('canonical no-argument status is available and fails closed without a local
   assert.equal(result.exitCode, EXIT_CODES.usageError);
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /STATUS USAGE ERROR:/);
-  const viaCli = cli(['status']);
+  const viaCli = await cli(['status']);
   assert.equal(viaCli.exitCode, EXIT_CODES.usageError);
   assert.equal(viaCli.stdout, '');
   assert.match(viaCli.stderr, /STATUS USAGE ERROR:/);
 });
 
-test('verify --batch is available while the legacy verify runId alias stays hidden', () => {
+test('verify --batch is available while the legacy verify runId alias stays hidden', async () => {
   const batch = commandNamed('verify --batch <id>');
   const run = commandNamed('verify <runId>');
   assert.equal(batch.status, 'available');
@@ -195,36 +195,36 @@ test('verify --batch is available while the legacy verify runId alias stays hidd
   assert.equal(batchResult.exitCode, EXIT_CODES.usageError);
   assert.equal(batchResult.stdout, '');
   assert.match(batchResult.stderr, /VERIFY USAGE ERROR:/);
-  const viaCli = cli(['verify', '--batch', 'batch-1']);
+  const viaCli = await cli(['verify', '--batch', 'batch-1']);
   assert.equal(viaCli.exitCode, EXIT_CODES.usageError);
   assert.equal(viaCli.stdout, '');
   assert.match(viaCli.stderr, /VERIFY USAGE ERROR:/);
 });
 
-test('legacy verify runId shape stays routable but is hidden from canonical help', () => {
+test('legacy verify runId shape stays routable but is hidden from canonical help', async () => {
   const help = renderHelp();
   assert.ok(!/^- verify <runId> \[available\]$/m.test(help));
   assert.match(help, /^- verify --batch <id> \[available\]$/m);
   const result = routeCommand(['verify', 'run-1']);
   assert.equal(result.exitCode, EXIT_CODES.usageError);
   assert.match(result.stderr, /VERIFY USAGE ERROR:/);
-  const viaCli = cli(['verify', 'run-1']);
+  const viaCli = await cli(['verify', 'run-1']);
   assert.equal(viaCli.exitCode, EXIT_CODES.usageError);
   assert.match(viaCli.stderr, /VERIFY USAGE ERROR:/);
 });
 
-test('legacy verify runId shape remains a usage-error guard when the id is missing', () => {
+test('legacy verify runId shape remains a usage-error guard when the id is missing', async () => {
   const result = routeCommand(['verify']);
   assert.equal(result.exitCode, EXIT_CODES.usageError);
   assert.match(result.stderr, /MISSING ARGUMENT/);
 });
 
-test('verify --batch without an id reports the canonical missing-argument usage error', () => {
+test('verify --batch without an id reports the canonical missing-argument usage error', async () => {
   const result = routeCommand(['verify', '--batch']);
   assert.equal(result.exitCode, EXIT_CODES.usageError);
   assert.match(result.stderr, /MISSING ARGUMENT: verify --batch <id>/);
   assert.equal(result.stdout, '');
-  const viaCli = cli(['verify', '--batch']);
+  const viaCli = await cli(['verify', '--batch']);
   assert.equal(viaCli.exitCode, EXIT_CODES.usageError);
   assert.match(viaCli.stderr, /MISSING ARGUMENT: verify --batch <id>/);
   assert.equal(viaCli.stdout, '');

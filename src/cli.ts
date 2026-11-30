@@ -2,11 +2,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createAuthRouteContext } from './auth-edge.js';
+import { createPasskeyAuthRouteContext } from './auth-passkey-edge.js';
 import { createBatchPlanRouteContext } from './batch-plan-edge.js';
 import { effectiveConfigPath, validateConfigText, type Config } from './config.js';
 import { routeCommand, type RouteContext, type RouteResult } from './commands.js';
 import { createDoctorInputs } from './doctor-edge.js';
 import { createExecRouteContext } from './exec-edge.js';
+import { EXIT_CODES } from './exit-codes.js';
 import { createPublishRouteContext } from './publish-edge.js';
 import { createScanRouteContext } from './scan-edge.js';
 import {
@@ -78,7 +80,7 @@ function approvalFromEnv(): unknown {
   }
 }
 
-function buildRouteContext(args: readonly string[]): RouteContext | undefined {
+async function buildRouteContext(args: readonly string[]): Promise<RouteContext | undefined> {
   const isSetup = args[0] === 'setup' && args.length >= 2 && !['--help', '-h'].includes(args[1] ?? '');
   const isConfigValidate = args[0] === 'config' && args[1] === 'validate';
   const isBatchRun = args[0] === 'batch' && args[1] === 'run' && args.length === 2;
@@ -89,6 +91,7 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
   // Deliberately narrower than isAuth: only the exact two-token shape opens the
   // opt-in real-reader gate, and it is never swallowed by createAuthRouteContext().
   const isKeepassRead = args[0] === 'auth' && args[1] === 'keepass-read' && args.length === 2;
+  const isAuthPasskey = args[0] === 'auth' && args[1] === 'passkey' && args.length === 2;
   const isExec = args[0] === 'exec' && args[1] === '--' && args.length >= 3;
   const isScan = args[0] === 'scan' && args.length >= 2 && !['--help', '-h'].includes(args[1] ?? '');
   const isBatchPlan = args[0] === 'batch' && args[1] === 'plan' && args.length === 3;
@@ -141,6 +144,7 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
       }
     };
   }
+  if (isAuthPasskey) return createPasskeyAuthRouteContext();
   if (isAuth) return createAuthRouteContext();
   if (isExec) {
     // Phase A opt-in: NPM_PASSKEY_REAL_EXEC=1 launches the real local PTY
@@ -192,13 +196,18 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
   return undefined;
 }
 
-export function runCli(args: readonly string[], sinks: CliSinks = defaultSinks()): number {
-  const context: RouteContext | undefined = buildRouteContext(args);
-  const result: RouteResult = routeCommand(args, context);
+export async function runCli(args: readonly string[], sinks: CliSinks = defaultSinks()): Promise<number> {
+  let context: RouteContext | undefined;
   try {
+    context = await buildRouteContext(args);
+    const result: RouteResult = routeCommand(args, context);
     if (result.stdout) sinks.writeStdout(result.stdout);
     if (result.stderr) sinks.writeStderr(result.stderr);
     return result.exitCode;
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'unknown error';
+    sinks.writeStderr(`OPERATIONAL FAILURE: ${message}\n`);
+    return EXIT_CODES.operationalFailure;
   } finally {
     // Read-only status/verify edge: release the SQLite handle as soon as the
     // route has produced its result. Dispose failures must never mask the
@@ -218,5 +227,7 @@ export function runCli(args: readonly string[], sinks: CliSinks = defaultSinks()
 
 const invokedDirectly = process.argv[1]?.endsWith('cli.ts') ?? false;
 if (invokedDirectly) {
-  process.exitCode = runCli(process.argv.slice(2));
+  void (async (): Promise<void> => {
+    process.exitCode = await runCli(process.argv.slice(2));
+  })();
 }
