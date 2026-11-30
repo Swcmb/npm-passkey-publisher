@@ -308,3 +308,23 @@
 - Commit：`7ed935c`（本地 `phase-a/local-wiring`，尚未 push）。
 - 状态：五模块全部 `CONTRACT_TESTED`；真实 npm challenge = `REAL_SERVICE_PENDING`；真实 KDBX passkey 确认 =
   `BLOCKED_BY_USER_AUTHORIZATION`。不把 UIA 自动化操作确认窗口包装成官方无头签名能力。
+
+## Phase A-2 — auth passkey CLI 接线（`phase-a/local-wiring`）
+- 目标：把五模块 `AuthenticationBroker` 接到公共 CLI，默认 fail-closed，不冒充真实服务验收。
+- 实现：
+  - `src/auth-passkey-edge.ts`：异步 edge 运行 broker，默认 empty challenge source + blocked browser port +
+    manual-only confirmation gate + no token receiver；真实适配器仅可通过程序化 edge API 注入，
+    不被 CLI 自行选择。
+  - `src/commands.ts`：新增 `auth passkey` available 命令与纯渲染路由；所有字段 redact；
+    默认状态停在 user-action gate（exit 4），不把 contract-only 结果冒充成功。
+  - `src/cli.ts`：`runCli` 异步化并完整捕获 edge/route 异常；`buildRouteContext` 异步化；
+    所有直接调用测试点已加 `await`。
+- 测试：`test/contract/auth-passkey-route.test.ts` 4/4（默认 fail-closed、help 诚实不声称真实服务、
+  注入 real-service deps 到 COMPLETED、注入异常转 ERROR 终态）；opt-in 真实进程集成 PASS。
+- CLI 实测输出：`state=ERROR / evidence=contract-only / tokenReceived=false / challenge.status=absent /
+  realServiceGate=PENDING`，无真实 challenge、browser、KeePassXC、Registry 或 token 路径。
+- OCR 门禁：Non-DSH local `ocr` v1.14.4 Delegation Mode，3/3 reviewable 代码文件审查；
+  1 处 async 异常处理 finding（`runCli` 的 `await buildRouteContext` / `routeCommand` 在 try 块外，
+  异常会以 rejected promise 逃逸）已修复，重审 0 findings；证据 `.superpowers/sdd/cce/review-auth-passkey-cli.txt`。
+- 全量 11-gate：11 pass / 0 fail（Node 24.22.2 / npm 11.19.1）。
+- Commit：`f691f33`（本地 `phase-a/local-wiring`，尚未 push）。
