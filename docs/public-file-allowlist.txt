@@ -91,6 +91,7 @@ src/webauthn-headless-poc.ts
 src/webauthn-playwright-real.ts
 src/windows-ui-automation-adapter.ts
 src/workflow-edge.ts
+src/workflow-writer.ts
 test/contract/auth-broker-contract.test.ts
 test/contract/auth-contract.test.ts
 test/contract/auth-passkey-route.test.ts
@@ -126,6 +127,7 @@ test/contract/trust-cli-contract.test.ts
 test/contract/trust-workflow-contract.test.ts
 test/contract/webauthn-headless-poc-contract.test.ts
 test/contract/workflow-cli-contract.test.ts
+test/contract/workflow-writer.test.ts
 test/e2e/command-coverage.e2e.test.ts
 test/e2e/publish.e2e.test.ts
 test/e2e/setup.e2e.test.ts

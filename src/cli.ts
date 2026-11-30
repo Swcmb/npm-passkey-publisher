@@ -31,7 +31,11 @@ import {
   createTrustListRouteContext,
   createTrustRevokeRouteContext
 } from './trust-edge.js';
-import { createWorkflowGenerateRouteContext } from './workflow-edge.js';
+import {
+  createWorkflowGenerateRouteContext,
+  workflowWriteOptionsFromEnv
+} from './workflow-edge.js';
+import { createFsWorkflowWriteBoundary } from './workflow-writer.js';
 
 export interface CliSinks {
   writeStdout: (text: string) => void;
@@ -175,7 +179,17 @@ async function buildRouteContext(args: readonly string[]): Promise<RouteContext 
     return createTrustListRouteContext(['trust', 'list'], { request: { packageName } });
   }
   if (isTrustWithPackage('revoke')) return createTrustRevokeRouteContext(args);
-  if (isWorkflowGenerate) return createWorkflowGenerateRouteContext(args);
+  if (isWorkflowGenerate) {
+    const writeOpts = workflowWriteOptionsFromEnv(process.env);
+    if (!writeOpts.enabled) return createWorkflowGenerateRouteContext(args);
+    return createWorkflowGenerateRouteContext(args, {
+      write: {
+        targetPath: writeOpts.targetPath,
+        boundary: createFsWorkflowWriteBoundary(process.cwd())
+      },
+      allowWrite: true
+    });
+  }
   if (isBatchRun) {
     if (process.env[BATCH_EXEC_ENV] !== '1') {
       return createBatchRunRouteContext(args, { approval: approvalFromEnv() });

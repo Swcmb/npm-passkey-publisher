@@ -163,6 +163,15 @@ export interface WorkflowResult {
   realWrite: string;
   manualGate: string;
   note: string;
+  /** Optional bounded-write result; absent for the default no-write route. */
+  writeResult?: {
+    state: string;
+    path: string;
+    mode: string;
+    realWrite: string;
+    manualGate: string;
+    message: string;
+  };
 }
 
 export interface RouteContext {
@@ -972,6 +981,14 @@ function routeWorkflow(context: RouteContext): RouteResult {
     `realWrite=${redact(result.realWrite)}`,
     `manualGate=${redact(result.manualGate)}`,
     `note=${redact(result.note)}`,
+    ...(result.writeResult === undefined
+      ? []
+      : [
+          '--- bounded workflow write ---',
+          `write: state=${redact(result.writeResult.state)} mode=${redact(result.writeResult.mode)} realWrite=${redact(result.writeResult.realWrite)} manualGate=${redact(result.writeResult.manualGate)}`,
+          `write: path=${redact(result.writeResult.path)}`,
+          `write: message=${redact(result.writeResult.message)}`
+        ]),
     '--- generated workflow template (generated-template-only; never executed) ---',
     result.yaml
   ];
