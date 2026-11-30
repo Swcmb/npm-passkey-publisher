@@ -341,3 +341,13 @@
 - OCR 门禁：Non-DSH local `ocr` v1.14.4 Delegation Mode，2/2 reviewable 代码文件审查，0 findings；证据 `.superpowers/sdd/cce/review-batch-exec-cli.txt`。
 - 安全边界：无 Registry authentication、无 passkey ceremony、无 authenticated write；`writes=0` 且 `manualGate=PENDING` 贯穿两条路径；本地参考 HTML/未跟踪文件未纳入审查与提交。
 - Commit：`132085d`（本地 `phase-a/local-wiring`，尚未 push）。
+
+## Phase B — Stage-first 与 Registry 读适配（`phase-a/local-wiring`）
+- 目标：为已完成的 Stage workflow 核心（postcondition verifier / staged-artifact read-back）补上真实边界实现，覆盖 staged → approve → read-back 形状；写操作仅限授权 disposable 包，默认不接入公共 CLI。
+- 事实核对：本机 npm 11.19.1 确认支持 `npm stage publish/list/view/approve/reject/download`；`publish`/`approve`/`reject` 无 `--json`（stage id 需 fail-closed 解析），`list`/`view`/`download` 支持 `--json`。
+- 实现：`src/stage-cli-adapter.ts` 实现 `StageBoundary` + `RegistryBoundary`，通过注入的 `NpmProcessRunner` 委派全部进程/网络副作用；secret argv/env 在进程创建前阻断；写操作需 `allowWrites` opt-in + disposable 包白名单；`reject` 额外需 `disposableReject` 且先 inspect 绑定目标包；JSON 标量/数组/对象输出 fail-closed 解析；非 sha256 integrity / 无 digest / 写后 stage id 不可判定 → UNKNOWN_OUTCOME 风格错误；证据标签只描述 runner 模式，绝不暗示 Registry 认证或 passkey ceremony。
+- 复用：workflow 已有 `verifyRegistryPostconditions`（version + dist-tag + tarball digest 三重校验，unavailable→UNKNOWN，mismatch→POSTCONDITION_MISMATCH，无自动重试）与 `readBackStageArtifact`（approve 前 digest 校验），本阶段未改动核心逻辑。
+- 测试：`test/contract/stage-cli-adapter.test.ts` 12/12；全量 11-gate 11 pass / 0 fail（Node 24.22.2 / npm 11.19.1）。
+- OCR 门禁：Non-DSH local `ocr` v1.14.4 Delegation Mode，1/1 reviewable 代码文件；2 处 finding（runner 异常未包装成 fail-closed；reject 未绑定 disposable 白名单）已修复，重审 0 findings；证据 `.superpowers/sdd/cce/review-stage-cli-adapter.txt`。
+- 证据边界：adapter 是程序化 seam，**未被公共 CLI 默认选择**；真实 npm stage CLI / Registry 读、以及公共 CLI adapter route 仍 PENDING，需用户提供的 disposable 包 + 授权账号进入 Phase C 验收。
+- Commit：`2e4dc3f`（本地 `phase-a/local-wiring`，尚未 push）。
