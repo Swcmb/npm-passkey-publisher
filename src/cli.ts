@@ -11,9 +11,11 @@ import { routeCommand, type RouteContext, type RouteResult } from './commands.js
 import { createDoctorInputs } from './doctor-edge.js';
 import { createExecRouteContext, createRecordingNpmProcessRunner } from './exec-edge.js';
 import { EXIT_CODES } from './exit-codes.js';
+import { createHumanGatedExecutor } from './human-gated-executor.js';
 import { createRealNpmPtyRunner } from './npm-pty-runner.js';
 import { createReadOnlyRegistryBoundary } from './registry-read-boundary.js';
 import { challengeRunOptionsFromEnv, runRealChallenge } from './real-challenge.js';
+import { BATCH_WRITE_ENV, createWritePathRouter, writePathPolicyFromEnv } from './write-path-router.js';
 import { createPublishRouteContext } from './publish-edge.js';
 import { createScanRouteContext } from './scan-edge.js';
 import { createStageCliAdapter } from './stage-cli-adapter.js';
@@ -65,6 +67,7 @@ function defaultConfigRead(path: string): string | undefined {
 const BATCH_APPROVAL_ENV = 'NPM_PASSKEY_BATCH_APPROVAL';
 const BATCH_EXEC_ENV = 'NPM_PASSKEY_BATCH_EXEC';
 const BATCH_RECONCILE_ENV = 'NPM_PASSKEY_BATCH_RECONCILE';
+// BATCH_WRITE_ENV is exported from write-path-router.ts (single source of truth).
 const CONFIG_PATH_ENV = 'NPM_PASSKEY_CONFIG_PATH';
 const REAL_EXEC_ENV = 'NPM_PASSKEY_REAL_EXEC';
 const REAL_STAGE_ENV = 'NPM_PASSKEY_REAL_STAGE';
@@ -253,9 +256,31 @@ async function buildRouteContext(args: readonly string[]): Promise<RouteContext 
     const realNpm = process.env[REAL_EXEC_ENV] === '1';
     const runner = realNpm ? createRealNpmPtyRunner() : createRecordingNpmProcessRunner().run;
     const executionMode = realNpm ? 'real-local' as const : 'recorded' as const;
+    const readExecutor = createCatalogNpmExecutor({ runner, executionMode });
+    // Opt-in write-path skeleton: NPM_PASSKEY_BATCH_WRITE=1 additionally routes
+    // state-changing operations to a human-gated executor. The dual gate also
+    // requires NPM_PASSKEY_REAL_CHALLENGE=1 (see writePathPolicyFromEnv), and
+    // the CLI deliberately supplies NO argv provider. So even with both gates
+    // open every write resolves to blockedByPolicy until an authorized caller
+    // injects a configured write executor programmatically — no npm argv is
+    // invented from a manifest/catalog shape, and no passkey confirmation is
+    // automated. The public CLI therefore gains zero real write capability.
+    if (process.env[BATCH_WRITE_ENV] === '1') {
+      const policy = writePathPolicyFromEnv(process.env);
+      const writeExecutor = createHumanGatedExecutor({
+        allowWrites: policy.allowWrites,
+        challenge: challengeRunOptionsFromEnv(process.env)
+        // argvProvider intentionally omitted: writes stay blockedByPolicy.
+      });
+      return createBatchRunWithExecutorContext(args, {
+        approval: approvalFromEnv(),
+        executor: createWritePathRouter({ readExecutor, writeExecutor, policy }),
+        executionMode
+      });
+    }
     return createBatchRunWithExecutorContext(args, {
       approval: approvalFromEnv(),
-      executor: createCatalogNpmExecutor({ runner, executionMode }),
+      executor: readExecutor,
       executionMode
     });
   }

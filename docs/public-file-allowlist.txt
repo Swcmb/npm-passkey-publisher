@@ -98,6 +98,7 @@ src/webauthn-playwright-real.ts
 src/windows-ui-automation-adapter.ts
 src/workflow-edge.ts
 src/workflow-writer.ts
+src/write-path-router.ts
 test/contract/auth-broker-contract.test.ts
 test/contract/auth-contract.test.ts
 test/contract/auth-passkey-route.test.ts
@@ -106,6 +107,7 @@ test/contract/batch-executor.test.ts
 test/contract/batch-plan-contract.test.ts
 test/contract/batch-reconcile-cli.test.ts
 test/contract/batch-run-contract.test.ts
+test/contract/batch-write-path.test.ts
 test/contract/browser-system-port.test.ts
 test/contract/challenge-router.test.ts
 test/contract/cli-help.test.ts
@@ -206,6 +208,7 @@ test/security/trust-workflow-security.test.ts
 test/security/webauthn-bridge-security.test.ts
 test/security/webauthn-headless-poc-security.test.ts
 test/security/workflow-cli-security.test.ts
+test/security/write-path-router-security.test.ts
 test/unit/auth-broker.test.ts
 test/unit/auth.test.ts
 test/unit/capability.test.ts
@@ -244,6 +247,7 @@ test/unit/status-workflow.test.ts
 test/unit/system-browser.test.ts
 test/unit/trust-workflow.test.ts
 test/unit/webauthn-headless-poc.test.ts
+test/unit/write-path-router.test.ts
 test/webauthn-contract/webauthn-bridge.test.ts
 test/webauthn-contract/webauthn-gate.test.ts
 test/webauthn-contract/webauthn-validation.test.ts
