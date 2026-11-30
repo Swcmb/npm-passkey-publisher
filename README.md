@@ -130,7 +130,7 @@ Every write-capable command below is local/recording-only. The public CLI curren
 | `exec -- <npm args>` | available | Catalog-only npm-exec boundary; recording stand-in by default. `NPM_PASSKEY_REAL_EXEC=1` opts into a real local npm process for supported read-only shapes; still no Registry authentication or write |
 | `scan <dir>` | available | Local package preflight; optional sanitized inventory output |
 | `batch plan <manifest>` | available | Read-only manifest validation, canonical hash and dry-run report |
-| `batch run` | available | Creates a durable local run record; no remote operation executor |
+| `batch run` | available | Creates a durable local run record (PENDING) by default. `NPM_PASSKEY_BATCH_EXEC=1` opts into a bounded executor that runs only cataloged read-only shapes (recording runner; `NPM_PASSKEY_REAL_EXEC=1` selects a real local PTY runner); writes stay a manual gate with no Registry authentication |
 | `resume <id>` | available | Read-only reconciliation report; no blind retry |
 | `cancel <id>` | available | Marks queued operations SKIPPED; no remote rollback |
 | `verify --batch <id>` | available | Read-only local/postcondition verification; real gate remains pending without observed evidence |
@@ -245,7 +245,7 @@ The next development work should be ordered by dependency and risk, rather than 
 | P0 | Password-bearing KeePassXC unlock path | Keyfile-only reads are integration-tested against an isolated local KDBX; the stdin/prompt path is BLOCKED/out of scope for Task 6 | Test password-bearing unlock through a documented secure TTY prompt with no secret persistence; prove redaction |
 | P0 | Real WebAuthn ceremony | Passkey automation is disabled; no Playwright dependency or browser ceremony is verified | User-authorized disposable npm account succeeds in headless Chromium with Origin/RP ID/challenge/credential checks |
 | P0 | Real Registry read/write adapters | Publish, Stage and Trust edges currently trap writes and return no real service result | Separate opt-in integration tests prove read-back, digest identity and safe UNKNOWN_OUTCOME handling |
-| P0 | Batch operation executor | batch run persists local state; it does not execute a real authenticated operation queue | Restart/resume test with an isolated Registry adapter and no blind retry |
+| P0 | Batch operation executor | Opt-in `NPM_PASSKEY_BATCH_EXEC=1` now drives a bounded executor for cataloged read-only shapes (recording or real-local PTY runner); no authenticated/Registry write queue is executed | Restart/resume test with an isolated Registry adapter and no blind retry; never fabricate authenticated writes |
 | P1 | Real npm Stage and Trusted Publisher lifecycle | Current Stage/Trust workflows are recording-only | Live disposable-package Stage lifecycle and npm Trust discovery/mutation evidence |
 | P1 | OIDC workflow file installation and end-to-end run | workflow generate returns YAML only; no file is written and no Actions run is performed | Write reviewed workflow to a selected path, validate it, then run a GitHub-hosted Stage-only OIDC test |
 | P1 | Installable CLI distribution | package.json is private and has no bin entry | Add a safe package entrypoint, packaging tests, npm pack verification, and a release plan |

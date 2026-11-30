@@ -93,6 +93,7 @@ src/workflow-edge.ts
 test/contract/auth-broker-contract.test.ts
 test/contract/auth-contract.test.ts
 test/contract/auth-passkey-route.test.ts
+test/contract/batch-exec-cli.test.ts
 test/contract/batch-executor.test.ts
 test/contract/batch-plan-contract.test.ts
 test/contract/batch-run-contract.test.ts

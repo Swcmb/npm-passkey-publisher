@@ -3,12 +3,14 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createAuthRouteContext } from './auth-edge.js';
 import { createPasskeyAuthRouteContext } from './auth-passkey-edge.js';
+import { createCatalogNpmExecutor } from './batch-executor.js';
 import { createBatchPlanRouteContext } from './batch-plan-edge.js';
 import { effectiveConfigPath, validateConfigText, type Config } from './config.js';
 import { routeCommand, type RouteContext, type RouteResult } from './commands.js';
 import { createDoctorInputs } from './doctor-edge.js';
-import { createExecRouteContext } from './exec-edge.js';
+import { createExecRouteContext, createRecordingNpmProcessRunner } from './exec-edge.js';
 import { EXIT_CODES } from './exit-codes.js';
+import { createRealNpmPtyRunner } from './npm-pty-runner.js';
 import { createPublishRouteContext } from './publish-edge.js';
 import { createScanRouteContext } from './scan-edge.js';
 import {
@@ -19,6 +21,7 @@ import {
 } from './stage-edge.js';
 import {
   createBatchRunRouteContext,
+  createBatchRunWithExecutorContext,
   createCancelRouteContext,
   createResumeRouteContext
 } from './scheduler-edge.js';
@@ -51,6 +54,7 @@ function defaultConfigRead(path: string): string | undefined {
 }
 
 const BATCH_APPROVAL_ENV = 'NPM_PASSKEY_BATCH_APPROVAL';
+const BATCH_EXEC_ENV = 'NPM_PASSKEY_BATCH_EXEC';
 const CONFIG_PATH_ENV = 'NPM_PASSKEY_CONFIG_PATH';
 const REAL_EXEC_ENV = 'NPM_PASSKEY_REAL_EXEC';
 
@@ -172,7 +176,22 @@ async function buildRouteContext(args: readonly string[]): Promise<RouteContext 
   }
   if (isTrustWithPackage('revoke')) return createTrustRevokeRouteContext(args);
   if (isWorkflowGenerate) return createWorkflowGenerateRouteContext(args);
-  if (isBatchRun) return createBatchRunRouteContext(args, { approval: approvalFromEnv() });
+  if (isBatchRun) {
+    if (process.env[BATCH_EXEC_ENV] !== '1') {
+      return createBatchRunRouteContext(args, { approval: approvalFromEnv() });
+    }
+    // Opt-in executor path: NPM_PASSKEY_REAL_EXEC=1 additionally chooses a real
+    // local PTY runner; without it the bounded executor stays in recorded mode.
+    // Only cataloged read-only shapes can execute; writes remain a manual gate.
+    const realNpm = process.env[REAL_EXEC_ENV] === '1';
+    const runner = realNpm ? createRealNpmPtyRunner() : createRecordingNpmProcessRunner().run;
+    const executionMode = realNpm ? 'real-local' as const : 'recorded' as const;
+    return createBatchRunWithExecutorContext(args, {
+      approval: approvalFromEnv(),
+      executor: createCatalogNpmExecutor({ runner, executionMode }),
+      executionMode
+    });
+  }
   if (isResume) return createResumeRouteContext(args);
   if (isCancel) return createCancelRouteContext(args);
   if (isSetup) {
