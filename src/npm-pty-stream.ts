@@ -22,7 +22,7 @@
  *     (lib/utils/open-url.js `outputMsg`), so a real TTY yields the full URL;
  *     a pipe yields `***`.
  */
-import type { NpmProcessOptions, NpmProcessResult, NpmProcessRunner } from './npm-exec.js';
+import type { NpmProcessOptions, NpmProcessResult } from './npm-exec.js';
 import { stripAnsiSequences } from './npm-pty-runner.js';
 
 /** A challenge npm emitted on the terminal. */
@@ -106,9 +106,8 @@ export function extractChallenge(output: string): ObservedChallenge | undefined 
   const auth = AUTH_URL_PATTERN.exec(clean);
   if (auth === null) return undefined;
   const done = DONE_URL_PATTERN.exec(clean);
-  return Object.freeze(done === null
-    ? { authUrl: auth[0] }
-    : { authUrl: auth[0], doneUrl: done[0] });
+  if (done === null) return Object.freeze({ authUrl: auth[0] });
+  return Object.freeze({ authUrl: auth[0], doneUrl: done[0] });
 }
 
 /** True when npm masked the URLs, i.e. the child did not actually have a TTY. */
@@ -241,16 +240,4 @@ async function loadNodePty(): Promise<PtySpawner | undefined> {
   } catch {
     return undefined;
   }
-}
-
-/**
- * The streaming runner is async by necessity. Adapting it to the synchronous
- * `NpmProcessRunner` type would silently deadlock, so this exists only to fail
- * loudly for a caller that tries.
- */
-export function refuseSyncAdapter(streaming: unknown): NpmProcessRunner {
-  void streaming;
-  return (): NpmProcessResult => {
-    throw new Error('createStreamingNpmPtyRunner is async; do not adapt it to the blocking NpmProcessRunner');
-  };
 }

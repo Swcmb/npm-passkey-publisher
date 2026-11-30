@@ -128,7 +128,7 @@ export async function runRealChallenge(
     notes.push(dispatch.ok ? `browser dispatched: ${dispatch.note}` : `browser dispatch refused: ${dispatch.reason}`);
   };
 
-  const runNpm = options.runNpm ?? defaultRunner(options.timeoutMs ?? DEFAULT_TIMEOUT_MS, onChallenge);
+  const runNpm = options.runNpm ?? defaultRunner(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   const result = await runNpm(args, process.cwd(), onChallenge);
 
   // The masked marker only appears when npm did not have a TTY, in which case
@@ -173,10 +173,8 @@ export async function runRealChallenge(
 }
 
 function defaultRunner(
-  timeoutMs: number,
-  onChallenge: (challenge: ObservedChallenge) => Promise<void>
+  timeoutMs: number
 ): (args: readonly string[], cwd: string, handler: (c: ObservedChallenge) => Promise<void>) => Promise<NpmProcessResult> {
-  void onChallenge;
   return async (args, cwd, handler) => {
     const runner = createStreamingNpmPtyRunner({ timeoutMs, onChallenge: handler, cwd });
     return await runner(args, {}, undefined);
