@@ -4,7 +4,11 @@
 
 npm-passkey-publisher is an experimental local-first project for safer npm authentication, package preflight, batch release planning, Stage-first publishing, and Trusted Publisher/OIDC workflows. It is designed around the existing npm CLI and a local KeePassXC credential store.
 
-> **Project status: experimental safety scaffold.** The repository currently provides a tested CLI contract, local planners, recording workflows, and fail-closed security boundaries. It is not yet a production npm authentication or publishing tool. The public CLI performs **no real authenticated Registry writes**.
+> **Project status: experimental safety scaffold.** The repository currently provides a tested CLI contract, local planners, recording workflows, and fail-closed security boundaries. It is not yet a production npm authentication or publishing tool.
+>
+> **Two distinct write surfaces — do not conflate them:**
+> - The **default public command path** runs on recording/trapping boundaries and performs **no real authenticated Registry write**. `stage approve`, `stage reject`, `exec`, and the `publish` family stop at a trap or user-action gate and write nothing.
+> - The **opt-in real path** is `auth challenge -- <npm args...>` (and, for reads only, `NPM_PASSKEY_REAL_STAGE=1`). It runs the real npm CLI under a real PTY, dispatches npm's real Web OTP `authUrl` to a system-installed Edge/Chrome, and lets the user complete the confirmation with a real KeePassXC passkey. Anything that actually reaches the Registry goes through **that** manual-passkey gate — it is **not** an unattended/fail-open write, and this tool never fabricates an assertion or captures a token.
 
 ## Current status at a glance
 
@@ -46,7 +50,7 @@ The only measured reference environment currently recorded by the project is:
 - Node.js 24.22.2
 - npm 11.19.1
 
-Other operating systems and versions remain unverified. A real KeePassXC CLI keyfile-only read against an isolated local KDBX is integration-tested in the reference environment; a password-bearing DB path, a real browser WebAuthn flow, Playwright, and live npm integration have not been verified.
+Other operating systems and versions remain unverified. The following were verified in the reference environment: a real KeePassXC CLI keyfile-only read against an isolated local KDBX; a real system-Edge WebAuthn assertion via Playwright Credentials (the relying-party page is faked offline); and a live npm flow through `auth challenge --` (real Web OTP `authUrl`, real KeePassXC passkey confirmation, real Stage publish/approve with Registry read-back, real Trusted Publisher creation, and a GitHub-hosted OIDC stage publish). Still unverified: the password-bearing KDBX unlock path, and any unattended (non-human-confirmation) passkey automation.
 
 ### Install development dependencies
 
@@ -88,7 +92,7 @@ The `doctor` command is offline by default and spawns no process. Add `"probeMod
     npm run check:license
     npm run check:public-hygiene
 
-The repository's public CLI does not authenticate to npm or perform a Registry write. The scan workflow is local preflight over an injected boundary.
+By default the public CLI does not authenticate to npm or perform a Registry write; the only route that reaches the Registry is the opt-in `auth challenge --` manual-passkey gate described above. The scan workflow is local preflight over an injected boundary.
 
 ## Compatibility matrix
 
@@ -101,9 +105,9 @@ Only measured environments are described as tested. Candidates are not compatibi
 | npm | v11.19.1 | Measured locally |
 | KeePassXC CLI | 2.8.0 (measured) | Integration-tested: real keyfile-only read against an isolated local KDBX; password-bearing path not verified |
 | KeePassXC Browser Integration | Untested | No browser extension handshake verified |
-| Chromium | Untested | No live WebAuthn browser ceremony verified |
-| Playwright | Not installed / unverified | No Playwright runtime dependency in the repository |
-| npm Registry | Not exercised for writes | All real-service gates remain pending |
+| Chromium | System-installed Edge 158 used | A real `navigator.credentials.get()` ECDSA P-256 assertion was produced and crypto-verified in system Edge via Playwright Credentials; the RP page is faked offline. No bundled Chromium is used, and no *automated* npm-origin ceremony is claimed |
+| Playwright | ^1.65.1 (built-in dependency, dynamically imported, opt-in) | Used only against system-installed Chrome/Edge; no bundled Chromium. A real Edge WebAuthn assertion is integration-tested |
+| npm Registry | Real writes exercised only through the manual `auth challenge --` gate | **REAL_SERVICE_VERIFIED (2026-11-30)**: a `stage publish` wrote a real `0.0.0-stage` placeholder, and a passkey-approved `stage approve` published `0.1.1` with byte-identical tarball integrity/shasum read back from the Registry. The default public command path still performs no authenticated write |
 | GitHub OIDC | Generated template ran end to end on a real GitHub-hosted runner through native npm OIDC | **REAL_SERVICE_VERIFIED (2026-11-30)**: run `46377122358` completed with all 7 steps `success` and no `NPM_TOKEN`; provenance was signed and published to the sigstore transparency log, and `npm-passkey-publisher-test@0.1.1` was staged (id `81aff3ba-…`), then read back by this tool. Two platform constraints remain: provenance requires a **public** source repository, and `stage publish` only stages — the real version still needs `npm stage approve` (passkey) to become visible |
 
 Compatibility becomes supported only after a reproducible environment check and evidence record are added.
@@ -122,7 +126,7 @@ Exit codes: 0 success, 1 operational failure, 2 usage/configuration error, 3 pol
 
 ### CLI commands (npm-passkey <command>)
 
-Every write-capable command below is local/recording-only. The public CLI currently performs no real remote write. Planned and unsupported shapes have no side effects.
+Default command routes below are local/recording-only and perform no real remote write. The **only** path that reaches the Registry is the opt-in `auth challenge -- <npm args...>` manual-passkey gate (plus read-only `NPM_PASSKEY_REAL_STAGE=1` for `stage list/inspect/download`). Planned and unsupported shapes have no side effects.
 
 | Command | Status | Effects |
 | --- | --- | --- |
@@ -252,10 +256,10 @@ The next development work should be ordered by dependency and risk, rather than 
 | --- | --- | --- | --- |
 | P0 | Real npm process adapter with TTY/PTY or ConPTY preservation | Opt-in `NPM_PASSKEY_REAL_EXEC=1` now launches a real local npm process via the PTY runner for cataloged read-only shapes; native authenticated npm still cannot happen because there is no provider ceremony wired | Prove TTY, exit code, signal, output and config isolation (done for `npm --version` locally); wire a real KeePassXC/WebAuthn provider into the challenge path |
 | P0 | Password-bearing KeePassXC unlock path | Keyfile-only reads are integration-tested against an isolated local KDBX; the stdin/prompt path is BLOCKED/out of scope for Task 6 | Test password-bearing unlock through a documented secure TTY prompt with no secret persistence; prove redaction |
-| P0 | Real WebAuthn ceremony | Passkey automation is disabled; no Playwright dependency or browser ceremony is verified | User-authorized disposable npm account succeeds in headless Chromium with Origin/RP ID/challenge/credential checks |
-| P0 | Real Registry read/write adapters | Publish, Stage and Trust edges currently trap writes and return no real service result | Separate opt-in integration tests prove read-back, digest identity and safe UNKNOWN_OUTCOME handling |
+| P0 | Real WebAuthn ceremony | Passkey automation is disabled by design; a real system-Edge WebAuthn assertion is integration-tested, but an *automated* npm-origin ceremony is not, so this route stays off | User-authorized disposable npm account succeeds in headless Chromium with Origin/RP ID/challenge/credential checks |
+| P0 | Real Registry read/write adapters | Read paths are real behind `NPM_PASSKEY_REAL_STAGE=1`, and writes are real but only through the manual `auth challenge --` gate; there is still no programmatic write adapter wired into the default public CLI | Separate opt-in integration tests prove read-back, digest identity and safe UNKNOWN_OUTCOME handling for a non-interactive write adapter |
 | P0 | Batch operation executor | Opt-in `NPM_PASSKEY_BATCH_EXEC=1` now drives a bounded executor for cataloged read-only shapes (recording or real-local PTY runner); no authenticated/Registry write queue is executed | Restart/resume test with an isolated Registry adapter and no blind retry; never fabricate authenticated writes |
-| P1 | Real npm Stage and Trusted Publisher lifecycle | Stage/Trust CLI workflows remain recording-only; a programmatic `stage-cli-adapter` now maps real `npm stage`/`npm view` commands behind explicit write opt-ins and a disposable-package allowlist, but is not wired into the public CLI | Live disposable-package Stage lifecycle and npm Trust discovery/mutation evidence via the opt-in adapter |
+| P1 | Real npm Stage and Trusted Publisher lifecycle | Stage reads are real behind `NPM_PASSKEY_REAL_STAGE=1`; Stage writes (publish/approve/reject) and Trusted Publisher creation are real, but only through the manual `auth challenge --` gate. A programmatic `stage-cli-adapter` maps real `npm stage`/`npm view` behind explicit write opt-ins and a disposable-package allowlist, but is not wired into the default public CLI, and `trust revoke` cleanup for disposable packages is still missing | A disposable-package Stage lifecycle driven end to end by a non-interactive adapter, plus Trust revoke cleanup |
 | P1 | OIDC workflow file installation and end-to-end run | A bounded writer persists the checked template to a safe `.github/workflows/*.yml` path behind `NPM_PASSKEY_WORKFLOW_WRITE=1` + `NPM_PASSKEY_WORKFLOW_PATH`. The template was pushed to a disposable repository and executed by a GitHub-hosted runner; a real YAML-parse defect and a real npm positional-argument defect were found and fixed on the way. **Run `46377122358` then succeeded end to end** through native npm OIDC (no `NPM_TOKEN`), with signed provenance in the sigstore log, and this tool read the staged artifact back | Two platform constraints, not code gaps: provenance needs a public source repo, and a staged version still needs `npm stage approve` (passkey) to become published |
 | P1 | Installable CLI distribution | `bin`/`files`/`build`/`prepack` + `tsconfig.build.json` wired; `npm pack`, local install and global install verified with a runnable `npm-passkey-publisher` bin; package stays `private` pending user-authorized public release | Define a version/release policy and publish only after real gates pass |
 | P1 | CI with real-service gates | `.github/workflows/ci.yml` runs the full local gate on Linux/Windows; no real Registry/OIDC gate is wired | Add opt-in real npm Registry/OIDC gate jobs to the existing CI workflow |
