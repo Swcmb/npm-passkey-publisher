@@ -388,12 +388,19 @@ export interface BatchRunExecDeps extends SchedulerEdgeDeps {
   readonly executor: OperationExecutor;
   readonly executionMode: 'recorded' | 'real-local';
   readonly clock?: SchedulerClock;
+  /**
+   * Optional read-only Registry read-back boundary. Absent keeps the reconcile
+   * seam fail-closed (`{ applied:false }`), so no read of a live Registry is
+   * implied. When supplied it may only ever read (see registry-read-boundary).
+   */
+  readonly reconcile?: (query: RegistryReconcileQuery) => RegistryReconcileVerdict;
 }
 
 /**
  * Opt-in CLI path: drives a real BatchScheduler with the injected bounded
  * executor. Only read-only catalog shapes can execute; every write stays a
- * manual gate. The reconcile boundary is fail-closed (no Registry available).
+ * manual gate. The reconcile boundary is fail-closed by default (`applied:false`);
+ * a caller may inject a read-only boundary that can only ever read.
  */
 export async function createBatchRunWithExecutorContext(
   args: readonly string[],
@@ -413,7 +420,7 @@ export async function createBatchRunWithExecutorContext(
       store: prepared.handle.store,
       executor: deps.executor,
       clock,
-      registry: { reconcile: () => ({ applied: false }) }
+      registry: { reconcile: deps.reconcile ?? (() => ({ applied: false })) }
     });
     await scheduler.start(prepared.approved.plan);
     const status = scheduler.status(runId);

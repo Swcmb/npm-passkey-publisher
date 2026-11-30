@@ -12,6 +12,7 @@ import { createDoctorInputs } from './doctor-edge.js';
 import { createExecRouteContext, createRecordingNpmProcessRunner } from './exec-edge.js';
 import { EXIT_CODES } from './exit-codes.js';
 import { createRealNpmPtyRunner } from './npm-pty-runner.js';
+import { createReadOnlyRegistryBoundary } from './registry-read-boundary.js';
 import { challengeRunOptionsFromEnv, runRealChallenge } from './real-challenge.js';
 import { createPublishRouteContext } from './publish-edge.js';
 import { createScanRouteContext } from './scan-edge.js';
@@ -63,6 +64,7 @@ function defaultConfigRead(path: string): string | undefined {
 
 const BATCH_APPROVAL_ENV = 'NPM_PASSKEY_BATCH_APPROVAL';
 const BATCH_EXEC_ENV = 'NPM_PASSKEY_BATCH_EXEC';
+const BATCH_RECONCILE_ENV = 'NPM_PASSKEY_BATCH_RECONCILE';
 const CONFIG_PATH_ENV = 'NPM_PASSKEY_CONFIG_PATH';
 const REAL_EXEC_ENV = 'NPM_PASSKEY_REAL_EXEC';
 const REAL_STAGE_ENV = 'NPM_PASSKEY_REAL_STAGE';
@@ -257,7 +259,20 @@ async function buildRouteContext(args: readonly string[]): Promise<RouteContext 
       executionMode
     });
   }
-  if (isResume) return createResumeRouteContext(args);
+  if (isResume) {
+    if (process.env[BATCH_RECONCILE_ENV] !== '1') return createResumeRouteContext(args);
+    // Read-only Registry reconciliation opt-in: NPM_PASSKEY_BATCH_RECONCILE=1
+    // wires a real (read-only) `npm view` read-back boundary into the public
+    // resume path so an UNKNOWN_OUTCOME can be resolved to
+    // not-applied / applied-verified / applied-digest-mismatch. It never opens a
+    // write path: only catalog registry-reads shapes are reconciled, and every
+    // failure degrades to the fail-closed registry-unavailable verdict.
+    const reconcile = createReadOnlyRegistryBoundary({
+      runner: createRealNpmPtyRunner(),
+      executionMode: 'real-local'
+    }).reconcile;
+    return createResumeRouteContext(args, { reconcile });
+  }
   if (isCancel) return createCancelRouteContext(args);
   if (isSetup) {
     return {

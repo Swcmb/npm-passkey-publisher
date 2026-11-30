@@ -74,6 +74,7 @@ src/preflight.ts
 src/publish-edge.ts
 src/real-challenge.ts
 src/redact.ts
+src/registry-read-boundary.ts
 src/scan-edge.ts
 src/scan.ts
 src/scheduler-edge.ts
@@ -102,6 +103,7 @@ test/contract/auth-passkey-route.test.ts
 test/contract/batch-exec-cli.test.ts
 test/contract/batch-executor.test.ts
 test/contract/batch-plan-contract.test.ts
+test/contract/batch-reconcile-cli.test.ts
 test/contract/batch-run-contract.test.ts
 test/contract/browser-system-port.test.ts
 test/contract/challenge-router.test.ts
@@ -190,6 +192,7 @@ test/security/npm-pty-runner-security.test.ts
 test/security/oidc-workflow-security.test.ts
 test/security/preflight-security.test.ts
 test/security/publish-security.test.ts
+test/security/registry-read-boundary-security.test.ts
 test/security/scheduler-security.test.ts
 test/security/setup-security.test.ts
 test/security/stage-cli-security.test.ts
@@ -225,6 +228,7 @@ test/unit/preflight-edge.test.ts
 test/unit/preflight.test.ts
 test/unit/public-file-allowlist.test.ts
 test/unit/redact.test.ts
+test/unit/registry-read-boundary.test.ts
 test/unit/route.test.ts
 test/unit/scan.test.ts
 test/unit/scheduler-state.test.ts

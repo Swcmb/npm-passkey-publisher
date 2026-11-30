@@ -23,7 +23,7 @@ The reference environment recorded in README is Windows 11 x64, Node.js v24.22.2
 | 1 | Environment Inspector | Implemented and contract-tested; opt-in bounded local version probes are Integration-tested on the reference Windows host (`P1-doctor-probe-local` PASS) | PENDING: real npm identity/challenge evidence and compatibility evidence |
 | 2 | Headless WebAuthn PoC | Validation bridge contracts exist; automation disabled | `real` for the assertion path: a real system-Edge WebAuthn ECDSA P-256 assertion is produced and crypto-verified (offline RP page). Real npm `authUrl`-driven automation still PENDING (frozen; see Phase 3) |
 | 3 | npm Auth Broker | Provider inventory, fail-closed routing, injected adapter contracts | `real` for the tool's own `auth challenge --` route: real ConPTY → real npm Web OTP `authUrl` → system-Edge dispatch → **human** KeePassXC passkey → npm `doneUrl` poll. Unattended passkey automation remains BLOCKED (project red line) |
-| 4 | Command Catalog + Batch Engine | Catalog, manifest planner, durable local scheduler state, reconciliation contracts; bounded read-only executor | `real` for read-only cataloged shapes (`NPM_PASSKEY_BATCH_EXEC=1` + real PTY). PENDING: authenticated/Registry-write reconciliation |
+| 4 | Command Catalog + Batch Engine | Catalog, manifest planner, durable local scheduler state, reconciliation contracts; bounded read-only executor; real read-only Registry read-back | `real` for read-only cataloged shapes (`NPM_PASSKEY_BATCH_EXEC=1` + real PTY); `real` read-only Registry reconciliation for `resume` (`NPM_PASSKEY_BATCH_RECONCILE=1`). PENDING: authenticated/Registry-**write** reconciliation and a tarball-download sha256 digest reader |
 | 5 | First Publish + Stage | Preflight and frozen-candidate workflows with trapping boundaries | `real` for the manual route: real Stage publish + passkey-approved approve with Registry read-back (`0.1.1` public, byte-identical integrity). PENDING: non-interactive write adapter wired into the default public CLI |
 | 6 | OIDC Trust Manager | Trust workflow contracts and static OIDC template validation (9 checks incl. `yamlSafety`) | `real`: Trusted Publisher created via `auth challenge -- trust github …`; GitHub-hosted OIDC stage publish run `46377122358` all 7 steps success, signed provenance, staged `0.1.1` read back. PENDING: Trust revoke cleanup |
 | 7 | Coverage + Hardening | CLI command registry, help, status/verify and documentation truth tests | PARTIAL: real CI runs the 11-gate chain green on both OSes (run `46394519117`); installable bin verified locally. PENDING: real-service CI gates, macOS, independent whole-repo review |
@@ -118,12 +118,13 @@ Implemented:
 - Resume/reconciliation logic that refuses blind retry when the Registry result is unknown.
 - Cancellation that marks queued work skipped without claiming remote rollback.
 - A bounded executor (`src/batch-executor.ts`, `NPM_PASSKEY_BATCH_EXEC=1`) that runs only cataloged **read-only** shapes via the recording or real-local PTY runner.
+- A real **read-only** Registry read-back boundary (`src/registry-read-boundary.ts`, `NPM_PASSKEY_BATCH_RECONCILE=1`) that resolves an `UNKNOWN_OUTCOME` on `resume` to not-applied / applied-verified / applied-digest-mismatch, degrading to registry-unavailable on any failure.
 
 Current boundary:
 
 - batch run on the public CLI creates a local run record; `NPM_PASSKEY_BATCH_EXEC=1` executes only read-only shapes, with `writes=0` / `manualGate=PENDING`.
 - Actual authenticated operation execution is not reachable from the public CLI.
-- Registry reconciliation depends on an injected boundary; no live authenticated Registry read-back is connected for batch.
+- `resume` reconciliation uses a real read-only Registry read-back only behind `NPM_PASSKEY_BATCH_RECONCILE=1`; without it the boundary is fail-closed (`registry-unavailable`). Only catalog `registry-reads` shapes are read (version, dist-tag, `dist.integrity` SRI); **no Registry write path** is opened, and exact `sha256:` digest identity needs a tarball-download digest reader that is still PENDING.
 - The managed npm execution catalog has three supported contract-tested shapes.
 
 **Required exit evidence:** an isolated test executor, a real read-only npm operation, a restart/reconciliation test, and one separately authorized idempotent or safely repeatable operation. Destructive operations require their own approval path.
