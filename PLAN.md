@@ -360,3 +360,15 @@
 - 测试：`test/contract/workflow-writer.test.ts` 8/8；全量 11-gate 11 pass / 0 fail（Node 24.22.2 / npm 11.19.1）。
 - OCR 门禁：Non-DSH local `ocr` v1.14.4 Delegation Mode，4/4 reviewable 代码文件；1 处 dead-code finding（未引用的 `workflowTargetFromDir` helper）已移除，重审 0 findings；证据 `.superpowers/sdd/cce/review-workflow-writer.txt`。
 - Commit：`d89f1d6`（本地 `phase-a/local-wiring`，尚未 push）。
+
+## Phase D — npm 分发安装体系（`phase-a/local-wiring`）
+- 目标：让项目成为可安装、可运行的 npm CLI，同时保持公开发布为用户授权阻塞。
+- 实现：
+  - `package.json`：新增 `bin`（`npm-passkey-publisher` → `./dist/cli.js`）、`files` 白名单（`dist/`、`README.md`、`LICENSE`）、`build`（`tsc -p tsconfig.build.json`）与 `prepack`（`npm run build`）；保持 `private: true`。
+  - `tsconfig.build.json`：仅编译 `src/**/*.ts`，`rootDir=src` / `outDir=dist` / `noEmit=false`，排除 test/scripts/dist。
+  - `src/cli.ts`：首行加 `#!/usr/bin/env node`（check-license 仅断言包含 SPDX，第 2 行保留）；直接执行判定由脆弱的 `.endsWith('cli.ts')` 收紧为 `/cli\.(?:ts|js)$/`，使编译产物 `dist/cli.js` 可自执行，同时库导入（如测试）不触发。
+- 验证（手工 + 契约）：`npm pack`（prepack 自动构建）产物含 `dist/cli.js`、无 src/test；本地安装 + 全局安装（隔离 prefix）均生成可运行 bin，`--help` 与只读命令正常执行；`test/contract/distribution.test.ts` 7/7。
+- 全量 11-gate：11 pass / 0 fail（Node 24.22.2 / npm 11.19.1）。
+- OCR 门禁：Non-DSH local `ocr` v1.14.4 Delegation Mode，3/3 reviewable 文件审查，0 findings；证据 `.superpowers/sdd/cce/review-distribution.txt`。
+- 证据边界：`dist/` 被 `.gitignore` 忽略且被 public-hygiene 禁止模式拦截，不会进入 tracked 文件；package 保持 `private: true`，公共发布仍为用户授权阻塞；node-pty/playwright 为已声明运行时依赖。
+- Commit：`7db29bf`（本地 `phase-a/local-wiring`，尚未 push）。
