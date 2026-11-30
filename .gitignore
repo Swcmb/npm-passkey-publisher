@@ -5,3 +5,9 @@ coverage/
 .DS_Store
 .env
 .env.*
+
+# Local project data + secrets (memory logs, isolated test KDBX/keyfiles, PR bodies)
+.workbuddy/
+*.kdbx
+*.keyfile
+*.kdbx.key

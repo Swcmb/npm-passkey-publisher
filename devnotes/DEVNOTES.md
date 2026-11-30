@@ -183,7 +183,10 @@ The allowlist and source-notice template are policy artifacts, not narrative doc
 - [ ] Implement one authenticated read-only npm operation.
 - [ ] Add real Registry read-back before Stage/Trust write support.
 - [x] Add GitHub Actions CI (`.github/workflows/ci.yml`): 11-gate chain on push:main + PR, least-privilege `contents: read`, pinned actions, no secrets, no registry writes; hosted runners are **configured** to skip the two real-browser webauthn tests (`NPM_PASSKEY_SKIP_REAL_BROWSER=1` → `EXPLICIT_SKIP`) via an existence-only system-browser detector that never selects bundled Chromium; hosted behavior not yet observed. Contract-only static gate, not real-service evidence.
-- [ ] Decide and implement npm package distribution (private, bin, package contents and release policy).
+- [x] Decide and implement npm package distribution (`bin`=`./dist/cli.js`, `files`=dist+README+LICENSE, `build`/`prepack` + `tsconfig.build.json`; `npm pack`/local/global install produce a runnable bin). Package stays `private: true`; public release is a user-authorized gate.
+- [x] Implement a bounded Stage/Registry adapter (`src/stage-cli-adapter.ts`): real `npm stage publish/list/view/approve/reject` + `npm view` over an injected `NpmProcessRunner`, fail-closed output parsing, `allowWrites` + disposable-package allowlist for writes, no-overwrite default. Programmatic seam only; real npm stage CLI/Registry read-back and public CLI route remain PENDING.
+- [x] Implement a bounded OIDC workflow writer (`src/workflow-writer.ts`): persists the checked template only to a single safe `.github/workflows/*.yml` path behind `NPM_PASSKEY_WORKFLOW_WRITE=1` + `NPM_PASSKEY_WORKFLOW_PATH`, re-checks policy before write, no-overwrite default; real OIDC publish stays PENDING/manual.
+- [x] Implement a bounded read-only batch executor (`src/batch-executor.ts`) wired through `NPM_PASSKEY_BATCH_EXEC=1`: only cataloged read-only shapes execute; writes stay policy-blocked, `writes=0`/`manualGate=PENDING`.
 - [ ] Update README and phase gates whenever command status or external evidence changes.
 
 Do not mark a checklist item complete without the corresponding command output, test record, commit, or real-service evidence.

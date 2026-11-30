@@ -4,6 +4,7 @@ LICENSE
 PLAN.md
 README.md
 devnotes/DEVNOTES.md
+devnotes/PHASE-C-REAL-VERIFICATION.md
 docs/architecture.md
 docs/feature-status.md
 docs/phase-gates.md
