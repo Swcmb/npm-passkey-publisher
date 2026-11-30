@@ -196,7 +196,41 @@ test('with a challenge handler, npm is told not to block on its browser prompt v
   pty.emitExit(0);
   await pending;
   // argv form coerces to boolean false (env string "false" would still prompt).
-  assert.deepEqual(capturedArgs, ['--browser=false', 'stage', 'reject', 'id']);
+  // Appended, never prepended: a leading global flag breaks commands that
+  // declare a positional count (npm 11 `trust github` -> "Unknown positional
+  // argument").
+  assert.deepEqual(capturedArgs, ['stage', 'reject', 'id', '--browser=false']);
+});
+
+test('with a challenge handler, a positional-count command keeps its operands adjacent', async () => {
+  let capturedArgs: readonly string[] | undefined;
+  const pty = fakePty([]);
+  const runner = createStreamingNpmPtyRunner({
+    npmPath: 'C:/node/npm.exe',
+    spawnPty: ((_file, args) => { capturedArgs = [...args]; return pty.process; }) as PtySpawner,
+    onChallenge: async () => {}
+  });
+  // `npm trust github` declares static positionals = 1: anything ahead of the
+  // package name is counted as an operand and rejected.
+  const pending = runner(
+    ['trust', 'github', 'pkg-name', '--file', 'wf.yml', '--repo', 'o/r', '--allow-stage-publish'],
+    {},
+    PROCESS_OPTIONS
+  );
+  pty.emitExit(0);
+  await pending;
+  assert.deepEqual(capturedArgs, [
+    'trust',
+    'github',
+    'pkg-name',
+    '--file',
+    'wf.yml',
+    '--repo',
+    'o/r',
+    '--allow-stage-publish',
+    '--browser=false'
+  ]);
+  assert.notEqual(capturedArgs?.[0], '--browser=false');
 });
 
 test('without a challenge handler, npm args are passed through untouched', async () => {

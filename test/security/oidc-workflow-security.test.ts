@@ -209,6 +209,79 @@ test('checker failure output names the policy field and is redacted', () => {
   assert.match((result as { error: string }).error, /field=permissions/);
 });
 
+/**
+ * The shape checks used to let a file through that GitHub could not parse at
+ * all: a plain scalar containing ": " becomes a nested mapping. Reproduce the
+ * exact old generated line and require a fail-closed, field-naming rejection.
+ */
+test('REJECTS an unquoted step name containing a nested ": " scalar', () => {
+  const oldLine = generatedYaml().replace(
+    /- name: Pinned action step 1 \([^)]*\)/,
+    '- name: Pinned action step 1: actions/checkout'
+  );
+  assert.notEqual(oldLine, generatedYaml(), 'the substitution must actually change the YAML');
+  const result = check(oldLine);
+  assert.equal(result.ok, false);
+  assert.equal((result as { exitCode: number }).exitCode, EXIT_CODES.policyBlock);
+  assert.equal((result as { field: string }).field, 'yamlText');
+  assert.match((result as { error: string }).error, /field=yamlText/);
+  assert.match((result as { error: string }).error, /nested mapping/);
+});
+
+test('REJECTS a bare scalar line that YAML cannot read as a mapping', () => {
+  // No "- " prefix: at mapping level this is an unparseable bare scalar.
+  const result = check(`${generatedYaml()}      just-a-stray-string\n`);
+  assert.equal(result.ok, false);
+  assert.equal((result as { field: string }).field, 'yamlText');
+  assert.match((result as { error: string }).error, /key: value/);
+});
+
+/**
+ * Self-consistency: accepting the `run: |` indicator is only meaningful if the
+ * block body is treated as free-form text. A body line such as
+ * `echo "key: value"` contains ": " and would otherwise be rejected by the
+ * plain-scalar rule, making the checker reject output it had just approved.
+ */
+test('ACCEPTS a block scalar body as free-form text', () => {
+  const yaml = generatedYaml().replace(
+    /run: npm stage publish[^\n]*/,
+    ['run: |', '          echo "key: value"   # not a comment here', '          npm stage publish --provenance'].join('\n')
+  );
+  assert.notEqual(yaml, generatedYaml(), 'the substitution must actually change the YAML');
+  const result = check(yaml);
+  assert.equal(result.ok, true, (result as { error?: string }).error);
+});
+
+test('ACCEPTS a multi-line single-quoted scalar', () => {
+  // Match the whole value so the scoped variant's `--access public` suffix does
+  // not leave the quote unclosed.
+  const yaml = generatedYaml().replace(
+    /run: npm stage publish[^\n]*/,
+    "run: 'npm stage publish --provenance; echo key: value'"
+  );
+  const result = check(yaml);
+  assert.equal(result.ok, true, (result as { error?: string }).error);
+});
+
+test('REJECTS a single-quoted scalar that is never closed', () => {
+  const yaml = generatedYaml().replace(
+    /run: npm stage publish[^\n]*/,
+    "run: 'npm stage publish --provenance"
+  );
+  const result = check(yaml);
+  assert.equal(result.ok, false);
+  assert.match((result as { error: string }).error, /never closed/);
+});
+
+test('REJECTS a flow mapping hidden in an unquoted plain scalar', () => {
+  const yaml = generatedYaml().replace(
+    /run: npm stage publish[^\n]*/,
+    'run: npm stage publish --provenance {evil}'
+  );
+  const result = check(yaml);
+  assert.equal(result.ok, false);
+});
+
 test('generated YAML, metadata, and checker errors carry zero sentinel occurrence', () => {
   const yaml = generatedYaml();
   for (const sentinel of Object.values(TEST_SENTINELS)) {

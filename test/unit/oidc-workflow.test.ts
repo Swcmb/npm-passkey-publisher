@@ -238,3 +238,43 @@ test('generated yaml and metadata contain zero sentinel occurrence', () => {
     assert.ok(!serialized.includes(sentinel));
   }
 });
+
+/**
+ * Regression: the generator used to emit
+ * `name: Pinned action step 1: actions/checkout`. The second ": " makes the
+ * plain scalar a nested mapping, so GitHub reported "This run likely failed
+ * because of a workflow file issue", created zero jobs, and exposed no
+ * workflow_dispatch trigger — while every static policy check still passed.
+ */
+test('every emitted line is a safe YAML key/value pair with no nested ": " scalar', () => {
+  for (const input of [VALID_INPUT, VALID_ACTIONS_ONLY, { ...VALID_INPUT, trigger: { event: 'workflow_dispatch' as const } }]) {
+    const workflow = mustGenerate(input);
+    for (const [index, line] of workflow.yaml.split('\n').entries()) {
+      if (line.trim().length === 0 || /^\s*#/.test(line)) continue;
+      const pair = line.match(/^([ ]*(?:-[ ]+)?)([A-Za-z_][A-Za-z0-9_.-]*):(?:\s+(.*))?$/);
+      if (pair === null) {
+        // A plain sequence item is legitimate (`- main` under `branches:`).
+        const item = line.match(/^[ ]*-[ ]+(.+)$/);
+        assert.ok(item, `line ${index + 1} must be "key: value" or a sequence item: ${line}`);
+        const scalar = (item[1] ?? '').trim();
+        assert.ok(scalar.length > 0, `line ${index + 1} sequence item must not be empty: ${line}`);
+        assert.ok(!scalar.includes(': '), `line ${index + 1} sequence item has a nested ": ": ${line}`);
+        assert.ok(!/(^|[ ])#/.test(scalar), `line ${index + 1} sequence item has a comment marker: ${line}`);
+        continue;
+      }
+      const value = (pair[3] ?? '').trim();
+      assert.ok(!value.includes(': '), `line ${index + 1} has a nested ": " scalar: ${line}`);
+      assert.ok(!/(^|[ ])#/.test(value), `line ${index + 1} has an inline comment marker: ${line}`);
+    }
+  }
+});
+
+test('every action step keeps a human label that is YAML-safe', () => {
+  const workflow = mustGenerate(VALID_ACTIONS_ONLY);
+  for (const reviewed of REVIEWED_ACTIONS) {
+    assert.ok(
+      workflow.yaml.includes(`- name: Pinned action step`) && workflow.yaml.includes(`(${reviewed.action})`),
+      `expected a YAML-safe label naming ${reviewed.action}`
+    );
+  }
+});

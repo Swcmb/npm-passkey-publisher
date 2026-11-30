@@ -143,9 +143,17 @@ export function createStreamingNpmPtyRunner(
     // the browser: npm then returns immediately after printing the URL while
     // `webAuthOpener` still polls `doneUrl` in parallel and `otplease()` still
     // proceeds because stdin/stdout remain real TTYs.
+    //
+    // Position matters: appended AFTER the caller's args, never prepended. A
+    // command that declares `static positionals = N` (npm 11 `trust github`
+    // does, N=1) counts anything before its positional operands, so a leading
+    // global flag makes npm reject the real package name with "Unknown
+    // positional argument". Trailing placement parses identically for commands
+    // without a positional count (`publish`, `stage publish`) and fixes it for
+    // commands with one (`trust github|gitlab|revoke`).
     const effectiveArgs: readonly string[] = options.onChallenge === undefined
       ? args
-      : ['--browser=false', ...args];
+      : [...args, '--browser=false'];
     // A PTY spawns the executable directly, not through a shell, so a bundle
     // like npm.cmd is not resolvable on its own. Wrap batch/shims in cmd.exe on
     // Windows; a real .exe or a POSIX binary is spawned as-is.

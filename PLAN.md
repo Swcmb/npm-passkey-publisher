@@ -458,7 +458,96 @@ node dist/cli.js stage list
 ### 证据边界（不夸大）
 - 真实通过的是**只读** `npm stage list/view`；这不代表 Registry 认证或 passkey ceremony。
 - approve/reject **写**仍不经公共 CLI（`allowWrites:false` 阻断），必须走 `auth challenge --`。
-- ① 把 broker 接线到 `auth challenge` 已在 Phase C 完成（真实 reject 走通）；② OIDC 无人值守发布仍 **BLOCKED_BY_USER_AUTHORIZATION**（需用户创建/授权 `Swcmb/npm-passkey-publisher-test` 空仓库后触发 GitHub-hosted OIDC Stage publish）。
+- ① 把 broker 接线到 `auth challenge` 已在 Phase C 完成（真实 reject 走通）；② OIDC 无人值守发布在 Phase F 已被真实执行验证到 runner 层，精确阻塞点见下。
 
 ### Commit
 `29ef034` feat(stage): opt-in real read-only stage list/inspect via NPM_PASSKEY_REAL_STAGE
+
+## Phase F — OIDC 无人值守发布：端到端真实执行与两个真实缺陷修复（2026-11-30）
+
+目标：把 ② 从「侦察完成、假设 BLOCKED」推进到「真实推送到 GitHub、真实 runner 执行、拿到决定性失败证据」，并如实标注边界。
+
+### 侦察推翻原阻塞判断
+- `Swcmb/npm-passkey-publisher-test` 实际**已存在**（`isEmpty:true`、PRIVATE、无默认分支），`gh` 已登录 `Swcmb` 且有 `repo` scope，SSH 克隆空仓库成功 → ② 不因授权阻塞，可直接推进。
+- `npm whoami` = `ianwusb`；`npm-passkey-publisher-test` 在 registry 未占用（E404）。
+- `npm 11.19.1` 自带 `npm trust github|gitlab|circleci|list|revoke`，**Trusted Publisher 可全程 CLI 配置**，无需网页点击。
+- 真实 action SHA（`git ls-remote` 核实）：`actions/checkout@v4`=`11d5960a326750d5838078e36cf38b85af677262`，`actions/setup-node@v4`=`49933ea5288caeca8642d1e84afbd3f7d6820020`。
+
+### 真实执行链（全部为本工具自身 CLI，`node dist/cli.js`）
+1. 测试仓库初始化：写最小 `package.json` / `index.js` / `README.md` / `.gitignore`，提交并推送 `main`。
+2. `NPM_PASSKEY_WORKFLOW_INPUT=... NPM_PASSKEY_WORKFLOW_WRITE=1 NPM_PASSKEY_WORKFLOW_PATH=.github/workflows/stage-publish-oidc.yml workflow generate` → `state=generated-template-only`、`realWrite=FILESYSTEM`、`mode=written`，9 项静态检查全 pass。
+3. `gh workflow run stage-publish-oidc.yml` → run `46370837956`，真实执行 **12s**（不再是 0s 解析失败）。
+
+### 发现并修复两个真实缺陷
+
+**缺陷 1（阻断 CLI 配置）：`--browser=false` 前置破坏位置参数解析**
+- 现象：`auth challenge -- trust github <pkg> ...` 报 `npm error Unknown positional argument: <pkg>`。
+- 根因：`npm trust github` 声明 `static positionals = 1`（`lib/commands/trust/github.js`）。本工具在 `src/npm-pty-stream.ts` 把 `--browser=false` **前置**注入（`['--browser=false', ...args]`），npm 把该 flag 计入位置参数，真实包名被挤出。
+- 验证：`npm --browser=false trust github <pkg> ...` 失败；`npm trust github <pkg> ... --browser=false` 成功；`--yes` 前置同样失败、后置成功 → 是位置问题，不是 flag 本身。
+- 修复：改为**追加**（`[...args, '--browser=false']`）。对无位置计数的 `publish`/`stage publish` 语义不变，对有计数的 `trust *` 修复。
+- 回归：`test/contract/npm-pty-stream.test.ts` 断言更新为后置，并新增「positional-count command keeps its operands adjacent」用例（14/14 pass）。
+
+**缺陷 2（阻断真实运行）：生成的 step 名含第二个 `: `，YAML 解析失败**
+- 现象：GitHub run `conclusion=failure`、**0 job**、耗时 0s；`gh run view` 提示「This run likely failed because of a workflow file issue」；`workflow_dispatch` 不被识别（dispatch API 422）；workflow 显示名回退成**文件路径**而非 `stage-publish-oidc`。
+- 根因：生成器输出 `- name: Pinned action step 1: actions/checkout`。plain（未加引号）YAML 标量不能含 `: `，否则被读成嵌套 mapping，整份文档解析失败。**此前 8 项静态检查全部 pass，因为检查器只看 `uses:`/`permissions:`/`secrets:` 等模式，没有检查整体 YAML 形状。**
+- 修复双管齐下：
+  1. 生成器改为 `- name: Pinned action step N (actions/<repo>)`（括号替代冒号）。
+  2. 新增 fail-closed `checkYamlSafety`（第 9 项检查）：每行必须是 `key: value`、注释、或合法非空序列项（`- main`）；未加引号的 plain 标量禁止含 `: `（嵌套 mapping 陷阱）与 ` #`（注释陷阱）；mapping 层级的裸标量直接拒绝；允许 block scalar 指示符（`|`/`>`）与已加引号的值。
+- 独立验证：用真实 `js-yaml` 解析产物 → 显示名 `stage-publish-oidc`、`on=[workflow_dispatch]`、3 steps、`permissions={contents:read,id-token:write}`、两个 pinned SHA 正确。
+- 回归：unit 新增 2 用例（逐行 YAML 形状断言 / step 标签安全性）；security 新增 2 用例（用 `: ` 形式重构旧缺陷必须被 `policyBlock` + `field=yamlText` 拒绝；裸标量必须被拒）。
+- 修复后重推 → 显示名变回 `stage-publish-oidc`、`workflow_dispatch` 可 dispatch、run 真实执行 12s。
+
+### 真实 runner 的决定性证据（run 46370837956，commit 2989e88）
+```
+Set up job                                  success
+Pinned action step 1 (actions/checkout)     success   <- SHA pin 生效
+Pinned action step 2 (actions/setup-node)   success   <- SHA pin 生效
+Stage publish via native npm OIDC           failure
+Post Pinned action step 2                   skipped
+Post Pinned action step 1                   success
+```
+stage publish 步骤真实输出：
+```
+npm notice package: npm-passkey-publisher-test@0.1.0
+npm notice shasum: 30615c65709cfc9cfd38feba3eb0c81cc5e9d00e
+npm notice integrity: sha512-gb4ku43Y6fUXz[...]EYIsyROci7sCw==
+npm error code ENEEDAUTH
+npm error need auth You need to authorize this machine using `npm adduser`
+##[error]Process completed with exit code 1.
+```
+→ workflow 结构、SHA pin、`id-token: write` 权限、npm 打包全部真实成功；唯一缺口是 **registry 侧还没有该包的 Trusted Publisher 记录**。
+
+### 根因定位（npm 11.19.1 源码，`lib/utils/oidc.js`）
+`oidc()` 在检测到 `GITHUB_ACTIONS` + `ACTIONS_ID_TOKEN_REQUEST_URL/TOKEN` 后，`POST /-/npm/v1/oidc/token/exchange/package/<pkg>` 用 GitHub id-token 换 registry token；**exchange 失败只 `log.verbose` 后静默返回 `undefined`**，publish 随后走普通认证路径 → `ENEEDAUTH`。所以「有 id-token 但无信任记录」的可见表现就是 ENEEDAUTH，而非明确的 OIDC 错误。
+- 端点实测（本机 curl，无效 token）：`HTTP 401 {"message":"OIDC token exchange error - unauthorized"}` → 端点真实存在且 fail-closed，确认失败点就在 exchange 授权，而非端点缺失。
+
+### Trusted Publisher 配置的真实阻塞形态
+`npm trust github npm-passkey-publisher-test --file stage-publish-oidc.yml --repo Swcmb/npm-passkey-publisher-test --allow-stage-publish`
+- `--dry-run` 全通过（参数/仓库/workflow/权限均正确，明确提示 `Two-factor authentication is required`）。
+- 真实执行（经本工具 `auth challenge --`，修好缺陷 1 之后）：
+  - `state=BROWSER_DISPATCHED`、`browser.ok=true`、authUrl 已派发到系统 Edge；
+  - npm 进入 doneUrl 轮询（spinner），但浏览器页面未被任何 npm 网页会话完成确认；
+  - 最终 `npm error 404 Not Found - GET https://registry.npmjs.org/-/v1/done?authId=***`（不是超时，是 authId 从未被消费）。
+- 复核两个 authId 的 done 端点均 `HTTP 404`。
+- 结论：CLI 侧本工具已把 challenge 观测、派发、轮询全部走通；**卡点是 npmjs.com 网页端的 WebAuthn 确认必须由已登录的 npm 网页会话在浏览器内完成**，这一步无法由本工具代替（工具明确设计为「不伪造 assertion、不捕获 token」）。
+
+### 状态标注（严格按证据）
+| 项目 | 状态 | 依据 |
+| --- | --- | --- |
+| workflow 生成 + 9 项静态检查 | REAL_SERVICE_VERIFIED | 本机真实生成，js-yaml 真实解析通过 |
+| workflow 写入 `.github/workflows/` 有界路径 | REAL_SERVICE_VERIFIED | `realWrite=FILESYSTEM` + `gh` 可见 |
+| 推送 GitHub + workflow 被正确解析 | REAL_SERVICE_VERIFIED | 显示名 `stage-publish-oidc`、`workflow_dispatch` 可 dispatch |
+| GitHub-hosted runner 执行 workflow | REAL_SERVICE_VERIFIED | run 46370837956，12s，pinned steps 皆 success |
+| npm OIDC Stage publish 成功 | **BLOCKED_BY_USER_AUTHORIZATION** | `ENEEDAUTH`；exchange 需 registry 侧 Trusted Publisher |
+| Trusted Publisher（CLI 配置） | **BLOCKED_BY_USER_AUTHORIZATION** | authUrl 已派发，但 npmjs.com 网页 WebAuthn 确认需用户完成 |
+
+→ ② 从「假设阻塞」推进为「**真实执行 + 精确阻塞点 + 完整因果链**」：不再是「仓库/权限没准备好」，唯一剩余动作是用户在自己的 npm 网页会话里完成一次 WebAuthn 确认（或等效地在该包的 npm 设置页添加 Trusted Publisher）。
+
+### 测试与门禁
+- 11-gate 全绿：lint / typecheck / unit **421** / contract **308** / integration **32 pass + 4 skip** / security **206** / webauthn **9** / phase-gates **4** / e2e **47** / check:license ok / check:public-hygiene ok。
+
+### 证据边界（不夸大）
+- `npm stage publish` 在 runner 上**没有**成功；不得表述为「OIDC 发布已跑通」。
+- Trusted Publisher **没有**建立；`npm trust list` 仍返回 `EOTP`。
+- 包在 registry 仍未被占用（E404），没有任何真实包被发布。
+- workflow 文件自身带 `GENERATED TEMPLATE ONLY` 注释，且 `realOidcPublishGate` 恒为 `PENDING/manual`——这是产物契约，不因真实运行而改变。

@@ -232,7 +232,10 @@ function buildYaml(packageName: string, trigger: StageTriggerConfig, actions: re
   );
   actions.forEach((entry, index) => {
     lines.push(
-      `      - name: Pinned action step ${index + 1}: ${entry.action}`,
+      // A plain (unquoted) YAML scalar cannot contain ": " — it would be read
+      // as a second key separator and the whole document fails to parse. Use
+      // parentheses, and let checkYamlSafety enforce it for any future edit.
+      `      - name: Pinned action step ${index + 1} (${entry.action})`,
       `        uses: ${entry.action}@${entry.sha}`
     );
   });
@@ -442,6 +445,104 @@ function checkPersistentToken(text: string): PolicyCheckItem | { field: string; 
   return { id: 'persistentToken', field: 'persistentToken', status: 'pass' };
 }
 
+const BLOCK_SCALAR_INDICATORS = /^[|>][-+0-9]*$/;
+
+interface PendingScalar {
+  /** Indent of the key line that opened the scalar. */
+  readonly keyIndent: number;
+  /** 'block' consumes every deeper line verbatim; 'quoted' ends at a closer. */
+  readonly kind: 'block' | 'quoted';
+  /** True once a quoted scalar's opening quote has been closed. */
+  closed: boolean;
+}
+
+/**
+ * Reject YAML that GitHub cannot parse. The generator used to emit
+ * `name: Pinned action step 1: actions/checkout`, whose second ": " turned the
+ * scalar into a nested mapping: GitHub answered with "This run likely failed
+ * because of a workflow file issue", zero jobs, and no `workflow_dispatch`, so
+ * every static check above still passed while the file was unusable.
+ *
+ * Scope is deliberately shallow: this reads the indentation-sensitive shape of
+ * the workflow the generator emits, not general YAML. A block scalar (`run: |`)
+ * is consumed as free-form body, a multi-line quoted scalar is tracked until
+ * its closer, and everything else must be a `key: value` pair, a sequence item,
+ * or a comment.
+ */
+function checkYamlSafety(text: string): PolicyCheckItem | { field: string; detail: string } {
+  let pending: PendingScalar | undefined;
+  for (const [index, line] of text.split('\n').entries()) {
+    if (line.trim().length === 0) continue;
+    const indent = line.length - line.trimStart().length;
+
+    if (pending !== undefined) {
+      if (pending.kind === 'block') {
+        // A block scalar owns every deeper line. A line indented at or less
+        // than its key ends it and falls through to normal shape checking.
+        if (indent > pending.keyIndent) continue;
+        pending = undefined;
+      } else {
+        if (!pending.closed && line.trimEnd().endsWith("'")) pending.closed = true;
+        if (pending.closed && indent <= pending.keyIndent) pending = undefined;
+        else continue;
+      }
+    }
+
+    if (line.trimStart().startsWith('#')) continue;
+
+    const pair = line.match(/^\s*(?:-[ ]+)?([A-Za-z_][A-Za-z0-9_.-]*):(?:[ ]+(.*))?$/);
+    const item = line.match(/^\s*-[ ]+(.*)$/);
+    if (pair === null && item === null) {
+      return {
+        field: 'yamlText',
+        detail: `field=yamlText: line ${index + 1} is neither a "key: value" pair, a sequence item, nor a comment; YAML could not read it inside the emitted structure (${line.trim()})`
+      };
+    }
+
+    const raw = pair === null ? (item?.[1] ?? '') : (pair[2] ?? '');
+    const value = raw.trim();
+    if (value.length === 0) continue;
+    if (BLOCK_SCALAR_INDICATORS.test(value)) {
+      pending = { keyIndent: indent, kind: 'block', closed: true };
+      continue;
+    }
+    if (/^'/.test(value)) {
+      // A single-line scalar closes on its own final quote. A multi-line one
+      // stays pending until a later line supplies the closer.
+      const closed = value.length > 1 && value.endsWith("'");
+      if (closed) continue;
+      pending = { keyIndent: indent, kind: 'quoted', closed: false };
+      continue;
+    }
+    if (/^"/.test(value)) continue;
+    // A plain scalar may not carry flow-mapping / flow-sequence punctuation:
+    // YAML reads `a {b}` or `a [b]` as a flow collection start, so the value
+    // silently becomes something other than the string the caller wrote.
+    if (/[{}[\]]/.test(value)) {
+      return {
+        field: 'yamlText',
+        detail: `field=yamlText: line ${index + 1} has flow collection punctuation ({} or []) inside an unquoted plain scalar, which YAML would read as structure (${line.trim()})`
+      };
+    }
+    if (value.includes(': ')) {
+      return {
+        field: 'yamlText',
+        detail: `field=yamlText: line ${index + 1} has an unquoted value containing ": ", which YAML reads as a nested mapping and the workflow fails to parse (${line.trim()})`
+      };
+    }
+    if (/(^|[ ])#/.test(value)) {
+      return {
+        field: 'yamlText',
+        detail: `field=yamlText: line ${index + 1} has an unquoted value containing " #", which YAML reads as a comment (${line.trim()})`
+      };
+    }
+  }
+  if (pending !== undefined && pending.kind === 'quoted' && !pending.closed) {
+    return { field: 'yamlText', detail: 'field=yamlText: a quoted scalar is never closed; the document cannot be parsed' };
+  }
+  return { id: 'yamlSafety', field: 'yamlText', status: 'pass' };
+}
+
 /**
  * Pure, fail-closed static security checker for a generated workflow YAML.
  * Returns per-item pass/fail with field-naming errors; any malformed input,
@@ -511,5 +612,9 @@ export function checkGeneratedWorkflow(
   if (!publishStep.ok) return publishStep;
   const persistentToken = runCheck(checkPersistentToken(yamlText));
   if (!persistentToken.ok) return persistentToken;
-  return runCheck(sentinelCheck);
+  const yamlSafety = runCheck(checkYamlSafety(yamlText));
+  if (!yamlSafety.ok) return yamlSafety;
+  const sentinel = runCheck(sentinelCheck);
+  if (!sentinel.ok) return sentinel;
+  return { ok: true, checks };
 }
