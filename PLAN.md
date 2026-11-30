@@ -253,3 +253,130 @@
   OCR Delegation Mode final verdict PASS / 0 findings after four integration defects were found and fixed
   (Phase 1 dropped from trunk, duplicate `createDoctorInputs`, nodePath leak into offline snapshot,
   config-form metadata shape). Evidence `.superpowers/sdd/cce/review-unified-integration.txt` (gitignored).
+
+## BLOCKED 纠偏基线（2026-11-30, `21b1d0d`）
+- 用户规则：重新审计仓库真实状态，不沿用历史 BLOCKED 结论；按「实现/环境/外部资源/用户授权」四类重分类；
+  七大重点功能逐项七维拆解；状态标记统一为 `NOT_IMPLEMENTED`/`IMPLEMENTED`/`LOCAL_TESTED`/
+  `CONTRACT_TESTED`/`INTEGRATION_TESTED`/`REAL_SERVICE_PENDING`/`REAL_SERVICE_VERIFIED`/
+  `BLOCKED_BY_USER_AUTHORIZATION`。
+- 纠偏结论：公共 CLI opt-in 接线、Batch 真实执行器、分发安装体系 = **实现阻塞（本轮实施）**，不是外部资源阻塞。
+  真实 npm WebAuthn challenge、真实 KeePassXC passkey 读取/签名、真实 Stage/OIDC、npm 公开发布才需资源/授权。
+- 交付：`project-context/docs/2026-11-30-blocked-breakdown.md`（审计 + 七功能七维表 + Phase A/B/C/D）；
+  `docs/public-file-allowlist.txt` 同步 +1。Commit `21b1d0d`（本地 ahead 1）。
+- 用户随后确认：两条路线都要（KeePassXC passkey 半自动 + OIDC Trusted Publisher 无人值守）；可提供含 passkey 的
+  KDBX 条目、已启用 Browser Integration、disposable npm 包、测试 GitHub repo；授权仅限 disposable 包真实写。
+  具体资源标识尚未给出；Phase C 真实验收保持 `REAL_SERVICE_PENDING`，不伪造。
+
+## Phase A-1 — 公共 CLI realExec opt-in（`phase-a/local-wiring`）
+- 目标：把已集成测试过的 `createRealNpmPtyRunner` 接到 `exec --`，以显式 opt-in 启动真实本地 npm 进程；
+  默认仍为 recording stand-in（fail-closed）。范围仅限 catalog 中 supported 只读形状，不触及 Registry 认证。
+- 实现：
+  - `src/npm-exec.ts`：`NpmExecRequest.executionMode?: 'recorded' | 'real-local'`（默认 recorded）；
+    `NpmExecSuccess.verification` 扩展为 `'mock-or-contract-only' | 'real-local-process'`；
+    `NpmExecLauncher.kind` 扩展为 `'pty-stub' | 'real-pty'` + `verified: boolean`；
+    real-local 模式注入 `real-pty`/`verified:true` launcher 与诚实 note；`real-local` + `manual-only` 组合 fail-closed。
+  - `src/exec-edge.ts`：`ExecRouteOptions { realExec?, realRunnerFactory? }`；`createExecRouteContext` 增加第 4 参数；
+    显式注入 runner 仍优先（向后兼容）。
+  - `src/cli.ts`：`NPM_PASSKEY_REAL_EXEC=1` 开边界，其他值缺省 recording。
+  - `src/npm-pty-runner.ts`：`rejectReason` 接受 `pty-stub`/`verified:false` 与 `real-pty`/`verified:true`，
+    `shell` 等仍拒绝；全部 secret/config/brokerAutomation 不变。
+- 测试：新增 `test/contract/cli-real-exec.test.ts`（5 用例：真实工厂注入+证据标签、catalog-only 强制、
+  secret argv/env fail-closed、默认 recording、help 诚实）；新增 `test/integration/cli-real-exec.integration.test.ts`
+  （`NPM_PASSKEY_CLI_REAL_EXEC_INTEGRATION=1` 时经 `runCli` 真跑 `npm --version`，本地 opt-in 通过）。
+- 证据边界：`verification=real-local-process` 明确表示「真实本地 npm 进程，catalog 只读形状」，
+  **不是** Registry 认证/passkey ceremony/authenticated write；`manualGate=PENDING` 保持。
+- 全量 11-gate：11 pass / 0 fail（Node 24.22.2 / npm 11.19.1）。
+
+## Passkey 认证架构对齐（2026-11-30, 用户方向修正）
+- 用户核对官方文档后的结论：npm 2FA 以 Security Key/WebAuthn 为主，已停止新开 TOTP 并淘汰旧 TOTP；
+  KeePassXC 2.8.0 通过 KeePassXC-Browser（`Enable Passkeys`）提供 Passkey；KeePassXC 签名必须弹确认窗口，
+  官方**没有**无头签名 API。验收必须用真实 npm 账号 + 真实 KeePassXC Passkey，TOTP/Mock/Virtual Authenticator
+  都不能替代。
+- 按用户点名的五个模块建立新架构：`NpmChallengeObserver`（观察/校验真实 `authUrl`/`doneUrl`）、
+  `BrowserAuthAdapter`（系统 Chrome/Edge 调度，拒绝 bundled Chromium）、`KeePassXCPasskeyProvider`
+  （真实 KDBX passkey，**无程序化签名方法**）、`WindowsUIAutomationAdapter`（可选实验，默认关闭，
+  显式标注 `weakensHumanConfirmation` / `notOfficialKeePassApi`）、`AuthenticationBroker`（状态机 + 恢复，
+  不伪造 token、不静默重试）。
+- 规格：`project-context/specs/passkey-authentication-architecture-spec.md`（含流程图、证据边界、状态目标）。
+- 测试：`test/contract/passkey-auth-architecture.test.ts` 8/8 通过（观察失败关闭、浏览器 URL/源校验、
+  provider 无 sign 方法、UIA 默认关闭+披露、Broker 完整链路 + 4 类终态失败无重试、
+  注入异常转 fail-closed 结果、Broker 注入异常转 ERROR 终态）。
+- OCR 门禁：Non-DSH local `ocr` v1.14.4 Delegation Mode，5/5 reviewable 代码文件审查；
+  4 处 async 异常处理 finding（browser port / confirmation gate / UIA driver / webOtp receiver 抛异常会绕过
+  fail-closed 结果与状态机）已修复，重审 0 findings；证据 `.superpowers/sdd/cce/review-passkey-architecture.txt`。
+- 全量 11-gate：11 pass / 0 fail（Node 24.22.2 / npm 11.19.1）。
+- Commit：`7ed935c`（本地 `phase-a/local-wiring`，尚未 push）。
+- 状态：五模块全部 `CONTRACT_TESTED`；真实 npm challenge = `REAL_SERVICE_PENDING`；真实 KDBX passkey 确认 =
+  `BLOCKED_BY_USER_AUTHORIZATION`。不把 UIA 自动化操作确认窗口包装成官方无头签名能力。
+
+## Phase A-2 — auth passkey CLI 接线（`phase-a/local-wiring`）
+- 目标：把五模块 `AuthenticationBroker` 接到公共 CLI，默认 fail-closed，不冒充真实服务验收。
+- 实现：
+  - `src/auth-passkey-edge.ts`：异步 edge 运行 broker，默认 empty challenge source + blocked browser port +
+    manual-only confirmation gate + no token receiver；真实适配器仅可通过程序化 edge API 注入，
+    不被 CLI 自行选择。
+  - `src/commands.ts`：新增 `auth passkey` available 命令与纯渲染路由；所有字段 redact；
+    默认状态停在 user-action gate（exit 4），不把 contract-only 结果冒充成功。
+  - `src/cli.ts`：`runCli` 异步化并完整捕获 edge/route 异常；`buildRouteContext` 异步化；
+    所有直接调用测试点已加 `await`。
+- 测试：`test/contract/auth-passkey-route.test.ts` 4/4（默认 fail-closed、help 诚实不声称真实服务、
+  注入 real-service deps 到 COMPLETED、注入异常转 ERROR 终态）；opt-in 真实进程集成 PASS。
+- CLI 实测输出：`state=ERROR / evidence=contract-only / tokenReceived=false / challenge.status=absent /
+  realServiceGate=PENDING`，无真实 challenge、browser、KeePassXC、Registry 或 token 路径。
+- OCR 门禁：Non-DSH local `ocr` v1.14.4 Delegation Mode，3/3 reviewable 代码文件审查；
+  1 处 async 异常处理 finding（`runCli` 的 `await buildRouteContext` / `routeCommand` 在 try 块外，
+  异常会以 rejected promise 逃逸）已修复，重审 0 findings；证据 `.superpowers/sdd/cce/review-auth-passkey-cli.txt`。
+- 全量 11-gate：11 pass / 0 fail（Node 24.22.2 / npm 11.19.1）。
+- Commit：`f691f33`（本地 `phase-a/local-wiring`，尚未 push）。
+
+## Phase A-3 — Batch executor CLI opt-in 接线（`phase-a/local-wiring`）
+- 目标：把 bounded batch executor 接到公共 CLI，默认 PENDING；只有显式 opt-in 才执行 catalog 支持的只读形状，写操作一律人工门控，不伪造 Registry 认证写。
+- 实现：
+  - `src/batch-executor.ts`（上一 commit `7c1940b`）：bounded `OperationExecutor`，只执行 `status === 'supported' && riskClass === 'read-only' && batchable === true` 的 catalog 形状；写/破坏性/unsupported/non-batchable 全部 policy-block；`<package>` 占位符解析；runner 异常与失败结果转 `failed`。
+  - `src/scheduler-edge.ts`：抽取 `prepareBatchRun()` 共享批准与持久化准备逻辑（失败即零写入，含 schema 创建）；新增异步 `createBatchRunWithExecutorContext()`，用 `BatchScheduler` 驱动注入的 executor，reconcile 边界 fail-closed（`applied:false`）；报告 `realExecution=recorded-process|local-process`、`writes=0`、`manualGate=PENDING`。
+  - `src/cli.ts`：`batch run` 默认仍走 PENDING facade；`NPM_PASSKEY_BATCH_EXEC=1` 显式 opt-in 走 bounded executor；再叠加 `NPM_PASSKEY_REAL_EXEC=1` 时选择真实本地 PTY runner，否则 recording runner。executor 仅由 CLI composition root 注入，scheduler-edge 不自行选择。
+  - 文档：`README.md` CLI 矩阵与 P0 表格、`docs/feature-status.md` Batch execution 行更新为 opt-in 状态与证据边界；`docs/public-file-allowlist.txt` 加入新契约测试。
+- 测试：`test/contract/batch-exec-cli.test.ts` 4/4（默认 PENDING 零写入、opt-in recorded 驱动 executor、real-local 仅报 local-process 不暗示认证写、缺 approval fail-closed）；`test/contract/batch-executor.test.ts` 5/5（上一 commit）。
+- 全量 11-gate：11 pass / 0 fail（Node 24.22.2 / npm 11.19.1，`NPM_PASSKEY_SKIP_REAL_BROWSER=1`、`NPM_PASSKEY_CLI_REAL_EXEC_INTEGRATION=1`）。
+- OCR 门禁：Non-DSH local `ocr` v1.14.4 Delegation Mode，2/2 reviewable 代码文件审查，0 findings；证据 `.superpowers/sdd/cce/review-batch-exec-cli.txt`。
+- 安全边界：无 Registry authentication、无 passkey ceremony、无 authenticated write；`writes=0` 且 `manualGate=PENDING` 贯穿两条路径；本地参考 HTML/未跟踪文件未纳入审查与提交。
+- Commit：`132085d`（本地 `phase-a/local-wiring`，尚未 push）。
+
+## Phase B — Stage-first 与 Registry 读适配（`phase-a/local-wiring`）
+- 目标：为已完成的 Stage workflow 核心（postcondition verifier / staged-artifact read-back）补上真实边界实现，覆盖 staged → approve → read-back 形状；写操作仅限授权 disposable 包，默认不接入公共 CLI。
+- 事实核对：本机 npm 11.19.1 确认支持 `npm stage publish/list/view/approve/reject/download`；`publish`/`approve`/`reject` 无 `--json`（stage id 需 fail-closed 解析），`list`/`view`/`download` 支持 `--json`。
+- 实现：`src/stage-cli-adapter.ts` 实现 `StageBoundary` + `RegistryBoundary`，通过注入的 `NpmProcessRunner` 委派全部进程/网络副作用；secret argv/env 在进程创建前阻断；写操作需 `allowWrites` opt-in + disposable 包白名单；`reject` 额外需 `disposableReject` 且先 inspect 绑定目标包；JSON 标量/数组/对象输出 fail-closed 解析；非 sha256 integrity / 无 digest / 写后 stage id 不可判定 → UNKNOWN_OUTCOME 风格错误；证据标签只描述 runner 模式，绝不暗示 Registry 认证或 passkey ceremony。
+- 复用：workflow 已有 `verifyRegistryPostconditions`（version + dist-tag + tarball digest 三重校验，unavailable→UNKNOWN，mismatch→POSTCONDITION_MISMATCH，无自动重试）与 `readBackStageArtifact`（approve 前 digest 校验），本阶段未改动核心逻辑。
+- 测试：`test/contract/stage-cli-adapter.test.ts` 12/12；全量 11-gate 11 pass / 0 fail（Node 24.22.2 / npm 11.19.1）。
+- OCR 门禁：Non-DSH local `ocr` v1.14.4 Delegation Mode，1/1 reviewable 代码文件；2 处 finding（runner 异常未包装成 fail-closed；reject 未绑定 disposable 白名单）已修复，重审 0 findings；证据 `.superpowers/sdd/cce/review-stage-cli-adapter.txt`。
+- 证据边界：adapter 是程序化 seam，**未被公共 CLI 默认选择**；真实 npm stage CLI / Registry 读、以及公共 CLI adapter route 仍 PENDING，需用户提供的 disposable 包 + 授权账号进入 Phase C 验收。
+- Commit：`2e4dc3f`（本地 `phase-a/local-wiring`，尚未 push）。
+
+## Phase B — OIDC Trusted Publisher bounded workflow writer（`phase-a/local-wiring`）
+- 目标：把 `workflow generate` 从只输出 YAML 扩展到 bounded 文件写入，保持 stage-only OIDC 权限与真实发布门 PENDING，禁止越权。
+- 实现：`src/workflow-writer.ts` 通过注入的 `WorkflowWriteBoundary` 写盘；目标校验仅允许 `.github/workflows/` 下单个安全 `.yml`/`.yaml` basename（拒绝绝对路径、反斜杠、NUL、`..`、嵌套目录、normalize 变化、非 YAML）；写前用 `checkGeneratedWorkflow` 二次 fail-closed 校验；已存在文件需 `overwriteExisting` opt-in；fs boundary 解析限定在仓库根目录内并拒绝 escape；默认 recording，零 fs mutation。
+- CLI opt-in：`NPM_PASSKEY_WORKFLOW_WRITE=1` + `NPM_PASSKEY_WORKFLOW_PATH`，由 cli composition root 注入 fs boundary；`src/workflow-edge.ts` 暴露 `workflowWriteOptionsFromEnv`；`WorkflowResult.writeResult` 可选渲染，默认输出完全不变。
+- 证据边界：写入产物仍是 `generated-template-only`，`realWrite=FILESYSTEM` 仅指本地文件写入，绝不表示 Actions run 或真实 OIDC publish；`realOidcPublishGate` 持续 PENDING/manual。
+- 测试：`test/contract/workflow-writer.test.ts` 8/8；全量 11-gate 11 pass / 0 fail（Node 24.22.2 / npm 11.19.1）。
+- OCR 门禁：Non-DSH local `ocr` v1.14.4 Delegation Mode，4/4 reviewable 代码文件；1 处 dead-code finding（未引用的 `workflowTargetFromDir` helper）已移除，重审 0 findings；证据 `.superpowers/sdd/cce/review-workflow-writer.txt`。
+- Commit：`d89f1d6`（本地 `phase-a/local-wiring`，尚未 push）。
+
+## Phase D — npm 分发安装体系（`phase-a/local-wiring`）
+- 目标：让项目成为可安装、可运行的 npm CLI，同时保持公开发布为用户授权阻塞。
+- 实现：
+  - `package.json`：新增 `bin`（`npm-passkey-publisher` → `./dist/cli.js`）、`files` 白名单（`dist/`、`README.md`、`LICENSE`）、`build`（`tsc -p tsconfig.build.json`）与 `prepack`（`npm run build`）；保持 `private: true`。
+  - `tsconfig.build.json`：仅编译 `src/**/*.ts`，`rootDir=src` / `outDir=dist` / `noEmit=false`，排除 test/scripts/dist。
+  - `src/cli.ts`：首行加 `#!/usr/bin/env node`（check-license 仅断言包含 SPDX，第 2 行保留）；直接执行判定由脆弱的 `.endsWith('cli.ts')` 收紧为 `/cli\.(?:ts|js)$/`，使编译产物 `dist/cli.js` 可自执行，同时库导入（如测试）不触发。
+- 验证（手工 + 契约）：`npm pack`（prepack 自动构建）产物含 `dist/cli.js`、无 src/test；本地安装 + 全局安装（隔离 prefix）均生成可运行 bin，`--help` 与只读命令正常执行；`test/contract/distribution.test.ts` 7/7。
+- 全量 11-gate：11 pass / 0 fail（Node 24.22.2 / npm 11.19.1）。
+- OCR 门禁：Non-DSH local `ocr` v1.14.4 Delegation Mode，3/3 reviewable 文件审查，0 findings；证据 `.superpowers/sdd/cce/review-distribution.txt`。
+- 证据边界：`dist/` 被 `.gitignore` 忽略且被 public-hygiene 禁止模式拦截，不会进入 tracked 文件；package 保持 `private: true`，公共发布仍为用户授权阻塞；node-pty/playwright 为已声明运行时依赖。
+- Commit：`7db29bf`（本地 `phase-a/local-wiring`，尚未 push）。
+
+## PR #20 — phase-a/local-wiring → main（已推送并开 PR）
+- 分支 `phase-a/local-wiring` 已 push 到 `origin`，共 15 个提交（相对 `origin/main`）。
+- PR：https://github.com/Swcmb/npm-passkey-publisher/pull/20
+  - base `main` / head `phase-a/local-wiring`，状态 OPEN，mergeable=MERGEABLE。
+  - hosted CI `gates` 在 `ubuntu-latest` 与 `windows-latest` 运行中（run 46343380792）。
+- 本次合并内容：Phase A-1 realExec opt-in、五模块 passkey 架构、`auth passkey` CLI、batch executor 接线、Stage/Registry adapter、OIDC workflow writer、npm 分发安装体系。
+- 证据边界不变：真实 npm WebAuthn / KeePassXC passkey / Registry 读回 / Stage 生命周期 / OIDC 真实发布仍 PENDING 或用户授权阻塞，代码层不冒充已验证。

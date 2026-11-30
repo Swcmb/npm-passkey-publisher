@@ -184,7 +184,7 @@ test('invalid config fails closed without reaching the real runner', () => {
   });
 });
 
-test('public CLI edge builds the gate context from config-path and keyfile env', () => {
+test('public CLI edge builds the gate context from config-path and keyfile env', async () => {
   const tempDir = mkdtempSync(join(tmpdir(), 'k2-keepass-'));
   const configPath = join(tempDir, 'config.json');
   writeFileSync(configPath, JSON.stringify(BASE_CONFIG), 'utf8');
@@ -192,20 +192,25 @@ test('public CLI edge builds the gate context from config-path and keyfile env',
   const savedKeyfile = process.env.NPM_PASSKEY_KEEPASS_KEYFILE;
   process.env.NPM_PASSKEY_CONFIG_PATH = configPath;
   process.env.NPM_PASSKEY_KEEPASS_KEYFILE = `${TEST_SENTINELS.openai}/${KEYFILE}`;
+  const captured: CapturedCall[] = [];
+  const original = childProcess.execFileSync;
+  childProcess.execFileSync = ((file: string, argv: readonly string[], options: Record<string, unknown>) => {
+    captured.push({ file, argv, options });
+    throw new Error('CLI MUST NOT BE CALLED');
+  }) as unknown as Spy;
   try {
-    withSpy(() => { throw new Error('CLI MUST NOT BE CALLED'); }, (captured) => {
-      const stdout: string[] = [];
-      const stderr: string[] = [];
-      const exitCode = runCli(['auth', 'keepass-read'], {
-        writeStdout: (text) => stdout.push(text),
-        writeStderr: (text) => stderr.push(text)
-      });
-      assert.equal(captured.length, 0);
-      assert.equal(exitCode, EXIT_CODES.userActionRequired);
-      assert.match(stderr.join(''), /NEEDS_USER_ACTION/);
-      noLeak(stdout.join('') + stderr.join(''));
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const exitCode = await runCli(['auth', 'keepass-read'], {
+      writeStdout: (text) => stdout.push(text),
+      writeStderr: (text) => stderr.push(text)
     });
+    assert.equal(captured.length, 0);
+    assert.equal(exitCode, EXIT_CODES.userActionRequired);
+    assert.match(stderr.join(''), /NEEDS_USER_ACTION/);
+    noLeak(stdout.join('') + stderr.join(''));
   } finally {
+    childProcess.execFileSync = original;
     if (savedConfigPath === undefined) delete process.env.NPM_PASSKEY_CONFIG_PATH;
     else process.env.NPM_PASSKEY_CONFIG_PATH = savedConfigPath;
     if (savedKeyfile === undefined) delete process.env.NPM_PASSKEY_KEEPASS_KEYFILE;

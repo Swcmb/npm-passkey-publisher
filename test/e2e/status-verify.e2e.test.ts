@@ -196,27 +196,27 @@ test('e2e debug mode adds transition history through the CLI; normal mode omits 
   assert.match(debug.stdout, /transition 3 VERIFYING->SUCCEEDED/);
 });
 
-test('e2e runCli in-process multi-command flow: help, status, verify over injected state', () => {
+test('e2e runCli in-process multi-command flow: help, status, verify over injected state', async () => {
   const { dbPath } = state();
   const previous = process.env[STATUS_STATE_FILE_ENV];
   process.env[STATUS_STATE_FILE_ENV] = dbPath;
   try {
     const helpOut: string[] = [];
     const helpErr: string[] = [];
-    assert.equal(runCli(['--help'], { writeStdout: (t) => helpOut.push(t), writeStderr: (t) => helpErr.push(t) }), 0);
+    assert.equal(await runCli(['--help'], { writeStdout: (t) => helpOut.push(t), writeStderr: (t) => helpErr.push(t) }), 0);
     assert.match(helpOut.join(''), /status <runId> \[available\]/);
     assert.match(helpOut.join(''), /^- setup \[available\]$/m);
     assert.doesNotMatch(helpOut.join(''), /^- verify <runId> \[available\]$/m);
 
     const statusOut: string[] = [];
     const statusErr: string[] = [];
-    const statusExit = runCli(['status', RUN_ID], { writeStdout: (t) => statusOut.push(t), writeStderr: (t) => statusErr.push(t) });
+    const statusExit = await runCli(['status', RUN_ID], { writeStdout: (t) => statusOut.push(t), writeStderr: (t) => statusErr.push(t) });
     assert.equal(statusExit, 0);
     assert.match(statusOut.join(''), /run=run-e2e-status-1/);
 
     const verifyOut: string[] = [];
     const verifyErr: string[] = [];
-    const verifyExit = runCli(['verify', RUN_ID], { writeStdout: (t) => verifyOut.push(t), writeStderr: (t) => verifyErr.push(t) });
+    const verifyExit = await runCli(['verify', RUN_ID], { writeStdout: (t) => verifyOut.push(t), writeStderr: (t) => verifyErr.push(t) });
     assert.equal(verifyExit, 4);
     assert.match(verifyOut.join(''), /overall=PENDING/);
   } finally {
@@ -307,7 +307,7 @@ test('e2e verify --batch fails closed on a missing state file and on a secret-be
   }
 });
 
-test('e2e runCli in-process canonical status/verify --batch flow over injected state', () => {
+test('e2e runCli in-process canonical status/verify --batch flow over injected state', async () => {
   const { dbPath, dir } = state();
   const previousState = process.env[STATUS_STATE_FILE_ENV];
   const previousConfig = process.env.NPM_PASSKEY_CONFIG_PATH;
@@ -317,7 +317,7 @@ test('e2e runCli in-process canonical status/verify --batch flow over injected s
   try {
     const statusOut: string[] = [];
     const statusErr: string[] = [];
-    assert.equal(runCli(['status'], {
+    assert.equal(await runCli(['status'], {
       writeStdout: (text) => statusOut.push(text),
       writeStderr: (text) => statusErr.push(text)
     }), 0);
@@ -327,7 +327,7 @@ test('e2e runCli in-process canonical status/verify --batch flow over injected s
 
     const verifyOut: string[] = [];
     const verifyErr: string[] = [];
-    assert.equal(runCli(['verify', '--batch', RUN_ID], {
+    assert.equal(await runCli(['verify', '--batch', RUN_ID], {
       writeStdout: (text) => verifyOut.push(text),
       writeStderr: (text) => verifyErr.push(text)
     }), 4);

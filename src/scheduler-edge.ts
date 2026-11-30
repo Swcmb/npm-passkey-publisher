@@ -18,7 +18,13 @@ import {
   type ManifestPlan
 } from './manifest.js';
 import { containsSecret, redact } from './redact.js';
-import type { RegistryReconcileQuery, RegistryReconcileVerdict } from './scheduler.js';
+import {
+  BatchScheduler,
+  type OperationExecutor,
+  type RegistryReconcileQuery,
+  type RegistryReconcileVerdict,
+  type SchedulerClock
+} from './scheduler.js';
 import { SchedulerStore } from './scheduler-store.js';
 import { isTerminalOpState, type OpState } from './scheduler-state.js';
 
@@ -246,26 +252,34 @@ function validateApproval(
   return { plan: planned, source: resolved.source };
 }
 
+interface PreparedBatchRun {
+  readonly base: RouteContext;
+  readonly approved?: ApprovedPlan;
+  readonly handle?: StoreHandle;
+  readonly runId?: string;
+  readonly calls: string[];
+}
+
 /**
- * Prepares a durable local run only. Approval is checked before the first store
- * mutation; real execution never enters this module.
+ * Shared approval and durable-state preparation. Both the PENDING facade and
+ * the opt-in executor path run this before any side effect, so a rejected
+ * request performs zero store writes (including schema creation).
  */
-export function createBatchRunRouteContext(
-  args: readonly string[],
-  deps: SchedulerEdgeDeps = {}
-): RouteContext {
+function prepareBatchRun(args: readonly string[], deps: SchedulerEdgeDeps): PreparedBatchRun {
   const calls = deps.calls ?? [];
   const boundaryFailure = assertShape(args, ['batch', 'run']) ?? secretArgFailure(args);
   if (boundaryFailure !== undefined) {
-    return { batchRunInputsError: boundaryFailure.detail, batchRunInputsExitCode: boundaryFailure.exitCode, schedulerCalls: calls };
+    return {
+      base: { batchRunInputsError: boundaryFailure.detail, batchRunInputsExitCode: boundaryFailure.exitCode, schedulerCalls: calls },
+      calls
+    };
   }
-
-  // Fail closed on a missing backend before approval, and validate approval
-  // before opening a writable connection so a rejected request performs zero
-  // store writes (including schema creation).
   const stateFailure = checkStateFile(deps);
   if (stateFailure !== undefined) {
-    return { batchRunInputsError: stateFailure.detail, batchRunInputsExitCode: stateFailure.exitCode, schedulerCalls: calls };
+    return {
+      base: { batchRunInputsError: stateFailure.detail, batchRunInputsExitCode: stateFailure.exitCode, schedulerCalls: calls },
+      calls
+    };
   }
   let approved: ApprovedPlan | EdgeFailure;
   try {
@@ -275,24 +289,28 @@ export function createBatchRunRouteContext(
   }
   if ('exitCode' in approved) {
     return {
-      batchRunInputsError: approved.detail,
-      batchRunInputsExitCode: approved.exitCode,
-      schedulerCalls: calls
+      base: { batchRunInputsError: approved.detail, batchRunInputsExitCode: approved.exitCode, schedulerCalls: calls },
+      calls
     };
   }
-
   const handle = openWritableStore(deps);
   if ('exitCode' in handle) {
-    return { batchRunInputsError: handle.detail, batchRunInputsExitCode: handle.exitCode, schedulerCalls: calls };
+    return {
+      base: { batchRunInputsError: handle.detail, batchRunInputsExitCode: handle.exitCode, schedulerCalls: calls },
+      calls
+    };
   }
   try {
     const runId = deps.runId ?? `run-${randomUUID()}`;
     if (containsSecret(runId)) {
       return {
-        batchRunInputsError: failure(EXIT_CODES.policyBlock, 'SCHEDULER SECRET BOUNDARY: runId contains a secret sentinel [REDACTED]').detail,
-        batchRunInputsExitCode: EXIT_CODES.policyBlock,
-        schedulerCalls: calls,
-        disposeSchedulerBackend: handle.dispose
+        base: {
+          batchRunInputsError: failure(EXIT_CODES.policyBlock, 'SCHEDULER SECRET BOUNDARY: runId contains a secret sentinel [REDACTED]').detail,
+          batchRunInputsExitCode: EXIT_CODES.policyBlock,
+          schedulerCalls: calls,
+          disposeSchedulerBackend: handle.dispose
+        },
+        calls
       };
     }
     const operations = [...approved.plan.operations].sort((a, b) => a.resolvedOrder - b.resolvedOrder);
@@ -325,29 +343,100 @@ export function createBatchRunRouteContext(
         catalogIds: operations.map((operation) => operation.catalogId)
       })
     });
+    return { base: { schedulerCalls: calls, disposeSchedulerBackend: handle.dispose }, approved, handle, runId, calls };
+  } catch (error) {
+    return {
+      base: {
+        batchRunInputsError: failure(EXIT_CODES.operationalFailure, errorDetail(error)).detail,
+        batchRunInputsExitCode: EXIT_CODES.operationalFailure,
+        schedulerCalls: calls,
+        disposeSchedulerBackend: handle.dispose
+      },
+      calls
+    };
+  }
+}
 
+/** Default CLI path: prepares a durable local run only; realExecution stays PENDING. */
+export function createBatchRunRouteContext(
+  args: readonly string[],
+  deps: SchedulerEdgeDeps = {}
+): RouteContext {
+  const prepared = prepareBatchRun(args, deps);
+  if (prepared.approved === undefined || prepared.handle === undefined || prepared.runId === undefined) {
+    return prepared.base;
+  }
+  const report: BatchRunReport = {
+    runId: prepared.runId,
+    batchId: prepared.approved.plan.manifest.batchId,
+    manifestHash: prepared.approved.plan.manifestHash,
+    durableStatus: prepared.handle.store.getRun(prepared.runId)?.status ?? 'prepared',
+    realExecution: 'PENDING',
+    writes: 0,
+    manualGate: 'PENDING',
+    operationCount: prepared.approved.plan.operations.length
+  };
+  return {
+    ...prepared.base,
+    batchRunInputs: { approvalSource: prepared.approved.source },
+    batchRunResult: report
+  };
+}
+
+export interface BatchRunExecDeps extends SchedulerEdgeDeps {
+  /** Bounded executor injected by the CLI edge; never selected in this module. */
+  readonly executor: OperationExecutor;
+  readonly executionMode: 'recorded' | 'real-local';
+  readonly clock?: SchedulerClock;
+}
+
+/**
+ * Opt-in CLI path: drives a real BatchScheduler with the injected bounded
+ * executor. Only read-only catalog shapes can execute; every write stays a
+ * manual gate. The reconcile boundary is fail-closed (no Registry available).
+ */
+export async function createBatchRunWithExecutorContext(
+  args: readonly string[],
+  deps: BatchRunExecDeps
+): Promise<RouteContext> {
+  const prepared = prepareBatchRun(args, deps);
+  if (prepared.approved === undefined || prepared.handle === undefined || prepared.runId === undefined) {
+    return prepared.base;
+  }
+  const runId = prepared.runId;
+  try {
+    const clock: SchedulerClock = deps.clock ?? {
+      now: (): number => Date.now(),
+      sleep: (ms: number): Promise<void> => new Promise<void>((resolve) => { setTimeout(resolve, ms); })
+    };
+    const scheduler = new BatchScheduler({
+      store: prepared.handle.store,
+      executor: deps.executor,
+      clock,
+      registry: { reconcile: () => ({ applied: false }) }
+    });
+    await scheduler.start(prepared.approved.plan);
+    const status = scheduler.status(runId);
     const report: BatchRunReport = {
       runId,
-      batchId: approved.plan.manifest.batchId,
-      manifestHash: approved.plan.manifestHash,
-      durableStatus: handle.store.getRun(runId)?.status ?? 'prepared',
-      realExecution: 'PENDING',
+      batchId: prepared.approved.plan.manifest.batchId,
+      manifestHash: prepared.approved.plan.manifestHash,
+      durableStatus: status?.status ?? 'completed',
+      realExecution: deps.executionMode === 'real-local' ? 'local-process' : 'recorded-process',
       writes: 0,
       manualGate: 'PENDING',
-      operationCount: operations.length
+      operationCount: prepared.approved.plan.operations.length
     };
     return {
-      batchRunInputs: { approvalSource: approved.source },
-      batchRunResult: report,
-      schedulerCalls: calls,
-      disposeSchedulerBackend: handle.dispose
+      ...prepared.base,
+      batchRunInputs: { approvalSource: prepared.approved.source },
+      batchRunResult: report
     };
   } catch (error) {
     return {
+      ...prepared.base,
       batchRunInputsError: failure(EXIT_CODES.operationalFailure, errorDetail(error)).detail,
-      batchRunInputsExitCode: EXIT_CODES.operationalFailure,
-      schedulerCalls: calls,
-      disposeSchedulerBackend: handle.dispose
+      batchRunInputsExitCode: EXIT_CODES.operationalFailure
     };
   }
 }

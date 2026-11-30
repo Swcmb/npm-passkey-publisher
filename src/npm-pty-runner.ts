@@ -170,8 +170,14 @@ function rejectReason(args: readonly string[], env: Readonly<Record<string, stri
     || options.brokerAutomation.authAutomation) {
     return 'broker automation is prohibited at the process boundary';
   }
-  if (options.launcher.kind !== 'pty-stub' || options.launcher.verified !== false) {
-    return 'only the unverified pty-stub launcher contract is accepted';
+  // Accept the legacy unverified stub contract (programmatic/manual-only
+  // callers) and the verified real-pty descriptor emitted by the Phase A
+  // realExec opt-in. Any other launcher — including 'shell' — stays blocked.
+  const launcherOk =
+    (options.launcher.kind === 'pty-stub' && options.launcher.verified === false)
+    || (options.launcher.kind === 'real-pty' && options.launcher.verified === true);
+  if (!launcherOk) {
+    return 'only the pty-stub contract or the verified real-pty launcher is accepted';
   }
   for (const arg of args) {
     const flag = arg.replace(/^-{1,2}/, '').split('=', 1)[0]?.toLowerCase() ?? '';

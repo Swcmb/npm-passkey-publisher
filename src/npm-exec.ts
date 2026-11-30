@@ -152,8 +152,8 @@ export const NPM_CHILD_ENV_ALLOWLIST: readonly string[] = Object.freeze([
 ]);
 
 export interface NpmExecLauncher {
-  kind: 'pty-stub';
-  verified: false;
+  kind: 'pty-stub' | 'real-pty';
+  verified: boolean;
   note: string;
 }
 
@@ -234,6 +234,14 @@ export interface NpmExecRequest {
   challenge?: NpmChallenge;
   confirmation?: NpmActionConfirmation;
   providerScopeFactory?: NpmProviderScopeFactory;
+  /**
+   * Opt-in execution class. Defaults to 'recorded' (fail-closed). 'real-local'
+   * means the injected runner launches a real local npm process through the
+   * PTY path; it NEVER implies Registry authentication, a passkey ceremony,
+   * or an authenticated write. Catalog-only read-only shapes remain enforced
+   * in both modes.
+   */
+  executionMode?: 'recorded' | 'real-local';
 }
 
 export interface NpmExecSuccess {
@@ -242,7 +250,7 @@ export interface NpmExecSuccess {
   stdout: readonly string[];
   stderr: readonly string[];
   catalogEntryId?: string;
-  verification: 'mock-or-contract-only';
+  verification: 'mock-or-contract-only' | 'real-local-process';
   manualGate: 'PENDING';
   note: string;
   providerScope: NpmProviderScopeSnapshot;
@@ -385,6 +393,17 @@ function outputLines(value: string | undefined): string[] {
     .filter((line) => line.length > 0);
 }
 
+/** Single-source note text for each execution class; avoids nested ternaries. */
+function execSuccessNote(realLocal: boolean, manualOnly: boolean): string {
+  if (realLocal) {
+    return 'Real local npm process executed through the opt-in PTY runner (catalog-only, read-only shapes). No Registry authentication, passkey ceremony, config mutation, or authenticated write was performed.';
+  }
+  if (manualOnly) {
+    return 'Manual-only pass-through: exact per-action confirmation accepted; user-owned npm config behavior is retained as a disclosed risk; no broker/provider automation was invoked.';
+  }
+  return 'Mock/contract result only; no real npm process, registry write, or authenticated challenge was executed.';
+}
+
 function publicExitCode(childExitCode: number): number {
   if (childExitCode === EXIT_CODES.success) return EXIT_CODES.success;
   if (childExitCode === EXIT_CODES.usageError) return EXIT_CODES.usageError;
@@ -446,6 +465,17 @@ export function runNpmExec(request: NpmExecRequest): NpmExecResult {
     }
 
     const manualOnly = request.mode === 'manual-only';
+    const realLocal = request.executionMode === 'real-local';
+    // A real local process must never be combined with manual-only pass-through:
+    // that mode intentionally retains user-owned npm config behavior, so a
+    // real process there could touch global/user config. Fail closed.
+    if (realLocal && manualOnly) {
+      return failure(
+        EXIT_CODES.policyBlock,
+        'NPM EXEC REJECTED: real-local execution cannot be combined with manual-only pass-through',
+        scope.snapshot
+      );
+    }
     if (request.provider !== undefined && request.provider !== 'none') {
       return failure(
         EXIT_CODES.policyBlock,
@@ -500,11 +530,17 @@ export function runNpmExec(request: NpmExecRequest): NpmExecResult {
         configMutation: 'forbidden',
         manualOnly,
         brokerAutomation: automationOff,
-        launcher: {
-          kind: 'pty-stub',
-          verified: false,
-          note: 'Typed stub only; real interactive PTY/launcher behavior is a later manually verified capability.'
-        },
+        launcher: realLocal
+          ? {
+              kind: 'real-pty',
+              verified: true,
+              note: 'Opt-in real local npm process via node-pty; TTY semantics preserved. Not a Registry-authenticated operation.'
+            }
+          : {
+              kind: 'pty-stub',
+              verified: false,
+              note: 'Typed stub only; real interactive PTY/launcher behavior is a later manually verified capability.'
+            },
         providerScope: scope.snapshot
       });
     } catch (error) {
@@ -533,11 +569,9 @@ export function runNpmExec(request: NpmExecRequest): NpmExecResult {
       stdout: outputLines(result.stdout),
       stderr: outputLines(result.stderr),
       catalogEntryId: catalogEntry?.id,
-      verification: 'mock-or-contract-only',
+      verification: realLocal ? 'real-local-process' : 'mock-or-contract-only',
       manualGate: 'PENDING',
-      note: manualOnly
-        ? 'Manual-only pass-through: exact per-action confirmation accepted; user-owned npm config behavior is retained as a disclosed risk; no broker/provider automation was invoked.'
-        : 'Mock/contract result only; no real npm process, registry write, or authenticated challenge was executed.',
+      note: execSuccessNote(realLocal, manualOnly),
       providerScope: scope.snapshot
     };
   } finally {

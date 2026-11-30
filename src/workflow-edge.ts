@@ -9,6 +9,13 @@ import {
   REAL_OIDC_PUBLISH_GATE,
   type OidcWorkflowInput
 } from './oidc-workflow.js';
+import {
+  createRecordingWorkflowWriteBoundary,
+  writeGeneratedWorkflow,
+  WORKFLOW_PATH_ENV,
+  WORKFLOW_WRITE_ENV,
+  type WorkflowWriteBoundary
+} from './workflow-writer.js';
 
 /**
  * C-13 synchronous CLI edge for `workflow generate`.
@@ -32,6 +39,19 @@ export interface WorkflowGenerateDeps {
   input?: unknown;
   /** Env-like source for the raw JSON input; defaults to process.env. */
   env?: Readonly<Record<string, string | undefined>>;
+  /**
+   * Optional bounded-write request. The CLI composition root supplies this
+   * only when the explicit env gate is on; tests/programmatic callers may
+   * inject a boundary. Absent => the pure no-write generator route.
+   */
+  write?: {
+    readonly targetPath: string;
+    readonly boundary?: WorkflowWriteBoundary;
+  };
+  /** Explicit opt-in flag; without it the write is recording-only. */
+  allowWrite?: boolean;
+  /** Explicit opt-in to replace an existing file. */
+  overwriteExisting?: boolean;
 }
 
 function fail(detail: string, exitCode: number): RouteContext {
@@ -111,5 +131,41 @@ export function createWorkflowGenerateRouteContext(
     note: 'caller-supplied reviewed full SHAs only; static checks never satisfy the manual real-OIDC gate'
   };
 
+  if (deps.write !== undefined) {
+    const boundary = deps.write.boundary ?? createRecordingWorkflowWriteBoundary();
+    const written = writeGeneratedWorkflow(
+      {
+        yaml: workflow.yaml,
+        policy: { reviewedActions: workflow.metadata.reviewedActions },
+        targetPath: deps.write.targetPath,
+        allowWrite: deps.allowWrite,
+        overwriteExisting: deps.overwriteExisting
+      },
+      boundary
+    );
+    if (!written.ok) {
+      return fail(written.error, written.exitCode);
+    }
+    result.writeResult = {
+      state: written.state,
+      path: written.path,
+      mode: written.mode,
+      realWrite: written.realWrite,
+      manualGate: written.manualGate,
+      message: written.message
+    };
+    result.realWrite = written.realWrite;
+  }
+
   return { workflowResult: result };
+}
+
+/** Env-gated helper used only by the CLI composition root. */
+export function workflowWriteOptionsFromEnv(
+  env: Readonly<Record<string, string | undefined>> = process.env
+): { enabled: boolean; targetPath: string } {
+  return {
+    enabled: env[WORKFLOW_WRITE_ENV] === '1',
+    targetPath: env[WORKFLOW_PATH_ENV] ?? ''
+  };
 }

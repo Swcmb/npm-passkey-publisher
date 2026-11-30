@@ -13,15 +13,15 @@ npm-passkey-publisher is an experimental local-first project for safer npm authe
 | CLI and configuration | Command registry, help, config validation, local setup | Local execution + contract tests |
 | Environment inspection | Local snapshot plus opt-in bounded local process probes and compatibility evidence model | Local/integration; probes off by default, no network or credential access |
 | Package scan | Local package preflight and sanitized inventory | Local/contract |
-| Authentication | Provider inventory and challenge-routing self-test | Contract only; no real authentication ceremony |
-| KeePassXC | Injectable read-only adapter plus real local CLI/KDBX keyfile-only read | Integration-tested (real local CLI/KDBX, keyfile-only read); Passkey/Registry PENDING |
-| WebAuthn | Validation bridge and security contracts | Contract only; automation disabled |
-| npm execution | Versioned command catalog and recording process boundary | Contract only; no real npm child process from the public CLI |
+| Authentication | Provider inventory, challenge-routing self-test, and five-module passkey architecture (`NpmChallengeObserver` / `BrowserAuthAdapter` / `KeePassXCPasskeyProvider` / `WindowsUIAutomationAdapter` / `AuthenticationBroker`). npm is phasing out TOTP; passkey-only accounts use Web OTP, so the TOTP provider is not valid live 2FA for them | Contract only; no real authentication ceremony |
+| KeePassXC | Injectable read-only adapter plus real local CLI/KDBX keyfile-only read; `KeePassXCPasskeyProvider` models a real KDBX passkey with **no programmatic signing API** | Integration-tested (real local CLI/KDBX, keyfile-only read); real Passkey = BLOCKED_BY_USER_AUTHORIZATION |
+| WebAuthn | Validation bridge, security contracts, and real system Chrome/Edge factory (bundled Chromium rejected) | Contract + integration-tested with a faked RP page; real npm challenge = REAL_SERVICE_PENDING |
+| npm execution | Versioned command catalog; recording boundary by default, `NPM_PASSKEY_REAL_EXEC=1` opts into a real local npm process for cataloged read-only shapes | Contract + opt-in local real-process integration; no Registry authentication |
 | Batch | Manifest planning, durable local records, reconciliation reports | Local/contract; no real operation executor |
 | Publish and Stage | Frozen-candidate workflow and approval gates | Recording/trapping boundaries; zero Registry writes |
 | Trusted Publisher | Conservative Trust workflow and stage-only policy | Recording/trapping boundaries; zero Trust mutations |
-| GitHub OIDC | Least-privilege workflow YAML generator | Static/local only; no workflow file write or OIDC run |
-| Distribution | Repository development scripts | No installable npm CLI package yet |
+| GitHub OIDC | Least-privilege workflow YAML generator | Static/local; bounded opt-in file write; no OIDC run |
+| Distribution | `bin` + `files` + `build`/`prepack` wiring and a build tsconfig | `npm pack`/local/global install verified; package stays `private` pending user-authorized public release |
 
 The distinction between **available**, **contract-tested**, and **real-service verified** is intentional. A command marked available means its documented local or recording boundary is wired; it does not mean its external service integration is production-ready.
 
@@ -63,7 +63,14 @@ Other operating systems and versions remain unverified. A real KeePassXC CLI key
     npm run cli -- auth list
     npm run cli -- auth test
 
-The repository does not currently define a package bin entry and package.json has private: true. Therefore the supported invocation is npm run cli -- ... from a checkout; npm-passkey is not yet an installable global command.
+The repository defines an npm package `bin` entry `npm-passkey-publisher` that points at the built `dist/cli.js`. `package.json` remains `private: true`, so a public release is still a user-authorized gate, but the package is otherwise installable from a packed tarball:
+
+    npm run build            # tsc -p tsconfig.build.json  -> dist/
+    npm pack                 # prepack runs the build, then packs dist/ + README + LICENSE
+    npm install -g ./npm-passkey-publisher-0.0.0.tgz
+    npm-passkey-publisher --help
+
+From a checkout you can still run `npm run cli -- ...`. Build output (`dist/`) is git-ignored and excluded from the public-file allowlist.
 
 The `doctor` command is offline by default and spawns no process. Add `"probeMode": "local"` to the validated config to opt into bounded version probes of node, npm, KeePassXC CLI, chrome, and git. The no-argument `status` overview also uses `createDoctorInputs(config)`, so opt-in `probeMode: 'local'` affects `status` as well as `doctor`. Each probe uses `execFileSync` with a 5-second timeout and no `shell` option (on Windows the npm probe invokes the fixed `cmd.exe /c npm --version` form); it records `source=<command>; observedAt=<ISO>` evidence, never reads credentials, and never calls the network. A failed probe (for example `chrome --version` on Windows) is reported as `NOT_CONFIGURED` with `probeFailed: true`. These checks are local-process evidence only, not real-service verification.
 
@@ -126,10 +133,11 @@ Every write-capable command below is local/recording-only. The public CLI curren
 | `status <runId>` | available | Read-only status aggregation over persisted local state |
 | `auth test` | available | Local challenge-classifier and routing self-test; no browser or authentication ceremony |
 | `auth list` | available | Static provider-type inventory; no credential values |
-| `exec -- <npm args>` | available | Recording npm-exec boundary; no real npm child process or Registry write |
+| `auth passkey` | available | Runs the five-module passkey broker with fail-closed defaults; no real npm challenge, browser launch, KeePassXC access or token fabrication; real npm 2FA stays a manual gate |
+| `exec -- <npm args>` | available | Catalog-only npm-exec boundary; recording stand-in by default. `NPM_PASSKEY_REAL_EXEC=1` opts into a real local npm process for supported read-only shapes; still no Registry authentication or write |
 | `scan <dir>` | available | Local package preflight; optional sanitized inventory output |
 | `batch plan <manifest>` | available | Read-only manifest validation, canonical hash and dry-run report |
-| `batch run` | available | Creates a durable local run record; no remote operation executor |
+| `batch run` | available | Creates a durable local run record (PENDING) by default. `NPM_PASSKEY_BATCH_EXEC=1` opts into a bounded executor that runs only cataloged read-only shapes (recording runner; `NPM_PASSKEY_REAL_EXEC=1` selects a real local PTY runner); writes stay a manual gate with no Registry authentication |
 | `resume <id>` | available | Read-only reconciliation report; no blind retry |
 | `cancel <id>` | available | Marks queued operations SKIPPED; no remote rollback |
 | `verify --batch <id>` | available | Read-only local/postcondition verification; real gate remains pending without observed evidence |
@@ -222,6 +230,7 @@ Key modules:
 - config.ts — configuration validation and effective paths.
 - doctor.ts — local environment snapshot and evidence registry; doctor-probes.ts — opt-in bounded local version probes (isolated from the CLI path).
 - auth.ts / challenge-router.ts — provider inventory and fail-closed challenge routing.
+- npm-challenge-observer.ts / browser-auth-adapter.ts / keepassxc-passkey-provider.ts / windows-ui-automation-adapter.ts / authentication-broker.ts — the five-module passkey flow. `WindowsUIAutomationAdapter` is an **optional experiment** (off by default) that automates the KeePassXC confirmation window; it is not an official KeePassXC signing API and weakens human confirmation. See `project-context/specs/passkey-authentication-architecture-spec.md`.
 - keepass-adapter.ts — injectable, read-only KeePassXC adapter contract.
 - webauthn-bridge.ts — WebAuthn input/credential validation contracts; automation is disabled.
 - npm-exec.ts — versioned managed npm command catalog and process-boundary policy.
@@ -239,14 +248,14 @@ The next development work should be ordered by dependency and risk, rather than 
 
 | Priority | Missing capability | Why it matters | Completion evidence |
 | --- | --- | --- | --- |
-| P0 | Real npm process adapter with TTY/PTY or ConPTY preservation | The current exec boundary uses a recording runner; native npm authentication cannot happen | Spawn the measured npm binary in an isolated test and prove TTY, exit code, signal, output and config isolation |
+| P0 | Real npm process adapter with TTY/PTY or ConPTY preservation | Opt-in `NPM_PASSKEY_REAL_EXEC=1` now launches a real local npm process via the PTY runner for cataloged read-only shapes; native authenticated npm still cannot happen because there is no provider ceremony wired | Prove TTY, exit code, signal, output and config isolation (done for `npm --version` locally); wire a real KeePassXC/WebAuthn provider into the challenge path |
 | P0 | Password-bearing KeePassXC unlock path | Keyfile-only reads are integration-tested against an isolated local KDBX; the stdin/prompt path is BLOCKED/out of scope for Task 6 | Test password-bearing unlock through a documented secure TTY prompt with no secret persistence; prove redaction |
 | P0 | Real WebAuthn ceremony | Passkey automation is disabled; no Playwright dependency or browser ceremony is verified | User-authorized disposable npm account succeeds in headless Chromium with Origin/RP ID/challenge/credential checks |
 | P0 | Real Registry read/write adapters | Publish, Stage and Trust edges currently trap writes and return no real service result | Separate opt-in integration tests prove read-back, digest identity and safe UNKNOWN_OUTCOME handling |
-| P0 | Batch operation executor | batch run persists local state; it does not execute a real authenticated operation queue | Restart/resume test with an isolated Registry adapter and no blind retry |
-| P1 | Real npm Stage and Trusted Publisher lifecycle | Current Stage/Trust workflows are recording-only | Live disposable-package Stage lifecycle and npm Trust discovery/mutation evidence |
-| P1 | OIDC workflow file installation and end-to-end run | workflow generate returns YAML only; no file is written and no Actions run is performed | Write reviewed workflow to a selected path, validate it, then run a GitHub-hosted Stage-only OIDC test |
-| P1 | Installable CLI distribution | package.json is private and has no bin entry | Add a safe package entrypoint, packaging tests, npm pack verification, and a release plan |
+| P0 | Batch operation executor | Opt-in `NPM_PASSKEY_BATCH_EXEC=1` now drives a bounded executor for cataloged read-only shapes (recording or real-local PTY runner); no authenticated/Registry write queue is executed | Restart/resume test with an isolated Registry adapter and no blind retry; never fabricate authenticated writes |
+| P1 | Real npm Stage and Trusted Publisher lifecycle | Stage/Trust CLI workflows remain recording-only; a programmatic `stage-cli-adapter` now maps real `npm stage`/`npm view` commands behind explicit write opt-ins and a disposable-package allowlist, but is not wired into the public CLI | Live disposable-package Stage lifecycle and npm Trust discovery/mutation evidence via the opt-in adapter |
+| P1 | OIDC workflow file installation and end-to-end run | A bounded writer now persists the checked template to a safe `.github/workflows/*.yml` path behind an explicit `NPM_PASSKEY_WORKFLOW_WRITE=1` + `NPM_PASSKEY_WORKFLOW_PATH` opt-in (no-overwrite default, re-check before write); no Actions run is performed | Validate the written workflow in CI, then run a GitHub-hosted Stage-only OIDC test |
+| P1 | Installable CLI distribution | `bin`/`files`/`build`/`prepack` + `tsconfig.build.json` wired; `npm pack`, local install and global install verified with a runnable `npm-passkey-publisher` bin; package stays `private` pending user-authorized public release | Define a version/release policy and publish only after real gates pass |
 | P1 | CI with real-service gates | `.github/workflows/ci.yml` runs the full local gate on Linux/Windows; no real Registry/OIDC gate is wired | Add opt-in real npm Registry/OIDC gate jobs to the existing CI workflow |
 | P2 | Remaining npm command families | Most package/profile/token/team/organization shapes are unsupported | Add each operation only with versioned upstream evidence, risk classification and contract + real tests |
 | P2 | Cross-platform support | Linux and Windows are covered by the CI full gate; macOS is still unmeasured | Add macOS matrix with real KeePassXC and browser coverage |

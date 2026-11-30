@@ -1,12 +1,17 @@
+#!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { createAuthRouteContext } from './auth-edge.js';
+import { createPasskeyAuthRouteContext } from './auth-passkey-edge.js';
+import { createCatalogNpmExecutor } from './batch-executor.js';
 import { createBatchPlanRouteContext } from './batch-plan-edge.js';
 import { effectiveConfigPath, validateConfigText, type Config } from './config.js';
 import { routeCommand, type RouteContext, type RouteResult } from './commands.js';
 import { createDoctorInputs } from './doctor-edge.js';
-import { createExecRouteContext } from './exec-edge.js';
+import { createExecRouteContext, createRecordingNpmProcessRunner } from './exec-edge.js';
+import { EXIT_CODES } from './exit-codes.js';
+import { createRealNpmPtyRunner } from './npm-pty-runner.js';
 import { createPublishRouteContext } from './publish-edge.js';
 import { createScanRouteContext } from './scan-edge.js';
 import {
@@ -17,6 +22,7 @@ import {
 } from './stage-edge.js';
 import {
   createBatchRunRouteContext,
+  createBatchRunWithExecutorContext,
   createCancelRouteContext,
   createResumeRouteContext
 } from './scheduler-edge.js';
@@ -26,7 +32,11 @@ import {
   createTrustListRouteContext,
   createTrustRevokeRouteContext
 } from './trust-edge.js';
-import { createWorkflowGenerateRouteContext } from './workflow-edge.js';
+import {
+  createWorkflowGenerateRouteContext,
+  workflowWriteOptionsFromEnv
+} from './workflow-edge.js';
+import { createFsWorkflowWriteBoundary } from './workflow-writer.js';
 
 export interface CliSinks {
   writeStdout: (text: string) => void;
@@ -49,7 +59,9 @@ function defaultConfigRead(path: string): string | undefined {
 }
 
 const BATCH_APPROVAL_ENV = 'NPM_PASSKEY_BATCH_APPROVAL';
+const BATCH_EXEC_ENV = 'NPM_PASSKEY_BATCH_EXEC';
 const CONFIG_PATH_ENV = 'NPM_PASSKEY_CONFIG_PATH';
+const REAL_EXEC_ENV = 'NPM_PASSKEY_REAL_EXEC';
 
 /** The status overview reads config through the same explicit path boundary as setup. */
 function statusConfigRead(path: string): string | undefined {
@@ -77,7 +89,7 @@ function approvalFromEnv(): unknown {
   }
 }
 
-function buildRouteContext(args: readonly string[]): RouteContext | undefined {
+async function buildRouteContext(args: readonly string[]): Promise<RouteContext | undefined> {
   const isSetup = args[0] === 'setup' && args.length >= 2 && !['--help', '-h'].includes(args[1] ?? '');
   const isConfigValidate = args[0] === 'config' && args[1] === 'validate';
   const isBatchRun = args[0] === 'batch' && args[1] === 'run' && args.length === 2;
@@ -88,6 +100,7 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
   // Deliberately narrower than isAuth: only the exact two-token shape opens the
   // opt-in real-reader gate, and it is never swallowed by createAuthRouteContext().
   const isKeepassRead = args[0] === 'auth' && args[1] === 'keepass-read' && args.length === 2;
+  const isAuthPasskey = args[0] === 'auth' && args[1] === 'passkey' && args.length === 2;
   const isExec = args[0] === 'exec' && args[1] === '--' && args.length >= 3;
   const isScan = args[0] === 'scan' && args.length >= 2 && !['--help', '-h'].includes(args[1] ?? '');
   const isBatchPlan = args[0] === 'batch' && args[1] === 'plan' && args.length === 3;
@@ -140,8 +153,16 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
       }
     };
   }
+  if (isAuthPasskey) return createPasskeyAuthRouteContext();
   if (isAuth) return createAuthRouteContext();
-  if (isExec) return createExecRouteContext(args);
+  if (isExec) {
+    // Phase A opt-in: NPM_PASSKEY_REAL_EXEC=1 launches the real local PTY
+    // runner for catalog-only read-only shapes. Absent/other values keep the
+    // recording boundary (fail-closed). No Registry auth or passkey ceremony.
+    return createExecRouteContext(args, process.env, undefined, {
+      realExec: process.env[REAL_EXEC_ENV] === '1'
+    });
+  }
   if (isScan) return createScanRouteContext(args);
   if (isBatchPlan) return createBatchPlanRouteContext(args);
   if (isPublish) return createPublishRouteContext(args);
@@ -159,8 +180,33 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
     return createTrustListRouteContext(['trust', 'list'], { request: { packageName } });
   }
   if (isTrustWithPackage('revoke')) return createTrustRevokeRouteContext(args);
-  if (isWorkflowGenerate) return createWorkflowGenerateRouteContext(args);
-  if (isBatchRun) return createBatchRunRouteContext(args, { approval: approvalFromEnv() });
+  if (isWorkflowGenerate) {
+    const writeOpts = workflowWriteOptionsFromEnv(process.env);
+    if (!writeOpts.enabled) return createWorkflowGenerateRouteContext(args);
+    return createWorkflowGenerateRouteContext(args, {
+      write: {
+        targetPath: writeOpts.targetPath,
+        boundary: createFsWorkflowWriteBoundary(process.cwd())
+      },
+      allowWrite: true
+    });
+  }
+  if (isBatchRun) {
+    if (process.env[BATCH_EXEC_ENV] !== '1') {
+      return createBatchRunRouteContext(args, { approval: approvalFromEnv() });
+    }
+    // Opt-in executor path: NPM_PASSKEY_REAL_EXEC=1 additionally chooses a real
+    // local PTY runner; without it the bounded executor stays in recorded mode.
+    // Only cataloged read-only shapes can execute; writes remain a manual gate.
+    const realNpm = process.env[REAL_EXEC_ENV] === '1';
+    const runner = realNpm ? createRealNpmPtyRunner() : createRecordingNpmProcessRunner().run;
+    const executionMode = realNpm ? 'real-local' as const : 'recorded' as const;
+    return createBatchRunWithExecutorContext(args, {
+      approval: approvalFromEnv(),
+      executor: createCatalogNpmExecutor({ runner, executionMode }),
+      executionMode
+    });
+  }
   if (isResume) return createResumeRouteContext(args);
   if (isCancel) return createCancelRouteContext(args);
   if (isSetup) {
@@ -184,13 +230,18 @@ function buildRouteContext(args: readonly string[]): RouteContext | undefined {
   return undefined;
 }
 
-export function runCli(args: readonly string[], sinks: CliSinks = defaultSinks()): number {
-  const context: RouteContext | undefined = buildRouteContext(args);
-  const result: RouteResult = routeCommand(args, context);
+export async function runCli(args: readonly string[], sinks: CliSinks = defaultSinks()): Promise<number> {
+  let context: RouteContext | undefined;
   try {
+    context = await buildRouteContext(args);
+    const result: RouteResult = routeCommand(args, context);
     if (result.stdout) sinks.writeStdout(result.stdout);
     if (result.stderr) sinks.writeStderr(result.stderr);
     return result.exitCode;
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'unknown error';
+    sinks.writeStderr(`OPERATIONAL FAILURE: ${message}\n`);
+    return EXIT_CODES.operationalFailure;
   } finally {
     // Read-only status/verify edge: release the SQLite handle as soon as the
     // route has produced its result. Dispose failures must never mask the
@@ -208,7 +259,9 @@ export function runCli(args: readonly string[], sinks: CliSinks = defaultSinks()
   }
 }
 
-const invokedDirectly = process.argv[1]?.endsWith('cli.ts') ?? false;
+const invokedDirectly = /cli\.(?:ts|js)$/.test(process.argv[1] ?? '');
 if (invokedDirectly) {
-  process.exitCode = runCli(process.argv.slice(2));
+  void (async (): Promise<void> => {
+    process.exitCode = await runCli(process.argv.slice(2));
+  })();
 }

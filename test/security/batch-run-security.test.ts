@@ -103,7 +103,7 @@ test('secret-bearing run ids are rejected by resume and cancel with redaction an
   }
 });
 
-test('secret-bearing argv is rejected through the real CLI without echoing the sentinel', () => {
+test('secret-bearing argv is rejected through the real CLI without echoing the sentinel', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'npm-passkey-c8-security-'));
   const statePath = join(directory, 'state.db');
   const previous = process.env[STATUS_STATE_FILE_ENV];
@@ -113,7 +113,7 @@ test('secret-bearing argv is rejected through the real CLI without echoing the s
     process.env[STATUS_STATE_FILE_ENV] = statePath;
     const stdout: string[] = [];
     const stderr: string[] = [];
-    const exitCode = runCli(['resume', TEST_SENTINELS.aws], {
+    const exitCode = await runCli(['resume', TEST_SENTINELS.aws], {
       writeStdout: (text) => stdout.push(text),
       writeStderr: (text) => stderr.push(text)
     });
