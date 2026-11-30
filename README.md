@@ -13,10 +13,10 @@ npm-passkey-publisher is an experimental local-first project for safer npm authe
 | CLI and configuration | Command registry, help, config validation, local setup | Local execution + contract tests |
 | Environment inspection | Local snapshot plus opt-in bounded local process probes and compatibility evidence model | Local/integration; probes off by default, no network or credential access |
 | Package scan | Local package preflight and sanitized inventory | Local/contract |
-| Authentication | Provider inventory and challenge-routing self-test | Contract only; no real authentication ceremony |
-| KeePassXC | Injectable read-only adapter plus real local CLI/KDBX keyfile-only read | Integration-tested (real local CLI/KDBX, keyfile-only read); Passkey/Registry PENDING |
-| WebAuthn | Validation bridge and security contracts | Contract only; automation disabled |
-| npm execution | Versioned command catalog and recording process boundary | Contract only; no real npm child process from the public CLI |
+| Authentication | Provider inventory, challenge-routing self-test, and five-module passkey architecture (`NpmChallengeObserver` / `BrowserAuthAdapter` / `KeePassXCPasskeyProvider` / `WindowsUIAutomationAdapter` / `AuthenticationBroker`). npm is phasing out TOTP; passkey-only accounts use Web OTP, so the TOTP provider is not valid live 2FA for them | Contract only; no real authentication ceremony |
+| KeePassXC | Injectable read-only adapter plus real local CLI/KDBX keyfile-only read; `KeePassXCPasskeyProvider` models a real KDBX passkey with **no programmatic signing API** | Integration-tested (real local CLI/KDBX, keyfile-only read); real Passkey = BLOCKED_BY_USER_AUTHORIZATION |
+| WebAuthn | Validation bridge, security contracts, and real system Chrome/Edge factory (bundled Chromium rejected) | Contract + integration-tested with a faked RP page; real npm challenge = REAL_SERVICE_PENDING |
+| npm execution | Versioned command catalog; recording boundary by default, `NPM_PASSKEY_REAL_EXEC=1` opts into a real local npm process for cataloged read-only shapes | Contract + opt-in local real-process integration; no Registry authentication |
 | Batch | Manifest planning, durable local records, reconciliation reports | Local/contract; no real operation executor |
 | Publish and Stage | Frozen-candidate workflow and approval gates | Recording/trapping boundaries; zero Registry writes |
 | Trusted Publisher | Conservative Trust workflow and stage-only policy | Recording/trapping boundaries; zero Trust mutations |
@@ -222,6 +222,7 @@ Key modules:
 - config.ts — configuration validation and effective paths.
 - doctor.ts — local environment snapshot and evidence registry; doctor-probes.ts — opt-in bounded local version probes (isolated from the CLI path).
 - auth.ts / challenge-router.ts — provider inventory and fail-closed challenge routing.
+- npm-challenge-observer.ts / browser-auth-adapter.ts / keepassxc-passkey-provider.ts / windows-ui-automation-adapter.ts / authentication-broker.ts — the five-module passkey flow. `WindowsUIAutomationAdapter` is an **optional experiment** (off by default) that automates the KeePassXC confirmation window; it is not an official KeePassXC signing API and weakens human confirmation. See `project-context/specs/passkey-authentication-architecture-spec.md`.
 - keepass-adapter.ts — injectable, read-only KeePassXC adapter contract.
 - webauthn-bridge.ts — WebAuthn input/credential validation contracts; automation is disabled.
 - npm-exec.ts — versioned managed npm command catalog and process-boundary policy.

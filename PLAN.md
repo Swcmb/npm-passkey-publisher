@@ -286,3 +286,19 @@
 - 证据边界：`verification=real-local-process` 明确表示「真实本地 npm 进程，catalog 只读形状」，
   **不是** Registry 认证/passkey ceremony/authenticated write；`manualGate=PENDING` 保持。
 - 全量 11-gate：11 pass / 0 fail（Node 24.22.2 / npm 11.19.1）。
+
+## Passkey 认证架构对齐（2026-11-30, 用户方向修正）
+- 用户核对官方文档后的结论：npm 2FA 以 Security Key/WebAuthn 为主，已停止新开 TOTP 并淘汰旧 TOTP；
+  KeePassXC 2.8.0 通过 KeePassXC-Browser（`Enable Passkeys`）提供 Passkey；KeePassXC 签名必须弹确认窗口，
+  官方**没有**无头签名 API。验收必须用真实 npm 账号 + 真实 KeePassXC Passkey，TOTP/Mock/Virtual Authenticator
+  都不能替代。
+- 按用户点名的五个模块建立新架构：`NpmChallengeObserver`（观察/校验真实 `authUrl`/`doneUrl`）、
+  `BrowserAuthAdapter`（系统 Chrome/Edge 调度，拒绝 bundled Chromium）、`KeePassXCPasskeyProvider`
+  （真实 KDBX passkey，**无程序化签名方法**）、`WindowsUIAutomationAdapter`（可选实验，默认关闭，
+  显式标注 `weakensHumanConfirmation` / `notOfficialKeePassApi`）、`AuthenticationBroker`（状态机 + 恢复，
+  不伪造 token、不静默重试）。
+- 规格：`project-context/specs/passkey-authentication-architecture-spec.md`（含流程图、证据边界、状态目标）。
+- 测试：`test/contract/passkey-auth-architecture.test.ts` 6/6 通过（观察失败关闭、浏览器 URL/源校验、
+  provider 无 sign 方法、UIA 默认关闭+披露、Broker 完整链路 + 4 类终态失败无重试）。
+- 状态：五模块全部 `CONTRACT_TESTED`；真实 npm challenge = `REAL_SERVICE_PENDING`；真实 KDBX passkey 确认 =
+  `BLOCKED_BY_USER_AUTHORIZATION`。不把 UIA 自动化操作确认窗口包装成官方无头签名能力。
