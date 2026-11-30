@@ -351,3 +351,12 @@
 - OCR 门禁：Non-DSH local `ocr` v1.14.4 Delegation Mode，1/1 reviewable 代码文件；2 处 finding（runner 异常未包装成 fail-closed；reject 未绑定 disposable 白名单）已修复，重审 0 findings；证据 `.superpowers/sdd/cce/review-stage-cli-adapter.txt`。
 - 证据边界：adapter 是程序化 seam，**未被公共 CLI 默认选择**；真实 npm stage CLI / Registry 读、以及公共 CLI adapter route 仍 PENDING，需用户提供的 disposable 包 + 授权账号进入 Phase C 验收。
 - Commit：`2e4dc3f`（本地 `phase-a/local-wiring`，尚未 push）。
+
+## Phase B — OIDC Trusted Publisher bounded workflow writer（`phase-a/local-wiring`）
+- 目标：把 `workflow generate` 从只输出 YAML 扩展到 bounded 文件写入，保持 stage-only OIDC 权限与真实发布门 PENDING，禁止越权。
+- 实现：`src/workflow-writer.ts` 通过注入的 `WorkflowWriteBoundary` 写盘；目标校验仅允许 `.github/workflows/` 下单个安全 `.yml`/`.yaml` basename（拒绝绝对路径、反斜杠、NUL、`..`、嵌套目录、normalize 变化、非 YAML）；写前用 `checkGeneratedWorkflow` 二次 fail-closed 校验；已存在文件需 `overwriteExisting` opt-in；fs boundary 解析限定在仓库根目录内并拒绝 escape；默认 recording，零 fs mutation。
+- CLI opt-in：`NPM_PASSKEY_WORKFLOW_WRITE=1` + `NPM_PASSKEY_WORKFLOW_PATH`，由 cli composition root 注入 fs boundary；`src/workflow-edge.ts` 暴露 `workflowWriteOptionsFromEnv`；`WorkflowResult.writeResult` 可选渲染，默认输出完全不变。
+- 证据边界：写入产物仍是 `generated-template-only`，`realWrite=FILESYSTEM` 仅指本地文件写入，绝不表示 Actions run 或真实 OIDC publish；`realOidcPublishGate` 持续 PENDING/manual。
+- 测试：`test/contract/workflow-writer.test.ts` 8/8；全量 11-gate 11 pass / 0 fail（Node 24.22.2 / npm 11.19.1）。
+- OCR 门禁：Non-DSH local `ocr` v1.14.4 Delegation Mode，4/4 reviewable 代码文件；1 处 dead-code finding（未引用的 `workflowTargetFromDir` helper）已移除，重审 0 findings；证据 `.superpowers/sdd/cce/review-workflow-writer.txt`。
+- Commit：`d89f1d6`（本地 `phase-a/local-wiring`，尚未 push）。
