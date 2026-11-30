@@ -57,7 +57,7 @@ test('e2e help advertises all stage lifecycle commands as available with recordi
   const { status, stdout, stderr } = spawnCli(['--help']);
   assert.equal(status, 0);
   assert.equal(stderr, '');
-  for (const name of ['stage list', 'stage inspect', 'stage approve', 'stage reject']) {
+  for (const name of ['stage list', 'stage inspect', 'stage download', 'stage approve', 'stage reject']) {
     assert.match(stdout, new RegExp(`^- ${name} \\[available\\]$`, 'm'), name);
   }
   for (const alias of ['inspect', 'approve', 'reject']) {
@@ -83,7 +83,18 @@ test('e2e stage list and inspect are read-only and report recording-only results
   assert.match(inspected.stdout, /STAGE INSPECT RECORDING RESULT: state=INSPECTED/);
   assert.match(inspected.stdout, new RegExp(`stageId=${STAGE_ID}`));
   assert.match(inspected.stdout, /realWrite=NONE/);
-  assertNoSentinels(listed.stdout + listed.stderr + inspected.stdout + inspected.stderr);
+
+  const downloaded = spawnCli(['stage', 'download', STAGE_ID]);
+  assert.equal(downloaded.status, EXIT_CODES.success);
+  assert.equal(downloaded.stderr, '');
+  assert.match(downloaded.stdout, /STAGE DOWNLOAD RECORDING RESULT: state=DOWNLOADED/);
+  assert.match(downloaded.stdout, /download: packageName=/);
+  assert.match(downloaded.stdout, new RegExp(`stageId=${STAGE_ID}`));
+  assert.match(downloaded.stdout, /realWrite=NONE/);
+  assertNoSentinels(
+    listed.stdout + listed.stderr + inspected.stdout + inspected.stderr
+    + downloaded.stdout + downloaded.stderr
+  );
 });
 
 test('e2e stage approve stops at the full six-field summary before any write', () => {

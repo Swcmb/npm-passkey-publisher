@@ -11,6 +11,7 @@ import {
   type StageActionResult,
   type StageApprovalRecord,
   type StageBoundary,
+  type StageDownloadDescriptor,
   type StageListRequest,
   type StagePublishRequest,
   type StagePublishResult,
@@ -77,6 +78,10 @@ export interface StrictStageBoundaryConfig {
   inspectError?: Error;
   /** Full-control inspect hook: return the record for the Stage ID. */
   inspectRespond?: (stageId: string) => StageRecord;
+  /** Simulate a read-only download failure (native command refused). */
+  downloadError?: Error;
+  /** Full-control download hook: return the descriptor for the Stage ID. */
+  downloadRespond?: (stageId: string) => StageDownloadDescriptor;
 }
 
 export interface RecordedPublishCall {
@@ -94,6 +99,7 @@ export interface StrictStageBoundary extends StageBoundary {
     publishDirect: DirectPublishRequest[];
     list: StageListRequest[];
     inspect: string[];
+    download: string[];
     readArtifact: string[];
     approve: RecordedApproveCall[];
     reject: string[];
@@ -127,6 +133,7 @@ export function createStrictStageBoundary(config: StrictStageBoundaryConfig = {}
     publishDirect: [],
     list: [],
     inspect: [],
+    download: [],
     readArtifact: [],
     approve: [],
     reject: []
@@ -192,6 +199,21 @@ export function createStrictStageBoundary(config: StrictStageBoundaryConfig = {}
       if (config.inspectError) throw config.inspectError;
       if (config.inspectRespond) return config.inspectRespond(stageId);
       return { stageId, packageName: 'unknown', packageVersion: 'unknown' };
+    },
+    download(stageId: string): StageDownloadDescriptor {
+      assertArgsClean([stageId], 'download');
+      calls.download.push(stageId);
+      if (!publishedStageIds.has(stageId)) {
+        throw new IllegalStageUseError(`STRICT STAGE FAKE: unknown Stage ID ${stageId}`);
+      }
+      if (config.downloadError) throw config.downloadError;
+      if (config.downloadRespond) return config.downloadRespond(stageId);
+      return {
+        stageId,
+        packageName: 'unknown',
+        packageVersion: 'unknown',
+        filename: `${stageId}.tgz`
+      };
     },
     readArtifactDigest(stageId: string): string {
       assertArgsClean([stageId], 'readArtifact');

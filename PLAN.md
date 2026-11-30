@@ -658,3 +658,52 @@ npm notice stage package npm-passkey-publisher-test@0.1.1 has been staged with t
 | GitHub-hosted runner `npm stage publish` | **REAL_SERVICE_VERIFIED**（run 46377122358 success） |
 | 本工具回读 OIDC 产物 | **REAL_SERVICE_VERIFIED**（`81aff3ba-…@0.1.1`） |
 | `npm stage approve`（把 staged 变成已发布） | **BLOCKED_BY_USER_AUTHORIZATION**（authUrl 需人在浏览器实时确认） |
+
+---
+
+## Phase I — 补齐 Stage 只读面：`npm stage download`（2026-11-30）
+
+目标：npm 11.19.1 的原生 Stage 子命令中，`list`/`view` 已接线（Phase E），`publish`/`approve`/`reject` 是写入（走 `auth challenge --` 手动门）。剩下的唯一原生**只读**子命令 `stage download` 尚未接线。它无需 2FA（实测），且能让人在花费一次 passkey 审批之前，先核对暂存 tarball 的精确字节元数据（integrity/shasum/size/entryCount）。本轮把它补齐，使 Stage 只读面完整。
+
+### 关键事实（实测，非假设）
+- `npm stage download <id> --json` 输出**单键对象**（key=包名），value 含 `name/version/filename/size/unpackedSize/shasum/integrity/files[]/entryCount/bundled`。
+- 该命令**不需要 2FA**：与 `stage list`/`stage view` 同为只读，直连 registry。
+- tarball 字节由 npm 写入**其自身 PTY cwd**（本工具 `createRealNpmPtyRunner` 固定用 `TEMP`）；本工具只解析 JSON 元数据，**不读取 tarball 字节**，并如实披露这一点。
+
+### 实现（纯读、fail-closed、opt-in）
+- `stage-boundaries.ts`：新增 `StageDownloadDescriptor` 类型与 `StageBoundary.download(stageId)`。
+- `stage-workflow.ts`：新增状态 `DOWNLOADED`（exit 0）与 `runStageDownloadWorkflow`；边界失败→`FAILED`(exit 1)；畸形 descriptor→`FAILED`；结果携带 `download` 字段。
+- `stage-cli-adapter.ts`：`download()` 调 `npm stage download <id> --json`，用 `parseDownloadDescriptor` 校验单键信封与必填 name/version/filename，其余字段可选。
+- `stage-edge.ts`：新增 `createStageDownloadRouteContext`，`buildStageReport` 渲染 `download:` 行；真实只读 evidence 标注包含 `download`。
+- `cli.ts`：`stage download <id>` 受 `NPM_PASSKEY_REAL_STAGE=1` 门控（与 list/inspect 同款）。
+- `commands.ts`：新增 `stage download` 命令目录项；`StageOperation` 增加 `'download'`。
+- 两个内联 `StageBoundary` 实现（`stage-edge` 录制版、`publish-edge` 陷阱版）与 `test/fakes/strict-stage-boundaries.ts` 全部补齐 `download`。
+
+### 真实端到端证据（本工具自身，非 fake）
+```
+$ NPM_PASSKEY_REAL_STAGE=1 node dist/cli.js stage download 81aff3ba-0b54-4dae-a69e-c26e49e41432
+STAGE DOWNLOAD RECORDING RESULT: state=DOWNLOADED exitCode=0
+executionMode=real-local
+download: packageName=npm-passkey-publisher-test packageVersion=0.1.1 filename=npm-passkey-publisher-test-0.1.1.tgz size=903 integrity=sha512-wfjMKEGpqvyn7c091H7k06tMuQuJzgNLB9HKRkEPJY0s7bUo+vjwA84HXmV/jtPqQPz9ny6c6L6ecwIhb3bmoA== shasum=c8a48ff443dc8b89f8c8d4bb6d875eb2d66adb92 entryCount=3
+realWrite=NONE
+```
+`shasum=c8a48ff…` 与 `stage list` 中该 stage 记录的 `shasum` 完全一致 → 证明读到的是同一份真实暂存 tarball 元数据。
+
+### 门控关闭时的诚实边界
+默认（`NPM_PASSKEY_REAL_STAGE` 未设）走录制边界：`executionMode=recording`、`download` 为固定的 `recording-only-package@0.0.0-recording` 占位，绝不冒充真实读取。
+
+### 状态标注
+| 项目 | 状态 |
+| --- | --- |
+| `stage download <id>`（只读元数据） | **REAL_SERVICE_VERIFIED**（`81aff3ba-…@0.1.1`，元数据与 `stage list` 一致） |
+| tarball 字节落盘读取 | 不实现（npm 写入其自身 cwd；本工具只解析 JSON 元数据），如实披露 |
+
+### 独立审查（Delegation Mode）发现并修复的真实缺陷
+`ocr` provider 未配置，按 `rules/open-code-review.md §4` 走 **Delegation Mode**（本会话模型评审，engine=delegate）。审查 7 个源文件 diff 时发现一处真实副作用泄漏：
+
+- **缺陷**：`cli.ts` 用 `isStageWithId('download')` 复用通用匹配器，`inspect/approve/reject` 有注册的裸别名（`inspect <id>` 等），但 `download` **没有**注册裸别名。该匹配器同时接受裸形 `download <id>`，于是裸形会在 `NPM_PASSKEY_REAL_STAGE=1` 下先构建真实下载上下文（spawn 真实 npm 进程）、再被 `routeCommand` 以 UNKNOWN COMMAND 拒绝 —— 未注册的形状产生了真实副作用。
+- **修复**：新增 `isStageDownload`，只匹配规范形 `stage download <id>`（3 token 且非 help）。裸形 `download <id>` 不再构建任何上下文，直接走未知命令。
+- **回归测试**：`test/contract/stage-cli-contract.test.ts` 新增用例，断言 `stage download <id>` 正常路由、裸 `download <id>` 必为 UNKNOWN COMMAND 且不出现 `STAGE DOWNLOAD`。
+- 实测：`NPM_PASSKEY_REAL_STAGE=1 node dist/cli.js download <id>` → `UNKNOWN COMMAND: download`，零下载；`stage download <id>` → 仍真实成功。
+
+其余审查结论（全部 pass）：解析器 fail-closed（单键信封、必填 name/version/filename、非 JSON→unavailable，绝不半成功）；只读无写路径；redaction 覆盖 download 各字段；stub 恒真实执行、陷阱边界不可达；未引入 `as unknown as` 等类型后门。

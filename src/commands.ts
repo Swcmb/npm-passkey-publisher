@@ -106,7 +106,7 @@ export interface PublishReport {
   note: string;
 }
 
-export type StageOperation = 'list' | 'inspect' | 'approve' | 'reject';
+export type StageOperation = 'list' | 'inspect' | 'download' | 'approve' | 'reject';
 
 /** Precomputed, already-redacted C-11 stage report rendered by the pure route. */
 export interface StageResult {
@@ -119,6 +119,16 @@ export interface StageResult {
   stageId?: string;
   approvalRecord?: StageApprovalRecord;
   records: readonly StageRecord[];
+  /** Parsed npm stage download metadata (download operation only). */
+  download?: {
+    packageName: string;
+    packageVersion: string;
+    filename: string;
+    size?: number;
+    integrity?: string;
+    shasum?: string;
+    entryCount?: number;
+  };
   audit: readonly { step: string; detail: string }[];
   writeAttempts: number;
   realWrite: string;
@@ -291,6 +301,7 @@ export const COMMANDS: readonly CommandSpec[] = Object.freeze([
   { name: 'publish stage', status: 'available', inputs: 'local package directory used only as a non-secret label for the recording-only candidate; evidence and confirmations arrive through the CLI edge', effects: 'prepares an in-memory frozen candidate and runs the pure Stage-first workflow with recording/trapping stage and registry boundaries; the public CLI treats each Stage publish as a possible first write and stops at NEEDS_USER_ACTION (exit 4) with zero writes; no remote write, no real npm publish, and no native Stage capability; real Stage writes stay a manual gate', confirmations: 'verified first-Stage placeholder consequence plus an explicit placeholderConsequence confirmation is required before any write; native npm-exec catalog entries remain unsupported', pattern: ['publish', 'stage', '<dir>'] },
   { name: 'stage list', status: 'available', inputs: 'optional account and package filters from the CLI edge; opt in with NPM_PASSKEY_REAL_STAGE=1', effects: 'runs the pure read-only Stage list workflow through a recording boundary by default (zero remote writes, no child process, no Registry call); opt in with NPM_PASSKEY_REAL_STAGE=1 to run a real local `npm stage list --json` read through the PTY runner — still read-only with allowWrites disabled, never a Registry-authenticated or passkey operation; writes stay a manual gate via `auth challenge --`, never automated here', confirmations: 'none for read-only inspection; website bulk approval stays experimental-only-unsupported', pattern: ['stage', 'list'] },
   { name: 'stage inspect', status: 'available', inputs: 'exactly one Stage id; opt in with NPM_PASSKEY_REAL_STAGE=1', effects: 'runs the pure read-only per-ID inspect workflow through a recording boundary by default (zero remote writes, no Registry call); opt in with NPM_PASSKEY_REAL_STAGE=1 to run a real local `npm stage view <id> --json` read through the PTY runner — still read-only with allowWrites disabled; writes stay a manual gate via `auth challenge --`, never automated here', confirmations: 'none for read-only inspection; website bulk approval stays experimental-only-unsupported', pattern: ['stage', 'inspect', '<id>'] },
+  { name: 'stage download', status: 'available', inputs: 'exactly one Stage id; opt in with NPM_PASSKEY_REAL_STAGE=1', effects: 'runs the pure read-only per-ID download-metadata workflow through a recording boundary by default (zero remote writes, no Registry call); opt in with NPM_PASSKEY_REAL_STAGE=1 to run a real local `npm stage download <id> --json` read through the PTY runner — parses only the JSON metadata (filename/size/integrity/shasum/entryCount) so a caller can verify a staged artifact before a passkey approval; still read-only with allowWrites disabled; npm writes the tarball bytes into its own PTY working directory, which this tool does not read', confirmations: 'none for read-only inspection; the passkey approval is a separate manual gate via `auth challenge --`', pattern: ['stage', 'download', '<id>'] },
   { name: 'stage approve', status: 'available', inputs: 'exactly one Stage id; approval context and confirmations arrive through the CLI edge', effects: 'recording-only approval workflow: re-hashes the frozen candidate, binds the approval digest and presents a full six-field summary before any write; the default stops at NEEDS_USER_ACTION (exit 4) with zero writes; an explicit approvalSummary confirmation reaches a trapping boundary that records and refuses the write; zero remote writes, no Registry write, and no native Stage capability; bulk approval is experimental-only-unsupported', confirmations: 'review the full redacted package, version, Stage id, tarball hash, target account and manifest hash summary before approval; website bulk approval stays experimental-only-unsupported', pattern: ['stage', 'approve', '<id>'] },
   { name: 'stage reject', status: 'available', inputs: 'exactly one Stage id', effects: 'recording-only per-ID rejection workflow; the default stops at NEEDS_USER_ACTION (exit 4) with zero writes; a separate rejectDestructive confirmation reaches a trapping boundary that records and refuses the write; zero remote writes and no native Stage capability', confirmations: 'a separate destructive-action confirmation is required for each Stage id; no bulk rejection; website bulk approval stays experimental-only-unsupported', pattern: ['stage', 'reject', '<id>'] },
   { name: 'trust apply <package>', status: 'available', inputs: 'package, repository, workflow and account from the CLI edge', effects: 'runs the pure stage-only Trust apply workflow through a recording boundary: read capability preflight (npm version, package existence, 2FA, write permission, repo/workflow identity, CLI/site capability), read-only trust discovery and a conflict stop; the default stops at USAGE_REJECTED (exit 2, zero writes) until the explicit stageOnlyTrust confirmation is supplied; an explicit confirmation reaches a trapping boundary that records and refuses the write; zero remote writes and no native Trust capability; --allow-publish is never implied or generated', confirmations: 'an explicit stageOnlyTrust confirmation (permission is always stage-only) is required before any write; an existing Trust entry or multiple/conflicting entries stop automatic mutation; native npm-exec catalog entries remain unsupported', pattern: ['trust', 'apply', '<package>'] },
@@ -912,6 +923,14 @@ function routeStage(operation: StageOperation, context: RouteContext): RouteResu
       `record: stageId=${redact(item.stageId)} packageName=${redact(item.packageName)} `
       + `packageVersion=${redact(item.packageVersion)}${item.status === undefined ? '' : ` status=${redact(item.status)}`}`
     )),
+    ...(result.download === undefined ? [] : [
+      `download: packageName=${redact(result.download.packageName)} packageVersion=${redact(result.download.packageVersion)} `
+      + `filename=${redact(result.download.filename)}`
+      + `${result.download.size === undefined ? '' : ` size=${result.download.size}`}`
+      + `${result.download.integrity === undefined ? '' : ` integrity=${redact(result.download.integrity)}`}`
+      + `${result.download.shasum === undefined ? '' : ` shasum=${redact(result.download.shasum)}`}`
+      + `${result.download.entryCount === undefined ? '' : ` entryCount=${result.download.entryCount}`}`
+    ]),
     ...(record === undefined ? [] : [
       `approvalRecord: packageName=${redact(record.packageName)} packageVersion=${redact(record.packageVersion)} `
       + `stageId=${redact(record.stageId)} tarballHash=${redact(record.tarballHash)} `
@@ -1203,6 +1222,9 @@ export function routeCommand(args: readonly string[], context: RouteContext = NO
     }
     if (matched.name === 'stage inspect' || matched.name === 'inspect') {
       return routeStage('inspect', context);
+    }
+    if (matched.name === 'stage download') {
+      return routeStage('download', context);
     }
     if (matched.name === 'stage approve' || matched.name === 'approve') {
       return routeStage('approve', context);

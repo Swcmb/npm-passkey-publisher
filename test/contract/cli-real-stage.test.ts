@@ -17,6 +17,7 @@ import { EXIT_CODES } from '../../src/exit-codes.js';
 import type { NpmProcessCall, NpmProcessResult, NpmProcessRunner } from '../../src/npm-exec.js';
 import { createStageCliAdapter } from '../../src/stage-cli-adapter.js';
 import {
+  createStageDownloadRouteContext,
   createStageInspectRouteContext,
   createStageListRouteContext
 } from '../../src/stage-edge.js';
@@ -108,6 +109,43 @@ test('REAL_STAGE inspect drives a real-local npm stage view --json through the a
   assert.equal(routed.exitCode, EXIT_CODES.success);
   assert.match(routed.stdout, /STAGE INSPECT RECORDING RESULT: state=INSPECTED/);
   assert.match(routed.stdout, /executionMode=real-local/);
+});
+
+test('REAL_STAGE download drives a real-local npm stage download --json through the adapter', () => {
+  const stageId = 'stage-real-0003';
+  const fake = fakeRunner(JSON.stringify({
+    'left-pad': {
+      id: 'left-pad@1.3.0',
+      name: 'left-pad',
+      version: '1.3.0',
+      size: 903,
+      integrity: 'sha512-abc',
+      shasum: 'c8a48ff',
+      filename: 'left-pad-1.3.0.tgz',
+      entryCount: 2
+    }
+  }));
+  const boundary = realReadBoundary(fake.run);
+  const context = createStageDownloadRouteContext(['stage', 'download', stageId], {
+    stageBoundary: boundary,
+    executionMode: 'real-local'
+  });
+
+  const result = context.stageResult;
+  assert.ok(result);
+  assert.equal(result.state, 'DOWNLOADED');
+  assert.equal(result.exitCode, EXIT_CODES.success);
+  assert.equal(result.executionMode, 'real-local');
+  assert.equal(result.stageId, stageId);
+  assert.equal(result.download?.packageName, 'left-pad');
+  assert.equal(result.download?.entryCount, 2);
+  assert.deepEqual(boundary.calls, [['stage', 'download', stageId, '--json']]);
+
+  const routed = routeCommand(['stage', 'download', stageId], context);
+  assert.equal(routed.exitCode, EXIT_CODES.success);
+  assert.match(routed.stdout, /STAGE DOWNLOAD RECORDING RESULT: state=DOWNLOADED/);
+  assert.match(routed.stdout, /executionMode=real-local/);
+  assert.match(routed.stdout, /download: packageName=left-pad/);
 });
 
 test('REAL_STAGE read degrades to FAILED when the real npm read is unparseable', () => {

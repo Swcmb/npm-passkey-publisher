@@ -158,6 +158,51 @@ test('publish fails closed when the stage id cannot be determined', () => {
   );
 });
 
+test('download parses the npm stage download --json envelope into a descriptor', () => {
+  const { runner, calls } = fakeRunner({
+    [`stage download ${STAGE_ID} --json`]: {
+      stdout: JSON.stringify({
+        [PACKAGE]: {
+          id: `${PACKAGE}@1.2.3`,
+          name: PACKAGE,
+          version: '1.2.3',
+          size: 903,
+          unpackedSize: 1458,
+          shasum: 'c8a48ff443dc8b89f8c8d4bb6d875eb2d66adb92',
+          integrity: `sha512-${Buffer.from('a'.repeat(64), 'hex').toString('base64')}`,
+          filename: `${PACKAGE}-1.2.3.tgz`,
+          entryCount: 3
+        }
+      }),
+      exitCode: 0
+    }
+  });
+  const adapter = createStageCliAdapter({ runner, executionMode: 'recorded' });
+  const descriptor = adapter.download(STAGE_ID);
+  assert.equal(descriptor.packageName, PACKAGE);
+  assert.equal(descriptor.packageVersion, '1.2.3');
+  assert.equal(descriptor.filename, `${PACKAGE}-1.2.3.tgz`);
+  assert.equal(descriptor.size, 903);
+  assert.equal(descriptor.entryCount, 3);
+  assert.match(descriptor.integrity ?? '', /^sha512-/);
+  assert.deepEqual(calls[0], ['stage', 'download', STAGE_ID, '--json']);
+});
+
+test('download fails closed on a non-JSON or missing-envelope response', () => {
+  const { runner } = fakeRunner({
+    [`stage download ${STAGE_ID} --json`]: { stdout: 'downloaded ok\n', exitCode: 0 }
+  });
+  const adapter = createStageCliAdapter({ runner, executionMode: 'recorded' });
+  assert.throws(() => adapter.download(STAGE_ID), RegistryReadUnavailableError);
+});
+
+test('download rejects a malformed Stage ID before any process call', () => {
+  const { runner, calls } = fakeRunner({});
+  const adapter = createStageCliAdapter({ runner, executionMode: 'recorded' });
+  assert.throws(() => adapter.download('not a valid id'), IllegalStageUseError);
+  assert.equal(calls.length, 0);
+});
+
 test('approve and reject require distinct opt-ins', () => {
   const { runner, calls } = fakeRunner({
     [`stage approve ${STAGE_ID}`]: { stdout: 'approved\n', exitCode: 0 }

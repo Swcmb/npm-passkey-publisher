@@ -65,7 +65,7 @@ test('help variants and no arguments exit 0 with full command-family matrix', ()
       'setup', 'doctor', 'status', 'auth test', 'auth list', 'exec -- <npm args>',
       'scan <dir>', 'batch plan <manifest>', 'batch run', 'resume <id>', 'cancel <id>',
       'verify', 'publish bootstrap', 'publish direct', 'publish stage',
-      'stage list', 'stage inspect', 'stage approve', 'stage reject', 'trust apply', 'trust list', 'trust verify',
+      'stage list', 'stage inspect', 'stage download', 'stage approve', 'stage reject', 'trust apply', 'trust list', 'trust verify',
       'trust revoke', 'workflow generate', 'token', 'package', 'profile'
     ]) {
       assert.ok(stdout.includes(family), `${JSON.stringify(args)} missing ${family}`);
@@ -88,7 +88,7 @@ test('help variants and no arguments exit 0 with full command-family matrix', ()
     assert.match(stdout, /^- publish bootstrap \[available\]$/m);
     assert.match(stdout, /^- publish direct \[available\]$/m);
     assert.match(stdout, /^- publish stage \[available\]$/m);
-    for (const name of ['stage list', 'stage inspect', 'stage approve', 'stage reject']) {
+    for (const name of ['stage list', 'stage inspect', 'stage download', 'stage approve', 'stage reject']) {
       assert.match(stdout, new RegExp(`^- ${name} \\[available\\]$`, 'm'), name);
     }
     for (const name of ['trust apply <package>', 'trust list', 'trust verify <package>', 'trust revoke <package>']) {

@@ -23,7 +23,7 @@ test('help includes every documented command family with a status and high-level
     'scan <dir>', 'batch plan <manifest>',
     'batch run', 'resume <id>', 'cancel <id>', 'verify',
     'publish bootstrap', 'publish direct', 'publish stage',
-    'stage list', 'stage inspect', 'stage approve', 'stage reject',
+    'stage list', 'stage inspect', 'stage download', 'stage approve', 'stage reject',
     'trust apply', 'trust list', 'trust verify', 'trust revoke', 'workflow generate',
     'token', 'package', 'profile'
   ]) {
@@ -35,7 +35,7 @@ test('help includes every documented command family with a status and high-level
   assert.match(help, /^- publish bootstrap \[available\]$/m);
   assert.match(help, /^- publish direct \[available\]$/m);
   assert.match(help, /^- publish stage \[available\]$/m);
-  for (const name of ['stage list', 'stage inspect', 'stage approve', 'stage reject']) {
+  for (const name of ['stage list', 'stage inspect', 'stage download', 'stage approve', 'stage reject']) {
     assert.match(help, new RegExp(`^- ${name} \\[available\\]$`, 'm'), name);
   }
   for (const name of ['trust apply <package>', 'trust list', 'trust verify <package>', 'trust revoke <package>']) {

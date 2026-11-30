@@ -26,7 +26,7 @@ const FAMILY_COVERAGE: ReadonlyArray<{ family: NpmCommandFamily; commands: reado
   { family: 'profile', commands: ['profile get', 'profile set'] },
   { family: 'two-factor', commands: ['2fa enable'] },
   { family: 'package', commands: ['package access', 'package owner', 'package deprecate', 'package dist-tag', 'package unpublish'] },
-  { family: 'stage', commands: ['stage list', 'stage inspect', 'stage approve', 'stage reject'] },
+  { family: 'stage', commands: ['stage list', 'stage inspect', 'stage download', 'stage approve', 'stage reject'] },
   { family: 'trust', commands: ['trust apply <package>', 'trust list', 'trust verify <package>', 'trust revoke <package>'] },
   { family: 'tokens', commands: ['token list', 'token create', 'token revoke'] },
   { family: 'owners', commands: ['owner ls'] },

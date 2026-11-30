@@ -8,6 +8,7 @@ import { runCli } from '../../src/cli.js';
 const CANONICAL_NAMES = [
   'stage list',
   'stage inspect',
+  'stage download',
   'stage approve',
   'stage reject',
   'trust apply <package>',

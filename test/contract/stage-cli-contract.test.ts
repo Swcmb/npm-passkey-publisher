@@ -13,6 +13,7 @@ import { EXIT_CODES } from '../../src/exit-codes.js';
 import { NPM_COMMAND_CATALOG } from '../../src/npm-exec.js';
 import {
   createStageApproveRouteContext,
+  createStageDownloadRouteContext,
   createStageInspectRouteContext,
   createStageListRouteContext,
   createStageRejectRouteContext,
@@ -54,13 +55,13 @@ interface Harness {
   runRoute(): RouteResult;
 }
 
-function stageArgs(operation: 'list' | 'inspect' | 'approve' | 'reject', stageId = STAGE_ID): string[] {
+function stageArgs(operation: 'list' | 'inspect' | 'download' | 'approve' | 'reject', stageId = STAGE_ID): string[] {
   if (operation === 'list') return ['stage', 'list'];
   return ['stage', operation, stageId];
 }
 
 function harness(
-  operation: 'list' | 'inspect' | 'approve' | 'reject',
+  operation: 'list' | 'inspect' | 'download' | 'approve' | 'reject',
   request: StageRequestOverride = {},
   deps: Partial<StageEdgeDeps> = {},
   stageId = STAGE_ID,
@@ -100,6 +101,7 @@ function harness(
   let context: RouteContext;
   if (operation === 'list') context = createStageListRouteContext(argv, edgeDeps);
   else if (operation === 'inspect') context = createStageInspectRouteContext(argv, edgeDeps);
+  else if (operation === 'download') context = createStageDownloadRouteContext(argv, edgeDeps);
   else if (operation === 'approve') context = createStageApproveRouteContext(argv, edgeDeps);
   else context = createStageRejectRouteContext(argv, edgeDeps);
   return {
@@ -315,6 +317,18 @@ test('hidden bare-word aliases route to the same pure stage workflows', () => {
   }
 });
 
+test('stage download is canonical-only: the bare `download` alias is unknown and reaches no boundary', () => {
+  // `stage download <id>` routes through the pure read workflow.
+  const h = harness('download', { stageId: STAGE_ID }, {}, STAGE_ID, ['stage', 'download', STAGE_ID]);
+  const okRouted = h.runRoute();
+  assert.match(okRouted.stdout, /STAGE DOWNLOAD RECORDING RESULT:/);
+  // The bare `download <id>` shape has no registered alias, so it must fail
+  // closed as an unknown command and never build a real download context.
+  const bare = routeCommand(['download', STAGE_ID]);
+  assert.match(bare.stdout + bare.stderr, /UNKNOWN COMMAND/);
+  assert.doesNotMatch(bare.stdout, /STAGE DOWNLOAD/);
+});
+
 test('malformed arguments fail closed with a usage error and no boundary reach', () => {
   const bad: readonly string[][] = [
     ['stage'], ['stage', 'list', 'extra'],
@@ -351,6 +365,7 @@ test('registry marks stage lifecycle commands available and keeps npm-exec catal
   const shapes: Record<string, readonly string[]> = {
     'stage list': ['stage', 'list'],
     'stage inspect': ['stage', 'inspect', '<id>'],
+    'stage download': ['stage', 'download', '<id>'],
     'stage approve': ['stage', 'approve', '<id>'],
     'stage reject': ['stage', 'reject', '<id>']
   };

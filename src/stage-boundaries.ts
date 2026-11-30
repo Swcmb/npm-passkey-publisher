@@ -66,6 +66,23 @@ export interface StageActionResult {
 }
 
 /**
+ * Read-only metadata npm reports for `npm stage download <id> --json`. The
+ * tarball bytes themselves are written by npm into its own working directory;
+ * this descriptor is only the parsed JSON envelope (name/version/filename/
+ * size/integrity/shasum/entryCount), never the tarball bytes.
+ */
+export interface StageDownloadDescriptor {
+  stageId?: string;
+  packageName: string;
+  packageVersion: string;
+  filename: string;
+  size?: number;
+  integrity?: string;
+  shasum?: string;
+  entryCount?: number;
+}
+
+/**
  * The native command's outcome is unavailable AFTER a possible write (timeout,
  * killed process, unreadable response): the result is unresolved and must be
  * reconciled before any retry. NEVER mapped to success or to a plain failure.
@@ -102,6 +119,12 @@ export interface StageBoundary {
   list(request: StageListRequest): readonly StageRecord[];
   /** Native per-Stage-ID inspect. */
   inspect(stageId: string): StageRecord;
+  /**
+   * Native per-Stage-ID tarball download (read-only). Returns the parsed JSON
+   * metadata npm prints with `--json`; the tarball bytes land in npm's own
+   * working directory and are not read here.
+   */
+  download(stageId: string): StageDownloadDescriptor;
   /**
    * Read back the STAGED artifact digest (sha256:<hex>). Throws
    * StageActionUnavailableError when the read-back is unavailable.

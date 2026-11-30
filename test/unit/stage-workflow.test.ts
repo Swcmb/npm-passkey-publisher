@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   runStageApproveWorkflow,
+  runStageDownloadWorkflow,
   runStageInspectWorkflow,
   runStageListWorkflow,
   runStagePublishWorkflow,
   runStageRejectWorkflow,
   type StageApproveWorkflowRequest,
+  type StageDownloadWorkflowRequest,
   type StageInspectWorkflowRequest,
   type StageListWorkflowRequest,
   type StagePublishWorkflowRequest,
@@ -44,6 +46,7 @@ interface Harness {
   reject(request: Partial<StageRejectWorkflowRequest>): ReturnType<typeof runStageRejectWorkflow>;
   list(request: Partial<StageListWorkflowRequest>): ReturnType<typeof runStageListWorkflow>;
   inspect(request: Partial<StageInspectWorkflowRequest>): ReturnType<typeof runStageInspectWorkflow>;
+  download(request: Partial<StageDownloadWorkflowRequest>): ReturnType<typeof runStageDownloadWorkflow>;
 }
 
 function buildHarness(options: {
@@ -128,6 +131,13 @@ function buildHarness(options: {
     },
     inspect(request: Partial<StageInspectWorkflowRequest> = {}) {
       return runStageInspectWorkflow({
+        stageId: 'stage-0001-fake',
+        boundaries: { stage, clock },
+        ...request
+      });
+    },
+    download(request: Partial<StageDownloadWorkflowRequest> = {}) {
+      return runStageDownloadWorkflow({
         stageId: 'stage-0001-fake',
         boundaries: { stage, clock },
         ...request
@@ -528,6 +538,59 @@ test('inspect maps a malformed boundary record to FAILED exit 1', () => {
     stageConfig: { inspectRespond: () => ({ stageId: 'stage-0001-fake', packageName: '', packageVersion: '' }) }
   });
   const result = h.inspect({});
+  assert.equal(result.state, 'FAILED');
+  assert.equal(result.exitCode, EXIT_CODES.operationalFailure);
+});
+
+// ---------------------------------------------------------------------------
+// Download (FR-18, read-only)
+// ---------------------------------------------------------------------------
+
+test('download executes the injected boundary and returns the verified descriptor', () => {
+  const h = buildHarness({
+    stageConfig: {
+      downloadRespond: (stageId) => ({
+        stageId,
+        packageName: PACKAGE_NAME,
+        packageVersion: PACKAGE_VERSION,
+        filename: `${PACKAGE_NAME}-${PACKAGE_VERSION}.tgz`,
+        size: 903,
+        integrity: 'sha512-abc',
+        shasum: 'c8a48ff',
+        entryCount: 3
+      })
+    }
+  });
+  const result = h.download({});
+  assert.equal(result.state, 'DOWNLOADED');
+  assert.equal(result.exitCode, EXIT_CODES.success);
+  assert.equal(h.stage.calls.download.length, 1);
+  assert.ok(result.download);
+  assert.equal(result.download.packageVersion, PACKAGE_VERSION);
+  assert.equal(result.download.size, 903);
+  assert.equal(result.download.entryCount, 3);
+});
+
+test('download rejects a sentinel-bearing Stage ID before the boundary call', () => {
+  const h = buildHarness();
+  const result = h.download({ stageId: `stage-${SENTINEL_PLACEHOLDER()}` });
+  assert.equal(result.state, 'BLOCKED_BY_POLICY');
+  assert.equal(result.exitCode, EXIT_CODES.policyBlock);
+  assert.equal(h.stage.calls.download.length, 0);
+});
+
+test('download maps an unknown Stage ID to FAILED exit 1 (read-only)', () => {
+  const h = buildHarness();
+  const result = h.download({ stageId: 'stage-does-not-exist' });
+  assert.equal(result.state, 'FAILED');
+  assert.equal(result.exitCode, EXIT_CODES.operationalFailure);
+});
+
+test('download maps a malformed descriptor to FAILED exit 1', () => {
+  const h = buildHarness({
+    stageConfig: { downloadRespond: (stageId) => ({ stageId, packageName: '', packageVersion: '', filename: '' }) }
+  });
+  const result = h.download({});
   assert.equal(result.state, 'FAILED');
   assert.equal(result.exitCode, EXIT_CODES.operationalFailure);
 });

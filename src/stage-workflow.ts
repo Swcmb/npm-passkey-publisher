@@ -12,6 +12,7 @@ import {
   type RegistryBoundary,
   type StageApprovalRecord,
   type StageBoundary,
+  type StageDownloadDescriptor,
   type StageListRequest,
   type StageRecord,
   type StageWorkflowClock
@@ -43,6 +44,7 @@ export const STAGE_WORKFLOW_RESULT_STATES = Object.freeze([
   'SUCCEEDED',
   'LISTED',
   'INSPECTED',
+  'DOWNLOADED',
   'FAILED',
   'NEEDS_USER_ACTION',
   'BLOCKED_BY_POLICY',
@@ -59,6 +61,7 @@ const EXIT_FOR_STATE: Readonly<Record<StageWorkflowResultState, number>> = Objec
   SUCCEEDED: EXIT_CODES.success,
   LISTED: EXIT_CODES.success,
   INSPECTED: EXIT_CODES.success,
+  DOWNLOADED: EXIT_CODES.success,
   FAILED: EXIT_CODES.operationalFailure,
   NEEDS_USER_ACTION: EXIT_CODES.userActionRequired,
   BLOCKED_BY_POLICY: EXIT_CODES.policyBlock,
@@ -83,6 +86,8 @@ export interface StageWorkflowResult {
   approvalRecord?: StageApprovalRecord;
   /** Verified Stage records (list/inspect results). */
   records?: readonly StageRecord[];
+  /** Parsed npm stage download metadata (download result). */
+  download?: StageDownloadDescriptor;
   audit: readonly StageWorkflowStep[];
 }
 
@@ -336,7 +341,7 @@ function buildResult(
   state: StageWorkflowResultState,
   message: string,
   audit: readonly StageWorkflowStep[],
-  extra: { stageId?: string; approvalRecord?: StageApprovalRecord; records?: readonly StageRecord[] } = {}
+  extra: { stageId?: string; approvalRecord?: StageApprovalRecord; records?: readonly StageRecord[]; download?: StageDownloadDescriptor } = {}
 ): StageWorkflowResult {
   return {
     state,
@@ -345,7 +350,8 @@ function buildResult(
     audit,
     ...(extra.stageId === undefined ? {} : { stageId: extra.stageId }),
     ...(extra.approvalRecord === undefined ? {} : { approvalRecord: extra.approvalRecord }),
-    ...(extra.records === undefined ? {} : { records: extra.records })
+    ...(extra.records === undefined ? {} : { records: extra.records }),
+    ...(extra.download === undefined ? {} : { download: extra.download })
   };
 }
 
@@ -708,6 +714,14 @@ export interface StageInspectWorkflowRequest {
   };
 }
 
+export interface StageDownloadWorkflowRequest {
+  stageId: string;
+  boundaries: {
+    stage: StageBoundary;
+    clock: StageWorkflowClock;
+  };
+}
+
 function verifyStageRecordShape(record: unknown): boolean {
   if (record === undefined || typeof record !== 'object') return false;
   const candidate = record as Partial<StageRecord>;
@@ -799,5 +813,53 @@ export function runStageInspectWorkflow(request: StageInspectWorkflowRequest): S
     `STAGE INSPECTED: Stage ID ${stageId} was inspected through the native command and the result was verified`,
     audit,
     { stageId, records: [record] }
+  );
+}
+
+/**
+ * FR-18 Stage-ID-specific download: read-only native `npm stage download --json`
+ * through the injected boundary. Returns the parsed tarball metadata (filename,
+ * size, integrity, shasum, entryCount) so a caller can verify a staged artifact
+ * BEFORE spending a passkey approval. Read-only: failures map to FAILED (exit 1).
+ */
+export function runStageDownloadWorkflow(request: StageDownloadWorkflowRequest): StageWorkflowResult {
+  const audit: StageWorkflowStep[] = [];
+  const stop = (state: StageWorkflowResultState, message: string): StageWorkflowResult => (
+    buildResult(state, message, audit)
+  );
+
+  const stageIdFailure = requireSingleStageId(request.stageId);
+  if (stageIdFailure) return stop(stageIdFailure.state, stageIdFailure.message);
+  const stageId = request.stageId;
+
+  let descriptor: StageDownloadDescriptor;
+  try {
+    descriptor = request.boundaries.stage.download(stageId);
+  } catch (error) {
+    return stop(
+      'FAILED',
+      `STAGE DOWNLOAD FAILED: the native Stage download for Stage ID ${stageId} failed (${redact(error instanceof Error ? error.message : String(error))}); read-only command, nothing was written`
+    );
+  }
+  if (
+    descriptor === undefined
+    || typeof descriptor.packageName !== 'string' || descriptor.packageName.length === 0
+    || typeof descriptor.packageVersion !== 'string' || descriptor.packageVersion.length === 0
+    || typeof descriptor.filename !== 'string' || descriptor.filename.length === 0
+  ) {
+    return stop(
+      'FAILED',
+      'STAGE DOWNLOAD FAILED: the boundary returned a malformed download descriptor; the result could not be verified'
+    );
+  }
+  audit.push({
+    step: 'STAGE_DOWNLOADED',
+    detail: `Stage ID ${stageId} downloaded: ${descriptor.filename} (${descriptor.packageName}@${descriptor.packageVersion})`
+  });
+  return buildResult(
+    'DOWNLOADED',
+    `STAGE DOWNLOADED: the tarball metadata for Stage ID ${stageId} was read through the native command and verified`,
+    audit,
+    { stageId, download: descriptor }
   );
 }

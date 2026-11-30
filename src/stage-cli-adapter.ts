@@ -39,6 +39,7 @@ import {
   type StageActionResult,
   type StageApprovalRecord,
   type StageBoundary,
+  type StageDownloadDescriptor,
   type StageListRequest,
   type StagePublishRequest,
   type StagePublishResult,
@@ -184,6 +185,54 @@ function parseStageRecords(value: unknown): readonly StageRecord[] {
 }
 
 /**
+ * Parse `npm stage download <id> --json`. npm emits a single-key object keyed
+ * by package name whose value carries name/version/filename/size/integrity/
+ * shasum/entryCount. Any other shape is unavailable (never a partial success).
+ */
+function parseDownloadDescriptor(value: unknown, stageId: string): StageDownloadDescriptor {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new RegistryReadUnavailableError('STAGE ADAPTER: stage download did not return a JSON object');
+  }
+  const entries = Object.values(value as Record<string, unknown>);
+  if (entries.length !== 1) {
+    throw new RegistryReadUnavailableError('STAGE ADAPTER: stage download envelope must contain exactly one package entry');
+  }
+  const inner = entries[0];
+  if (typeof inner !== 'object' || inner === null || Array.isArray(inner)) {
+    throw new RegistryReadUnavailableError('STAGE ADAPTER: stage download entry is not an object');
+  }
+  const raw = inner as Record<string, unknown>;
+  const packageName = raw['name'];
+  const packageVersion = raw['version'];
+  const filename = raw['filename'];
+  if (
+    typeof packageName !== 'string' || packageName.length === 0
+    || typeof packageVersion !== 'string' || packageVersion.length === 0
+    || typeof filename !== 'string' || filename.length === 0
+  ) {
+    throw new RegistryReadUnavailableError('STAGE ADAPTER: stage download entry missing name/version/filename');
+  }
+  const optionalString = (key: string): string | undefined => {
+    const candidate = raw[key];
+    return typeof candidate === 'string' && candidate.length > 0 ? candidate : undefined;
+  };
+  const optionalNumber = (key: string): number | undefined => {
+    const candidate = raw[key];
+    return typeof candidate === 'number' && Number.isFinite(candidate) ? candidate : undefined;
+  };
+  return {
+    stageId,
+    packageName,
+    packageVersion,
+    filename,
+    ...(optionalNumber('size') === undefined ? {} : { size: optionalNumber('size') }),
+    ...(optionalString('integrity') === undefined ? {} : { integrity: optionalString('integrity') }),
+    ...(optionalString('shasum') === undefined ? {} : { shasum: optionalString('shasum') }),
+    ...(optionalNumber('entryCount') === undefined ? {} : { entryCount: optionalNumber('entryCount') })
+  };
+}
+
+/**
  * stage publish / approve / reject have no --json flag. A stage id is only
  * trusted when exactly one unambiguous candidate is present; otherwise the
  * write outcome is unresolved and must be reconciled before any retry.
@@ -325,6 +374,12 @@ export function createStageCliAdapter(options: StageCliAdapterOptions): StageCli
         throw new RegistryReadUnavailableError('STAGE ADAPTER: stage view did not return exactly one record');
       }
       return records[0] as StageRecord;
+    },
+
+    download(stageId: string): StageDownloadDescriptor {
+      assertStageId(stageId);
+      const raw = readJson(['stage', 'download', stageId, '--json']);
+      return parseDownloadDescriptor(raw, stageId);
     },
 
     readArtifactDigest(stageId: string): string {

@@ -166,6 +166,7 @@ function createTrappingStageBoundary(calls: string[]): StageBoundary {
     publishDirect: () => trap('stage.publishDirect'),
     list: () => trap('stage.list'),
     inspect: () => trap('stage.inspect'),
+    download: () => trap('stage.download'),
     readArtifactDigest: () => trap('stage.readArtifactDigest'),
     approve: () => trap('stage.approve'),
     reject: () => trap('stage.reject')

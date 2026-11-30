@@ -147,6 +147,7 @@ Every write-capable command below is local/recording-only. The public CLI curren
 | `publish stage` | available | In-memory Stage-first workflow; stops at user-action gate; zero writes |
 | `stage list` | available | Read-only boundary; recording stand-in by default, opt-in real `npm stage list --json` via `NPM_PASSKEY_REAL_STAGE=1`; never a write |
 | `stage inspect` | available | Read-only per-ID boundary; recording stand-in by default, opt-in real `npm stage view --json` via `NPM_PASSKEY_REAL_STAGE=1`; never a write |
+| `stage download` | available | Read-only per-ID tarball-metadata boundary; recording stand-in by default, opt-in real `npm stage download <id> --json` via `NPM_PASSKEY_REAL_STAGE=1`; parses only the JSON metadata (filename/size/integrity/shasum/entryCount), never a write |
 | `stage approve` | available | Digest-bound approval summary followed by a trapping write boundary |
 | `stage reject` | available | Per-ID destructive confirmation followed by a trapping write boundary |
 | `trust apply <package>` | available | Stage-only Trust workflow through a recording boundary; no mutation |

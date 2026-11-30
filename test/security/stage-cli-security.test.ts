@@ -13,6 +13,7 @@ import { EXIT_CODES } from '../../src/exit-codes.js';
 import { NPM_COMMAND_CATALOG } from '../../src/npm-exec.js';
 import {
   createStageApproveRouteContext,
+  createStageDownloadRouteContext,
   createStageInspectRouteContext,
   createStageListRouteContext,
   createStageRejectRouteContext,
@@ -82,6 +83,8 @@ function cliRoute(args: readonly string[]): RouteResult {
     context = createStageListRouteContext(args);
   } else if ((args[0] === 'stage' && args[1] === 'inspect') || args[0] === 'inspect') {
     context = createStageInspectRouteContext(args);
+  } else if (args[0] === 'stage' && args[1] === 'download') {
+    context = createStageDownloadRouteContext(args);
   } else if ((args[0] === 'stage' && args[1] === 'approve') || args[0] === 'approve') {
     context = createStageApproveRouteContext(args);
   } else if ((args[0] === 'stage' && args[1] === 'reject') || args[0] === 'reject') {
@@ -96,6 +99,7 @@ test('security: sentinel-bearing stage IDs are rejected before any boundary with
   const shapes: Array<[string, (args: readonly string[], deps: { calls: string[] }) => unknown]> = [
     ['stage list', (args, deps) => createStageListRouteContext(args, deps)],
     ['stage inspect', (args, deps) => createStageInspectRouteContext(args, deps)],
+    ['stage download', (args, deps) => createStageDownloadRouteContext(args, deps)],
     ['stage approve', (args, deps) => createStageApproveRouteContext(args, deps)],
     ['stage reject', (args, deps) => createStageRejectRouteContext(args, deps)]
   ];

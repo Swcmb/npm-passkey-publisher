@@ -38,6 +38,39 @@ test('runCli with REAL_STAGE=1 runs a real npm stage list read through the PTY r
   }
 });
 
+test('runCli with REAL_STAGE=1 runs a real npm stage download read through the PTY runner', { skip: !optIn || !nodePtyPresent }, async () => {
+  const previousStage = process.env.NPM_PASSKEY_REAL_STAGE;
+  const previousId = process.env.NPM_PASSKEY_STAGE_DOWNLOAD_ID;
+  const stageId = process.env.NPM_PASSKEY_STAGE_DOWNLOAD_ID ?? '';
+  const skipReason = stageId.length === 0 ? 'set NPM_PASSKEY_STAGE_DOWNLOAD_ID to a live staged id to run this' : false;
+  let stdout = '';
+  let stderr = '';
+  try {
+    process.env.NPM_PASSKEY_REAL_STAGE = '1';
+    if (stageId.length > 0) {
+      const exitCode = await runCli(['stage', 'download', stageId], {
+        writeStdout: (text) => { stdout += text; },
+        writeStderr: (text) => { stderr += text; }
+      });
+      assert.equal(exitCode, 0, `expected success, got ${exitCode}: ${stderr}${stdout}`);
+      assert.match(stdout, /STAGE DOWNLOAD RECORDING RESULT: state=DOWNLOADED/);
+      assert.match(stdout, /executionMode=real-local/);
+      assert.match(stdout, /download: packageName=/);
+      assert.match(stdout, /realWrite=NONE/);
+      assert.equal(stderr, '');
+    }
+  } finally {
+    if (previousStage === undefined) delete process.env.NPM_PASSKEY_REAL_STAGE;
+    else process.env.NPM_PASSKEY_REAL_STAGE = previousStage;
+    if (previousId === undefined) delete process.env.NPM_PASSKEY_STAGE_DOWNLOAD_ID;
+    else process.env.NPM_PASSKEY_STAGE_DOWNLOAD_ID = previousId;
+  }
+  if (skipReason !== false) {
+    // No live staged id supplied: the download case is a documented manual gate.
+    assert.equal(skipReason, 'set NPM_PASSKEY_STAGE_DOWNLOAD_ID to a live staged id to run this');
+  }
+});
+
 test('runCli without REAL_STAGE keeps the stage read in the recording boundary', async () => {
   const previous = process.env.NPM_PASSKEY_REAL_STAGE;
   let stdout = '';

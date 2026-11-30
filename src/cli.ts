@@ -18,6 +18,7 @@ import { createScanRouteContext } from './scan-edge.js';
 import { createStageCliAdapter } from './stage-cli-adapter.js';
 import {
   createStageApproveRouteContext,
+  createStageDownloadRouteContext,
   createStageInspectRouteContext,
   createStageListRouteContext,
   createStageRejectRouteContext
@@ -131,6 +132,12 @@ async function buildRouteContext(args: readonly string[]): Promise<RouteContext 
     && ['bootstrap', 'stage', 'direct'].includes(args[1] ?? '')
     && !['--help', '-h'].includes(args[2] ?? '');
   const isStageList = args[0] === 'stage' && args[1] === 'list' && args.length === 2;
+  // `stage download <id>` is canonical-only (no bare hidden alias is registered
+  // in the command table). Matching only the canonical shape here avoids
+  // building a real npm-download context for an unregistered `download <id>`
+  // invocation, which routeCommand would then reject as an unknown command.
+  const isStageDownload = args[0] === 'stage' && args[1] === 'download'
+    && args.length === 3 && !['--help', '-h'].includes(args[2] ?? '');
   const isStageWithId = (operation: 'inspect' | 'approve' | 'reject'): boolean => (
     (args[0] === 'stage' && args[1] === operation && args.length === 3 && !['--help', '-h'].includes(args[2] ?? ''))
     || (args[0] === operation && args.length === 2 && !['--help', '-h'].includes(args[1] ?? ''))
@@ -206,6 +213,10 @@ async function buildRouteContext(args: readonly string[]): Promise<RouteContext 
   if (isStageWithId('inspect')) {
     if (process.env[REAL_STAGE_ENV] !== '1') return createStageInspectRouteContext(args);
     return createStageInspectRouteContext(args, realStageDeps());
+  }
+  if (isStageDownload) {
+    if (process.env[REAL_STAGE_ENV] !== '1') return createStageDownloadRouteContext(args);
+    return createStageDownloadRouteContext(args, realStageDeps());
   }
   if (isStageWithId('approve')) return createStageApproveRouteContext(args);
   if (isStageWithId('reject')) return createStageRejectRouteContext(args);

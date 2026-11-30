@@ -17,10 +17,12 @@ import {
 import {
   BULK_APPROVAL_STATUS,
   runStageApproveWorkflow,
+  runStageDownloadWorkflow,
   runStageInspectWorkflow,
   runStageListWorkflow,
   runStageRejectWorkflow,
   type StageApproveWorkflowRequest,
+  type StageDownloadWorkflowRequest,
   type StageInspectWorkflowRequest,
   type StageListWorkflowRequest,
   type StageRejectWorkflowRequest,
@@ -284,6 +286,15 @@ function createRecordingStageBoundary(calls: string[], readDigest?: string): Sta
         packageVersion: RECORDING_PACKAGE_VERSION
       };
     },
+    download: (stageId: string) => {
+      calls.push('stage.download');
+      return {
+        stageId,
+        packageName: RECORDING_PACKAGE_NAME,
+        packageVersion: RECORDING_PACKAGE_VERSION,
+        filename: `${RECORDING_PACKAGE_NAME}-${RECORDING_PACKAGE_VERSION}.tgz`
+      };
+    },
     readArtifactDigest: () => {
       calls.push('stage.readArtifactDigest');
       if (readDigest === undefined) {
@@ -346,7 +357,18 @@ function buildStageReport(
 ): StageResult {
   const approvalRecord = sanitizeApprovalRecord(result.approvalRecord);
   const isRealRead = executionMode === 'real-local'
-    && (operation === 'list' || operation === 'inspect');
+    && (operation === 'list' || operation === 'inspect' || operation === 'download');
+  const download = result.download === undefined
+    ? undefined
+    : {
+        packageName: redact(result.download.packageName),
+        packageVersion: redact(result.download.packageVersion),
+        filename: redact(result.download.filename),
+        ...(result.download.size === undefined ? {} : { size: result.download.size }),
+        ...(result.download.integrity === undefined ? {} : { integrity: redact(result.download.integrity) }),
+        ...(result.download.shasum === undefined ? {} : { shasum: redact(result.download.shasum) }),
+        ...(result.download.entryCount === undefined ? {} : { entryCount: result.download.entryCount })
+      };
   return {
     operation,
     state: result.state,
@@ -356,13 +378,14 @@ function buildStageReport(
     ...(result.stageId === undefined ? {} : { stageId: redact(result.stageId) }),
     ...(approvalRecord === undefined ? {} : { approvalRecord }),
     records: sanitizeRecords(result.records),
+    ...(download === undefined ? {} : { download }),
     audit: result.audit.map((step) => ({ step: step.step, detail: redact(step.detail) })),
     writeAttempts: writeAttemptCount(calls, result),
     realWrite: 'NONE',
     manualGate: 'PENDING',
     bulkApproval: BULK_APPROVAL_STATUS,
     note: isRealRead
-      ? 'real-local read-only npm Stage boundary: stage list/view ran as a real local npm process via the opt-in PTY runner; no Registry-authenticated or passkey ceremony; writes remain a manual gate through `auth challenge --`'
+      ? 'real-local read-only npm Stage boundary: stage list/view/download ran as a real local npm process via the opt-in PTY runner; no Registry-authenticated or passkey ceremony; writes remain a manual gate through `auth challenge --`'
       : 'recording-only stand-in: no real npm Stage command, Registry write, or native Stage capability; per-ID confirmation gates and digest binding preserved; injected strict boundaries are test-only'
   };
 }
@@ -429,6 +452,40 @@ export function createStageInspectRouteContext(args: readonly string[], deps: St
   }
   return {
     stageResult: buildStageReport('inspect', result, calls, resolveExecutionMode(deps)),
+    stageCalls: calls
+  };
+}
+
+export function createStageDownloadRouteContext(args: readonly string[], deps: StageEdgeDeps = {}): RouteContext {
+  const parsedResult = parseArgs(args, 'download', deps);
+  if (!parsedResult.ok) return parsedResult.context;
+  const parsed = parsedResult.parsed;
+  const override = deps.request ?? {};
+  const stageId = override.stageId ?? parsed.stageId;
+  const secretFailure = scanForSecrets([
+    ['stageId', parsed.stageId],
+    ['request.stageId', override.stageId]
+  ]);
+  if (secretFailure !== undefined) return inputFailure(deps, secretFailure);
+
+  const calls = deps.calls ?? [];
+  const stageBoundary = deps.stageBoundary ?? createRecordingStageBoundary(calls);
+  const request: StageDownloadWorkflowRequest = {
+    stageId: stageId as string,
+    boundaries: {
+      stage: stageBoundary,
+      clock: clockFrom(deps),
+      ...(override.boundaries ?? {})
+    }
+  };
+  let result: StageWorkflowResult;
+  try {
+    result = runStageDownloadWorkflow(request);
+  } catch (error) {
+    return inputFailure(deps, failure(EXIT_CODES.operationalFailure, errorDetail(error)));
+  }
+  return {
+    stageResult: buildStageReport('download', result, calls, resolveExecutionMode(deps)),
     stageCalls: calls
   };
 }
