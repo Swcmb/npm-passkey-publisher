@@ -707,3 +707,13 @@ realWrite=NONE
 - 实测：`NPM_PASSKEY_REAL_STAGE=1 node dist/cli.js download <id>` → `UNKNOWN COMMAND: download`，零下载；`stage download <id>` → 仍真实成功。
 
 其余审查结论（全部 pass）：解析器 fail-closed（单键信封、必填 name/version/filename、非 JSON→unavailable，绝不半成功）；只读无写路径；redaction 覆盖 download 各字段；stub 恒真实执行、陷阱边界不可达；未引入 `as unknown as` 等类型后门。
+
+### `npm stage approve` 复测（2026-11-30，限时 60s，如实记录）
+命令：`NPM_PASSKEY_REAL_CHALLENGE=1 NPM_PASSKEY_CHALLENGE_BROWSER=edge NPM_PASSKEY_CHALLENGE_TIMEOUT_MS=60000 node dist/cli.js auth challenge -- stage approve 81aff3ba-…`
+```
+state=BROWSER_DISPATCHED
+challenge.authUrl=https://www.npmjs.com/auth/cli/dee815d1-4201-4b17-af76-7b97be119ccd
+browser.ok=true  (dispatched to system Edge)
+npm.exitCode=124  (60s 窗口内无人完成 WebAuthn 确认，npm 轮询 doneUrl 超时)
+```
+结论不变：工具侧 observe + dispatch 正常（拿到真实 authUrl、派发到系统 Edge 成功）；唯一缺失是**人在浏览器内实时完成 passkey 确认**，这无法被自动化（KeePassXC 无程序化签名 API；伪造被规范禁止）。因此 `npm stage approve`（把 staged 的 `0.1.1` 变成对外可见版本）维持 **BLOCKED_BY_USER_AUTHORIZATION**。这是本轮唯一需要用户亲自完成的动作。
