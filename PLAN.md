@@ -372,3 +372,11 @@
 - OCR 门禁：Non-DSH local `ocr` v1.14.4 Delegation Mode，3/3 reviewable 文件审查，0 findings；证据 `.superpowers/sdd/cce/review-distribution.txt`。
 - 证据边界：`dist/` 被 `.gitignore` 忽略且被 public-hygiene 禁止模式拦截，不会进入 tracked 文件；package 保持 `private: true`，公共发布仍为用户授权阻塞；node-pty/playwright 为已声明运行时依赖。
 - Commit：`7db29bf`（本地 `phase-a/local-wiring`，尚未 push）。
+
+## PR #20 — phase-a/local-wiring → main（已推送并开 PR）
+- 分支 `phase-a/local-wiring` 已 push 到 `origin`，共 15 个提交（相对 `origin/main`）。
+- PR：https://github.com/Swcmb/npm-passkey-publisher/pull/20
+  - base `main` / head `phase-a/local-wiring`，状态 OPEN，mergeable=MERGEABLE。
+  - hosted CI `gates` 在 `ubuntu-latest` 与 `windows-latest` 运行中（run 46343380792）。
+- 本次合并内容：Phase A-1 realExec opt-in、五模块 passkey 架构、`auth passkey` CLI、batch executor 接线、Stage/Registry adapter、OIDC workflow writer、npm 分发安装体系。
+- 证据边界不变：真实 npm WebAuthn / KeePassXC passkey / Registry 读回 / Stage 生命周期 / OIDC 真实发布仍 PENDING 或用户授权阻塞，代码层不冒充已验证。
