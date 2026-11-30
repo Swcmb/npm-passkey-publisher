@@ -105,7 +105,11 @@ function fail(message) {
     let finished = false;
     const term = pty.spawn(workerData.npmPath, [...workerData.args], {
       name: 'xterm-color', cols: 80, rows: 24,
-      cwd: workerData.cwd, env: { ...workerData.env }
+      cwd: workerData.cwd, env: { ...workerData.env },
+      // Prefer the ConPTY DLL path: its teardown does not fork a console helper
+      // that calls AttachConsole, which crashes on Windows when the handle is
+      // torn down. Behaviour-neutral for a normal run.
+      useConptyDll: true
     });
     // Belt-and-braces: the main thread also bounds the wait with the same
     // timeout, but a worker-local timer guarantees the PTY child is killed

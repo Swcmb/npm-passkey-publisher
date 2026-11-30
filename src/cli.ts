@@ -15,6 +15,7 @@ import { createRealNpmPtyRunner } from './npm-pty-runner.js';
 import { challengeRunOptionsFromEnv, runRealChallenge } from './real-challenge.js';
 import { createPublishRouteContext } from './publish-edge.js';
 import { createScanRouteContext } from './scan-edge.js';
+import { createStageCliAdapter } from './stage-cli-adapter.js';
 import {
   createStageApproveRouteContext,
   createStageInspectRouteContext,
@@ -63,6 +64,7 @@ const BATCH_APPROVAL_ENV = 'NPM_PASSKEY_BATCH_APPROVAL';
 const BATCH_EXEC_ENV = 'NPM_PASSKEY_BATCH_EXEC';
 const CONFIG_PATH_ENV = 'NPM_PASSKEY_CONFIG_PATH';
 const REAL_EXEC_ENV = 'NPM_PASSKEY_REAL_EXEC';
+const REAL_STAGE_ENV = 'NPM_PASSKEY_REAL_STAGE';
 
 /** The status overview reads config through the same explicit path boundary as setup. */
 function statusConfigRead(path: string): string | undefined {
@@ -88,6 +90,22 @@ function approvalFromEnv(): unknown {
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Opt-in real read-only Stage boundary for `stage list`/`stage inspect`
+ * (behind NPM_PASSKEY_REAL_STAGE=1). `allowWrites:false` keeps every write
+ * unreachable, so even the real adapter can only read `npm stage list/view`.
+ */
+function realStageDeps(): { stageBoundary: ReturnType<typeof createStageCliAdapter>; executionMode: 'real-local' } {
+  return {
+    stageBoundary: createStageCliAdapter({
+      runner: createRealNpmPtyRunner(),
+      executionMode: 'real-local',
+      allowWrites: false
+    }),
+    executionMode: 'real-local'
+  };
 }
 
 async function buildRouteContext(args: readonly string[]): Promise<RouteContext | undefined> {
@@ -181,8 +199,14 @@ async function buildRouteContext(args: readonly string[]): Promise<RouteContext 
   if (isScan) return createScanRouteContext(args);
   if (isBatchPlan) return createBatchPlanRouteContext(args);
   if (isPublish) return createPublishRouteContext(args);
-  if (isStageList) return createStageListRouteContext(args);
-  if (isStageWithId('inspect')) return createStageInspectRouteContext(args);
+  if (isStageList) {
+    if (process.env[REAL_STAGE_ENV] !== '1') return createStageListRouteContext(args);
+    return createStageListRouteContext(args, realStageDeps());
+  }
+  if (isStageWithId('inspect')) {
+    if (process.env[REAL_STAGE_ENV] !== '1') return createStageInspectRouteContext(args);
+    return createStageInspectRouteContext(args, realStageDeps());
+  }
   if (isStageWithId('approve')) return createStageApproveRouteContext(args);
   if (isStageWithId('reject')) return createStageRejectRouteContext(args);
   if (isTrustList) return createTrustListRouteContext(args);

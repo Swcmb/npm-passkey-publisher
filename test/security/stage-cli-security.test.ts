@@ -221,8 +221,16 @@ test('security: the stage edge and routes expose no process, network, or write-s
   for (const command of COMMANDS) {
     if (!command.name.startsWith('stage ')) continue;
     assert.equal(command.status, 'available', command.name);
+    // The opt-in REAL_STAGE read path is explicitly read-only and never a write;
+    // approve/reject keep describing a trapping boundary. No stage command may
+    // advertise a real Registry/Stage write.
     assert.doesNotMatch(command.effects, /real (npm|Registry) write/i, command.name);
-    assert.doesNotMatch(command.effects, /native (npm|Stage) command/i, command.name);
+    assert.doesNotMatch(command.effects, /real Stage write|native Stage write/i, command.name);
+    if (command.name === 'stage list' || command.name === 'stage inspect') {
+      assert.match(command.effects, /read-only/i, command.name);
+      assert.match(command.effects, /NPM_PASSKEY_REAL_STAGE=1/, command.name);
+      assert.match(command.effects, /writes stay a manual gate/i, command.name);
+    }
   }
   for (const id of ['npm-stage-list', 'npm-stage-inspect', 'npm-stage-approve', 'npm-stage-reject']) {
     const entry = NPM_COMMAND_CATALOG.find((candidate) => candidate.id === id);

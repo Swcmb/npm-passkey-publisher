@@ -107,6 +107,7 @@ test/contract/browser-system-port.test.ts
 test/contract/challenge-router.test.ts
 test/contract/cli-help.test.ts
 test/contract/cli-real-exec.test.ts
+test/contract/cli-real-stage.test.ts
 test/contract/command-coverage.test.ts
 test/contract/docs-truth.test.ts
 test/contract/distribution.test.ts
@@ -161,6 +162,7 @@ test/fixtures/scan-sample/README.md
 test/fixtures/scan-sample/package.json
 test/fixtures/scheduler-plan.ts
 test/integration/cli-real-exec.integration.test.ts
+test/integration/cli-real-stage.integration.test.ts
 test/integration/doctor-probes.integration.test.ts
 test/integration/doctor.integration.test.ts
 test/integration/keepass-real.integration.test.ts

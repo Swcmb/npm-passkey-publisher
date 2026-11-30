@@ -84,6 +84,15 @@ export interface StageEdgeDeps {
   calls?: string[];
   /** Deterministic clock override for the in-memory candidate freeze. */
   now?: () => Date;
+  /**
+   * Explicit, opt-in real read-only Stage boundary for `list`/`inspect` only.
+   * When supplied (behind NPM_PASSKEY_REAL_STAGE=1), the read workflows use it
+   * instead of the recording stand-in. It is ignored by approve/reject, which
+   * stay recording-only + trapping so no real write is ever reachable here.
+   */
+  stageBoundary?: StageBoundary;
+  /** Evidence label for the `list`/`inspect` report; defaults to 'recording'. */
+  executionMode?: 'recording' | 'real-local';
 }
 
 function failure(exitCode: number, detail: string): EdgeFailure {
@@ -98,6 +107,16 @@ function clockFrom(deps: StageEdgeDeps): StageWorkflowClock {
   return deps.now === undefined
     ? { now: () => new Date('2026-01-01T00:00:00.000Z') }
     : { now: deps.now };
+}
+
+/**
+ * A supplied real read boundary implies real-local evidence unless a caller
+ * explicitly labels it 'recording' (used only by hermetic tests that inject a
+ * strict fake). This keeps the rendered evidence honest by default.
+ */
+function resolveExecutionMode(deps: StageEdgeDeps): 'recording' | 'real-local' {
+  if (deps.executionMode !== undefined) return deps.executionMode;
+  return deps.stageBoundary === undefined ? 'recording' : 'real-local';
 }
 
 function inputFailure(deps: StageEdgeDeps, problem: EdgeFailure): RouteContext {
@@ -322,14 +341,18 @@ function writeAttemptCount(calls: readonly string[], result: StageWorkflowResult
 function buildStageReport(
   operation: StageOperation,
   result: StageWorkflowResult,
-  calls: readonly string[]
+  calls: readonly string[],
+  executionMode: 'recording' | 'real-local' = 'recording'
 ): StageResult {
   const approvalRecord = sanitizeApprovalRecord(result.approvalRecord);
+  const isRealRead = executionMode === 'real-local'
+    && (operation === 'list' || operation === 'inspect');
   return {
     operation,
     state: result.state,
     exitCode: result.exitCode,
     message: result.message,
+    executionMode,
     ...(result.stageId === undefined ? {} : { stageId: redact(result.stageId) }),
     ...(approvalRecord === undefined ? {} : { approvalRecord }),
     records: sanitizeRecords(result.records),
@@ -338,7 +361,9 @@ function buildStageReport(
     realWrite: 'NONE',
     manualGate: 'PENDING',
     bulkApproval: BULK_APPROVAL_STATUS,
-    note: 'recording-only stand-in: no real npm Stage command, Registry write, or native Stage capability; per-ID confirmation gates and digest binding preserved; injected strict boundaries are test-only'
+    note: isRealRead
+      ? 'real-local read-only npm Stage boundary: stage list/view ran as a real local npm process via the opt-in PTY runner; no Registry-authenticated or passkey ceremony; writes remain a manual gate through `auth challenge --`'
+      : 'recording-only stand-in: no real npm Stage command, Registry write, or native Stage capability; per-ID confirmation gates and digest binding preserved; injected strict boundaries are test-only'
   };
 }
 
@@ -353,10 +378,11 @@ export function createStageListRouteContext(args: readonly string[], deps: Stage
   if (secretFailure !== undefined) return inputFailure(deps, secretFailure);
 
   const calls = deps.calls ?? [];
+  const stageBoundary = deps.stageBoundary ?? createRecordingStageBoundary(calls);
   const request: StageListWorkflowRequest = {
     ...(override.listRequest === undefined ? {} : { listRequest: override.listRequest }),
     boundaries: {
-      stage: createRecordingStageBoundary(calls),
+      stage: stageBoundary,
       clock: clockFrom(deps),
       ...(override.boundaries ?? {})
     }
@@ -367,7 +393,10 @@ export function createStageListRouteContext(args: readonly string[], deps: Stage
   } catch (error) {
     return inputFailure(deps, failure(EXIT_CODES.operationalFailure, errorDetail(error)));
   }
-  return { stageResult: buildStageReport('list', result, calls), stageCalls: calls };
+  return {
+    stageResult: buildStageReport('list', result, calls, resolveExecutionMode(deps)),
+    stageCalls: calls
+  };
 }
 
 export function createStageInspectRouteContext(args: readonly string[], deps: StageEdgeDeps = {}): RouteContext {
@@ -383,10 +412,11 @@ export function createStageInspectRouteContext(args: readonly string[], deps: St
   if (secretFailure !== undefined) return inputFailure(deps, secretFailure);
 
   const calls = deps.calls ?? [];
+  const stageBoundary = deps.stageBoundary ?? createRecordingStageBoundary(calls);
   const request: StageInspectWorkflowRequest = {
     stageId: stageId as string,
     boundaries: {
-      stage: createRecordingStageBoundary(calls),
+      stage: stageBoundary,
       clock: clockFrom(deps),
       ...(override.boundaries ?? {})
     }
@@ -397,7 +427,10 @@ export function createStageInspectRouteContext(args: readonly string[], deps: St
   } catch (error) {
     return inputFailure(deps, failure(EXIT_CODES.operationalFailure, errorDetail(error)));
   }
-  return { stageResult: buildStageReport('inspect', result, calls), stageCalls: calls };
+  return {
+    stageResult: buildStageReport('inspect', result, calls, resolveExecutionMode(deps)),
+    stageCalls: calls
+  };
 }
 
 export function createStageApproveRouteContext(args: readonly string[], deps: StageEdgeDeps = {}): RouteContext {
