@@ -1,6 +1,6 @@
 # Phase gates — npm-passkey-publisher
 
-> Review snapshot: 2026-11-29. Repository: [Swcmb/npm-passkey-publisher](https://github.com/Swcmb/npm-passkey-publisher), public default branch: `main`.
+> Review snapshot: 2026-11-30. Repository: [Swcmb/npm-passkey-publisher](https://github.com/Swcmb/npm-passkey-publisher), public default branch: `main`.
 >
 > This document describes implementation evidence in the repository, not the intended product interface. A local or contract gate cannot satisfy a real-service gate.
 
@@ -14,19 +14,19 @@
 | `PENDING` | Required evidence has not been collected. It is not a pass. |
 | `BLOCKED` | A prerequisite is absent; dependent capability must remain disabled. |
 
-The reference environment recorded in README is Windows 11 x64, Node.js v24.22.2, and npm 11.19.1. A real local KeePassXC CLI keyfile-only read against an isolated KDBX is integration-tested; the password-bearing unlock path remains BLOCKED/out of scope. Browser WebAuthn, Playwright, live npm authentication, Registry writes, and OIDC execution remain unverified/PENDING.
+The reference environment recorded in README is Windows 11 x64, Node.js v24.22.2, and npm 11.19.1. Since the previous snapshot several real-service gates were promoted from PENDING to `real` (see the overall status table and per-phase sections): a real npm Web OTP challenge completed end to end through `auth challenge --` with a human KeePassXC passkey; a real Stage publish/approve round-trip with Registry read-back; a real npm Trusted Publisher creation; and a GitHub-hosted OIDC stage publish. Still not evidenced: password-bearing KeePassXC unlock, unattended passkey automation, a programmatic (non-interactive) Registry write adapter in the public CLI, batch write reconciliation, and macOS.
 
 ## Overall status
 
 | Phase | Scope | Local / contract status | Real-service status |
 | --- | --- | --- | --- |
 | 1 | Environment Inspector | Implemented and contract-tested; opt-in bounded local version probes are Integration-tested on the reference Windows host (`P1-doctor-probe-local` PASS) | PENDING: real npm identity/challenge evidence and compatibility evidence |
-| 2 | Headless WebAuthn PoC | Validation bridge contracts exist; automation disabled | BLOCKED / PENDING: real npm WebAuthn ceremony |
-| 3 | npm Auth Broker | Provider inventory, fail-closed routing, injected adapter contracts | PENDING: real KeePassXC, npm process and interactive challenge |
-| 4 | Command Catalog + Batch Engine | Catalog, manifest planner, durable local scheduler state, reconciliation contracts | PENDING: actual operation executor and Registry reconciliation |
-| 5 | First Publish + Stage | Preflight and frozen-candidate workflows with trapping boundaries | PENDING: placeholder/no-repack evidence and real Stage write/read-back |
-| 6 | OIDC Trust Manager | Trust workflow contracts and static OIDC template validation | PENDING: real npm Trust configuration and GitHub-hosted OIDC Stage run |
-| 7 | Coverage + Hardening | CLI command registry, help, status/verify and documentation truth tests | PENDING: end-to-end service coverage, automated CI and installable release |
+| 2 | Headless WebAuthn PoC | Validation bridge contracts exist; automation disabled | `real` for the assertion path: a real system-Edge WebAuthn ECDSA P-256 assertion is produced and crypto-verified (offline RP page). Real npm `authUrl`-driven automation still PENDING (frozen; see Phase 3) |
+| 3 | npm Auth Broker | Provider inventory, fail-closed routing, injected adapter contracts | `real` for the tool's own `auth challenge --` route: real ConPTY → real npm Web OTP `authUrl` → system-Edge dispatch → **human** KeePassXC passkey → npm `doneUrl` poll. Unattended passkey automation remains BLOCKED (project red line) |
+| 4 | Command Catalog + Batch Engine | Catalog, manifest planner, durable local scheduler state, reconciliation contracts; bounded read-only executor | `real` for read-only cataloged shapes (`NPM_PASSKEY_BATCH_EXEC=1` + real PTY). PENDING: authenticated/Registry-write reconciliation |
+| 5 | First Publish + Stage | Preflight and frozen-candidate workflows with trapping boundaries | `real` for the manual route: real Stage publish + passkey-approved approve with Registry read-back (`0.1.1` public, byte-identical integrity). PENDING: non-interactive write adapter wired into the default public CLI |
+| 6 | OIDC Trust Manager | Trust workflow contracts and static OIDC template validation (9 checks incl. `yamlSafety`) | `real`: Trusted Publisher created via `auth challenge -- trust github …`; GitHub-hosted OIDC stage publish run `46377122358` all 7 steps success, signed provenance, staged `0.1.1` read back. PENDING: Trust revoke cleanup |
+| 7 | Coverage + Hardening | CLI command registry, help, status/verify and documentation truth tests | PARTIAL: real CI runs the 11-gate chain green on both OSes (run `46394519117`); installable bin verified locally. PENDING: real-service CI gates, macOS, independent whole-repo review |
 
 ## Phase 1 — Environment Inspector
 
@@ -54,21 +54,21 @@ The recorded doctor performance figures are measurements from an offline local r
 
 ## Phase 2 — Headless WebAuthn PoC
 
-**Status: contract-only; automated Passkey use is disabled. Real gate is PENDING.**
+**Status: assertion path is `real` (offline RP page); automated npm passkey use stays disabled. Real npm-origin automation gate is PENDING.**
 
 Implemented:
 
 - WebAuthn request and credential metadata validation.
 - RP ID, Origin, challenge and credential identity checks in deterministic contracts.
 - A fail-closed bridge contract with a PENDING real-gate result.
+- A real system-installed Edge/Chrome factory (`src/webauthn-playwright-real.ts`) whose Playwright Credentials virtual authenticator produces a real `navigator.credentials.get()` ECDSA P-256 assertion, crypto-verified against the seeded SPKI key (Integration-tested on Edge 158).
 
 Missing:
 
-- Playwright runtime dependency and actual browser launcher.
-- Browser Virtual Authenticator or an equivalent supported signing adapter.
-- Real npm challenge acquisition and completion.
-- Verification against a disposable npm test account and an isolated KeePassXC database.
-- Evidence of browser-context and temporary-state cleanup.
+- A real npm `authUrl` driving the *automated* ceremony (the passing test fakes the RP page via `page.route()`).
+- Wiring the automated ceremony into the public CLI (currently only the human `auth challenge --` route touches a real challenge).
+- Verification against a disposable npm test account using this automated path.
+- Evidence of browser-context and temporary-state cleanup in a live run.
 
 **Required real exit evidence:**
 
@@ -86,23 +86,20 @@ A mock assertion or contract test cannot pass this gate.
 
 ## Phase 3 — npm Auth Broker
 
-**Status: architecture and contracts present; native authentication path is PENDING.**
+**Status: the tool's own `auth challenge --` route is `real` (human passkey); unattended automation is BLOCKED by design.**
 
 Implemented:
 
 - Static provider inventory for Passkey, TOTP, Session, Password, Manual and OIDC.
-- Local challenge-classifier and routing self-test.
-- Fail-closed behavior for unknown and unsupported challenge types.
-- Injectable KeePassXC adapter contract.
-- Versioned npm command catalog and recording process-runner boundary.
+- Local challenge-classifier and routing self-test; fail-closed for unknown/unsupported challenge types.
+- Injectable KeePassXC adapter contract plus keyfile-only real CLI/KDBX read.
+- A real npm process boundary: a worker-owned PTY/ConPTY runner (TTY, argv-array/no-shell, env allowlist, timeout/kill, redaction).
+- A real `auth challenge --` route: real npm Web OTP `authUrl` → system-Edge dispatch → **human** KeePassXC passkey → npm polls its own `doneUrl`. Verified end to end on 2026-11-30 (Stage publish/approve and Trusted-Publisher create).
 
 Missing:
 
-- Password-bearing KDBX unlock through a secure stdin/prompt path (keyfile-only local CLI/KDBX read is integration-tested; the password path is BLOCKED/out of scope for Task 6).
-- Real credential retrieval through an explicit supported integration path.
-- Native npm process creation with TTY/PTY or ConPTY preservation.
-- npm browser launcher integration and actual interactive challenge handling.
-- Verified provider execution and session lifecycle management.
+- Password-bearing KDBX unlock through a secure stdin/prompt path (keyfile-only read is integration-tested; the password path is BLOCKED/out of scope).
+- Unattended passkey automation (frozen: automating the KeePassXC confirmation window weakens human confirmation, so it needs a threat model, an authorization model and a default-off `weakensHumanConfirmation` spec before any code).
 
 **Required exit evidence:** a real local KeePassXC test and a real npm authentication flow using the measured npm version. Record provider-specific evidence independently; one provider passing does not validate the others.
 
@@ -110,7 +107,7 @@ Missing:
 
 ## Phase 4 — Command Catalog + Batch Engine
 
-**Status: planner and durable local state are implemented; real operation execution is PENDING.**
+**Status: planner and durable local state implemented; bounded read-only executor is `real` on cataloged shapes; authenticated write execution is PENDING.**
 
 Implemented:
 
@@ -120,13 +117,14 @@ Implemented:
 - Durable scheduler state and local run records.
 - Resume/reconciliation logic that refuses blind retry when the Registry result is unknown.
 - Cancellation that marks queued work skipped without claiming remote rollback.
+- A bounded executor (`src/batch-executor.ts`, `NPM_PASSKEY_BATCH_EXEC=1`) that runs only cataloged **read-only** shapes via the recording or real-local PTY runner.
 
 Current boundary:
 
-- batch run on the public CLI creates a local run record.
-- Actual scheduler operation execution remains unavailable from the public CLI.
-- Registry reconciliation depends on an injected boundary; no live Registry read-back is connected.
-- The managed npm execution catalog has three supported contract-tested shapes; it has not run a real npm process through the public CLI.
+- batch run on the public CLI creates a local run record; `NPM_PASSKEY_BATCH_EXEC=1` executes only read-only shapes, with `writes=0` / `manualGate=PENDING`.
+- Actual authenticated operation execution is not reachable from the public CLI.
+- Registry reconciliation depends on an injected boundary; no live authenticated Registry read-back is connected for batch.
+- The managed npm execution catalog has three supported contract-tested shapes.
 
 **Required exit evidence:** an isolated test executor, a real read-only npm operation, a restart/reconciliation test, and one separately authorized idempotent or safely repeatable operation. Destructive operations require their own approval path.
 
@@ -134,7 +132,7 @@ Current boundary:
 
 ## Phase 5 — First Publish + Stage
 
-**Status: pure workflow logic and safety gates are contract-tested; Registry writes are trapped.**
+**Status: safety gates are contract-tested; the manual write route is `real` (Stage publish + passkey-approved approve with Registry read-back); a non-interactive public-CLI write adapter is PENDING.**
 
 Implemented:
 
@@ -144,14 +142,15 @@ Implemented:
 - Approval summary and destructive-action confirmation model.
 - Explicit UNKNOWN_OUTCOME and POSTCONDITION_MISMATCH handling.
 - Recording/trapping public CLI boundaries.
+- Real read paths behind `NPM_PASSKEY_REAL_STAGE=1` (`stage list/inspect/download --json`).
+- A programmatic `src/stage-cli-adapter.ts` implementing real `npm stage publish/approve/reject` + `npm view` over the PTY runner, behind `allowWrites` + a disposable-package allowlist (reached in practice through `auth challenge --`).
+- **REAL_SERVICE_VERIFIED (2026-11-30):** `auth challenge -- stage publish` wrote a real `0.0.0-stage` placeholder; `auth challenge -- stage approve 81aff3ba-…` published `0.1.1`; an independent `npm view` read-back matched `version=0.1.1`, `dist-tags={latest:0.1.1}` and byte-identical tarball `integrity`/`shasum`.
 
 Missing:
 
-- A native npm pack/publish/Stage execution adapter.
-- Official-source evidence for first-Stage placeholder consequences for the selected npm version.
-- Proof of no-repack / byte identity for the real npm workflow.
-- Real Registry read-back and tarball digest comparison.
-- A disposable package lifecycle test from preflight through final verification.
+- A non-interactive Registry write adapter wired into the **default** public CLI (writes currently only reach the Registry through the interactive `auth challenge --` gate).
+- Proof of no-repack / byte identity documented against the current npm version as a repeatable test.
+- A disposable-package lifecycle test driven by a programmatic adapter from preflight through final verification.
 
 **Required real exit evidence:** first establish current official behavior and no-repack semantics; then execute a separately authorized Stage publish to a disposable package, read the result back from the Registry, and compare the observed artifact digest.
 
@@ -161,24 +160,26 @@ Direct-first publishing remains a separate opt-in gate and is not required for t
 
 ## Phase 6 — OIDC Trust Manager
 
-**Status: workflow and Trust policies are contract-tested; real Trust mutation and OIDC execution are PENDING.**
+**Status: Trusted Publisher creation and a GitHub-hosted OIDC stage publish are `real` (driven through `auth challenge --` and a real runner); programmatic Trust mutation/revoke is PENDING.**
 
 Implemented:
 
 - Conservative Trust conflict handling.
-- Stage-only workflow policy; --allow-publish is not generated by default.
+- Stage-only workflow policy; `--allow-publish` is not generated by default.
 - Destructive Trust action confirmation model.
-- GitHub Actions YAML string generation.
-- Static least-privilege permission checks.
+- GitHub Actions YAML string generation with **9** static policy checks (structure, runner, permissions, actions, secrets, publishStep, persistentToken, `yamlSafety`, sentinel).
+- A bounded writer that persists the checked template to a single safe `.github/workflows/*.yml` path.
+
+Real evidence (2026-11-30):
+
+- A Trusted Publisher was created by this tool's own `auth challenge -- trust github …` (`state=COMPLETED`, npm returned `Trust configuration created successfully`, id `fd179543-dcfc-496e-843c-d56d7998105b`).
+- Run `46377122358` on the GitHub-hosted runner completed with all 7 steps `success` through native npm OIDC (no `NPM_TOKEN`); provenance was signed and published to the sigstore transparency log; `npm-passkey-publisher-test@0.1.1` was staged (`81aff3ba-…`) and read back by this tool. Two platform facts, not defects: provenance needs a **public** source repo, and `stage publish` only stages (a passkey approve is still required).
+- A real run also exposed a `yamlSafety` defect (a second `": "` in an unquoted step name made the file unparseable) that is now a fail-closed static check.
 
 Missing:
 
-- Native npm Trust discovery and mutation.
-- A workflow generator that writes to a user-selected repository path.
-- Validation of the written workflow in the target repository.
-- Real GitHub-hosted runner OIDC identity exchange.
-- Real Stage publish and Registry postcondition verification.
-- A tested operational policy for Trust configuration limits and deadlines.
+- Programmatic npm Trust discovery and mutation (creation is real; discovery/revoke are not wired).
+- `trust revoke` cleanup for disposable packages.
 
 **Required real exit evidence:** a disposable npm package, a matching GitHub repository/workflow, explicit Trust setup, a GitHub-hosted Stage-only run, and Registry read-back proving the expected Stage exists.
 
@@ -186,32 +187,32 @@ Missing:
 
 ## Phase 7 — Coverage + Hardening
 
-**Status: local CLI surface and contract coverage are present; production readiness is not met.**
+**Status: local CLI surface and contract coverage are present; CI runs green on both OSes; production readiness is not met.**
 
 Implemented:
 
 - Command registry and generated help.
 - Local setup, config validation, doctor, status, scan and manifest planning.
-- Recording workflows for publish, Stage, Trust and workflow generation.
+- Recording workflows for publish, Stage, Trust and workflow generation; real read paths and a programmatic Stage write adapter behind opt-ins.
 - A versioned native npm argument catalog.
 - Contract, unit, integration, security, WebAuthn-contract and end-to-end test suites.
 - README/help synchronization test.
 - Public tracked-file allowlist test and public-hygiene checks.
+- A real CI workflow (`.github/workflows/ci.yml`) running the 11-gate chain on `ubuntu-latest` and `windows-latest`.
 
 Current catalog truth:
 
 - 47 visible CLI command shapes are documented in README and compared with generated help.
-- The visible command registry includes available, planned and unsupported shapes; availability describes only the declared local/recording boundary.
-- The managed npm execution catalog declares 23 entries with 24 exact shapes: three entries are supported for contract execution and 20 are unsupported (the trust apply entry declares two concrete shapes).
+- The visible command registry includes available, planned and unsupported shapes; availability describes only the declared local/recording (or opt-in real) boundary.
+- The managed npm execution catalog declares 23 entries / 24 exact shapes: three supported for contract execution and 20 unsupported (the trust apply entry declares two concrete shapes).
 - Hidden aliases are intentionally omitted from canonical help.
-- No public command currently performs a real authenticated npm Registry write.
+- No **default** public command performs a real authenticated npm Registry write; the opt-in `auth challenge --` gate is the only Registry write route.
 
 Additional missing release gates:
 
 - Extend the existing Linux/Windows CI workflow with real-service gates; the current workflow runs only the local gate.
-- Add a package bin entry and define whether/when the package becomes publishable; package.json currently has private: true.
-- Add an installation/upgrade/release test.
-- Run real integration coverage on supported OS and tool versions.
+- Decide and record a version/release policy; packaging (`bin`/`files`/`build`/`prepack`/`tsconfig.build.json`) is already wired and verified, and `package.json` stays `private: true` pending user-authorized public release.
+- Run real integration coverage on supported OS and tool versions (macOS unmeasured).
 - Complete a whole-repository independent review after the current command-coverage work.
 
 **Failure behavior:** keep unsupported shapes explicitly unsupported. Do not release or advertise a capability that depends on a pending real-service gate.
@@ -225,11 +226,12 @@ Additional missing release gates:
 | Public file boundary | Allowlist enumerates tracked files and has a self-check | npm run test:unit |
 | License | GPL-3.0-or-later and source-header check exist | npm run check:license |
 | Public hygiene | Forbidden paths/patterns checked against tracked files | npm run check:public-hygiene |
-| CI | Not configured in the current tree | Add and pass GitHub Actions PR workflows |
-| Installable CLI | Not configured (private: true, no bin) | Packaging and installation tests |
-| Real npm/Passkey/KeePassXC | PENDING | User-authorized disposable integration tests |
-| Real Registry Stage/Trust | PENDING | Read/write plus postcondition evidence |
-| OIDC | PENDING | GitHub-hosted Stage-only OIDC run |
+| CI | **Configured and green**: `.github/workflows/ci.yml` runs the 11-gate chain on `ubuntu-latest` + `windows-latest` | Run `46394519117` (commit `3fde595`) success on both OS legs |
+| Installable CLI | Configured: `bin`=`./dist/cli.js`, `files`, `build`/`prepack`; `npm pack`/local/global install produce a runnable bin | Packaging and installation tests (manual verification recorded) |
+| Real npm/Passkey/KeePassXC | `real` for the human `auth challenge --` route (real Web OTP + human KeePassXC passkey); password-bearing KDBX and unattended automation still PENDING/BLOCKED | User-authorized disposable integration tests |
+| Real Registry Stage/Trust | `real` for the manual route: Stage publish/approve with Registry read-back; Trusted Publisher creation | Read/write plus postcondition evidence (2026-11-30) |
+| OIDC | `real`: GitHub-hosted OIDC stage publish, run `46377122358` all 7 steps success | Hosted Stage-only OIDC run |
+| Cross-platform path building | `real`: `browserCandidates` builds for the target platform, not the host (unit regression, host-independent) | `3fde595` + green CI run `46394519117` on both OSes |
 
 ## Verification commands
 
