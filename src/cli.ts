@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -258,7 +259,7 @@ export async function runCli(args: readonly string[], sinks: CliSinks = defaultS
   }
 }
 
-const invokedDirectly = process.argv[1]?.endsWith('cli.ts') ?? false;
+const invokedDirectly = /cli\.(?:ts|js)$/.test(process.argv[1] ?? '');
 if (invokedDirectly) {
   void (async (): Promise<void> => {
     process.exitCode = await runCli(process.argv.slice(2));

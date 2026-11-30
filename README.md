@@ -20,8 +20,8 @@ npm-passkey-publisher is an experimental local-first project for safer npm authe
 | Batch | Manifest planning, durable local records, reconciliation reports | Local/contract; no real operation executor |
 | Publish and Stage | Frozen-candidate workflow and approval gates | Recording/trapping boundaries; zero Registry writes |
 | Trusted Publisher | Conservative Trust workflow and stage-only policy | Recording/trapping boundaries; zero Trust mutations |
-| GitHub OIDC | Least-privilege workflow YAML generator | Static/local only; no workflow file write or OIDC run |
-| Distribution | Repository development scripts | No installable npm CLI package yet |
+| GitHub OIDC | Least-privilege workflow YAML generator | Static/local; bounded opt-in file write; no OIDC run |
+| Distribution | `bin` + `files` + `build`/`prepack` wiring and a build tsconfig | `npm pack`/local/global install verified; package stays `private` pending user-authorized public release |
 
 The distinction between **available**, **contract-tested**, and **real-service verified** is intentional. A command marked available means its documented local or recording boundary is wired; it does not mean its external service integration is production-ready.
 
@@ -63,7 +63,14 @@ Other operating systems and versions remain unverified. A real KeePassXC CLI key
     npm run cli -- auth list
     npm run cli -- auth test
 
-The repository does not currently define a package bin entry and package.json has private: true. Therefore the supported invocation is npm run cli -- ... from a checkout; npm-passkey is not yet an installable global command.
+The repository defines an npm package `bin` entry `npm-passkey-publisher` that points at the built `dist/cli.js`. `package.json` remains `private: true`, so a public release is still a user-authorized gate, but the package is otherwise installable from a packed tarball:
+
+    npm run build            # tsc -p tsconfig.build.json  -> dist/
+    npm pack                 # prepack runs the build, then packs dist/ + README + LICENSE
+    npm install -g ./npm-passkey-publisher-0.0.0.tgz
+    npm-passkey-publisher --help
+
+From a checkout you can still run `npm run cli -- ...`. Build output (`dist/`) is git-ignored and excluded from the public-file allowlist.
 
 The `doctor` command is offline by default and spawns no process. Add `"probeMode": "local"` to the validated config to opt into bounded version probes of node, npm, KeePassXC CLI, chrome, and git. The no-argument `status` overview also uses `createDoctorInputs(config)`, so opt-in `probeMode: 'local'` affects `status` as well as `doctor`. Each probe uses `execFileSync` with a 5-second timeout and no `shell` option (on Windows the npm probe invokes the fixed `cmd.exe /c npm --version` form); it records `source=<command>; observedAt=<ISO>` evidence, never reads credentials, and never calls the network. A failed probe (for example `chrome --version` on Windows) is reported as `NOT_CONFIGURED` with `probeFailed: true`. These checks are local-process evidence only, not real-service verification.
 
@@ -248,7 +255,7 @@ The next development work should be ordered by dependency and risk, rather than 
 | P0 | Batch operation executor | Opt-in `NPM_PASSKEY_BATCH_EXEC=1` now drives a bounded executor for cataloged read-only shapes (recording or real-local PTY runner); no authenticated/Registry write queue is executed | Restart/resume test with an isolated Registry adapter and no blind retry; never fabricate authenticated writes |
 | P1 | Real npm Stage and Trusted Publisher lifecycle | Stage/Trust CLI workflows remain recording-only; a programmatic `stage-cli-adapter` now maps real `npm stage`/`npm view` commands behind explicit write opt-ins and a disposable-package allowlist, but is not wired into the public CLI | Live disposable-package Stage lifecycle and npm Trust discovery/mutation evidence via the opt-in adapter |
 | P1 | OIDC workflow file installation and end-to-end run | A bounded writer now persists the checked template to a safe `.github/workflows/*.yml` path behind an explicit `NPM_PASSKEY_WORKFLOW_WRITE=1` + `NPM_PASSKEY_WORKFLOW_PATH` opt-in (no-overwrite default, re-check before write); no Actions run is performed | Validate the written workflow in CI, then run a GitHub-hosted Stage-only OIDC test |
-| P1 | Installable CLI distribution | package.json is private and has no bin entry | Add a safe package entrypoint, packaging tests, npm pack verification, and a release plan |
+| P1 | Installable CLI distribution | `bin`/`files`/`build`/`prepack` + `tsconfig.build.json` wired; `npm pack`, local install and global install verified with a runnable `npm-passkey-publisher` bin; package stays `private` pending user-authorized public release | Define a version/release policy and publish only after real gates pass |
 | P1 | CI with real-service gates | `.github/workflows/ci.yml` runs the full local gate on Linux/Windows; no real Registry/OIDC gate is wired | Add opt-in real npm Registry/OIDC gate jobs to the existing CI workflow |
 | P2 | Remaining npm command families | Most package/profile/token/team/organization shapes are unsupported | Add each operation only with versioned upstream evidence, risk classification and contract + real tests |
 | P2 | Cross-platform support | Linux and Windows are covered by the CI full gate; macOS is still unmeasured | Add macOS matrix with real KeePassXC and browser coverage |

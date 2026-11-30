@@ -104,6 +104,7 @@ test/contract/cli-help.test.ts
 test/contract/cli-real-exec.test.ts
 test/contract/command-coverage.test.ts
 test/contract/docs-truth.test.ts
+test/contract/distribution.test.ts
 test/contract/doctor-probe-boundary.test.ts
 test/contract/exec-contract.test.ts
 test/contract/keepass-adapter.test.ts
@@ -229,4 +230,5 @@ test/unit/webauthn-headless-poc.test.ts
 test/webauthn-contract/webauthn-bridge.test.ts
 test/webauthn-contract/webauthn-gate.test.ts
 test/webauthn-contract/webauthn-validation.test.ts
+tsconfig.build.json
 tsconfig.json
