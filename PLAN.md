@@ -382,3 +382,43 @@
 - 证据边界不变：真实 npm WebAuthn / KeePassXC passkey / Registry 读回 / Stage 生命周期 / OIDC 真实发布仍 PENDING 或用户授权阻塞，代码层不冒充已验证。
 - hosted CI run 46343453143：`gates (ubuntu-latest)` pass 1m2s、`gates (windows-latest)` pass 1m21s，两 OS 全绿。
 - **已合并**：PR #20 MERGED @ `b5d340b`（merge commit），远程分支 `phase-a/local-wiring` 已删除，仓库仅保留 `main`。
+
+## Phase C — 真实 passkey 发布端到端验收（REAL_SERVICE_VERIFIED，2026-11-30）
+
+首个真实 passkey 门控发布。发布对象：`dsh-session-json-exporter@1.0.0`（来自 https://github.com/Swcmb/dsh-session-json-exporter），账号 `ianwusb`。
+
+### 前置真实值（全部对活服务核实，非假设）
+- `npm whoami` → `ianwusb`；`npm profile get` → `tfa.mode = auth-and-writes`（由用户从 `auth-only` 改为 `auth-and-writes`）。
+- 隔离库 `.workbuddy/passkey-test/test-passkey.kdbx`（keyfile-only，git-ignored）+ `test-db.keyfile`。
+- passkey 条目：分组 `KeePassXC-Browser Passkeys` / 标题 `npm（通行密钥）`，UUID `b21d4651-8a92-47b2-8ff8-03857cc95c48`。
+- 条目属性 `KPEX_PASSKEY_RELYING_PARTY` = `www.npmjs.com`。
+- 浏览器：系统 **Edge**，已与 KeePassXC-Browser 配对。
+
+### 代码缺陷修复（commit `4a23fd9`）
+- 契约常量原为 `rpId: 'npmjs.com'`（可注册域），真实 passkey 携带的是有效主机 `www.npmjs.com`，导致所有真实断言在 `rp-id-mismatch` 处 fail-closed。
+- 改为 `www.npmjs.com`：`WEBAUTHN_CONTRACT`、`WEBAUTHN_EXPECTED`、auth self-test 观测值；contract/unit/security/integration/webauthn-contract 全套同步。
+- `NPM_LAUNCHER_ALLOWED_ORIGINS` 原本已是 `https://www.npmjs.com` + `https://registry.npmjs.org`，无需改动。
+- 全量 11-gate PASS（unit 419 / contract 271 / integration 31 / security 204 / webauthn-contract 9 / phase-gates 4 / e2e 47）。
+
+### 端到端真实执行记录
+| 阶段 | 观测 |
+| --- | --- |
+| `npm stage publish --tag latest --access public` | stage id `bded0105-7ce8-41cd-8174-20a5b0798f6e`，shasum `341690537cc40b5cb477535bccb94d6f7846a567`，access `public`；**此步未触发挑战** |
+| stage 期间 Registry | 暴露占位版 `0.0.0-stage`，`latest` 指向它——**不是**目标版本 |
+| `npm stage approve <id>`（管道，无 TTY） | `EOTP`，`authUrl`/`doneUrl` 被打码为 `***`，立即抛错 |
+| `npm stage approve <id>`（真实 ConPTY） | 打印完整挑战 `https://www.npmjs.com/auth/cli/7ef0adb4-1a2a-4cd8-b39c-19c5b056224d`，阻塞在 `Press ENTER to open in the browser...` |
+| 浏览器 | 系统 Edge 打开 authUrl → KeePassXC-Browser 弹窗 → 用户在桌面端确认 passkey |
+| 结果 | `Staged package bded0105-... approved and published successfully.` exit 0 |
+| Registry 读回 | `version=1.0.0`、`dist-tags={"latest":"1.0.0"}`、`integrity=sha512-lMwuhBok4FheZ83InxsgEGBnJ5LEGmbjMGmhZ9PEhSKHdzaGASCkbqmgQ63rZL+diAZ/3cb1vJOSqTZzQDUdMw==` |
+| 安装验证 | `npm install dsh-session-json-exporter@1.0.0` → `.bin/dsh-session-json` 生成；对真实 V4 zstd session 导出 5 个事件成功 |
+
+### 两条对 npm 11.19.1 源码核实的机制结论
+1. **npm 的 web OTP 必须看到 TTY**：`lib/utils/auth.js` 的 `otplease()` 首行 `if (!process.stdin.isTTY || !process.stdout.isTTY) throw err`。管道下 `authUrl` 永远到不了浏览器，且错误被打码——这正是本项目 `createRealNpmPtyRunner()`（node-pty + Worker + Atomics）存在的理由，普通 `spawn` 无法完成此流程。
+2. **打码来自 `@npmcli/redact` 的 UUID 匹配器**，不是 secret 匹配器：`redact()` 应用 `matchers.UUID.pattern` → `***`，而 authUrl 路径段正是 UUID。该 URL 不是机密，一次性且绑定待执行的 stage 动作。
+
+### 证据边界（不夸大）
+- 真实通过的是 **npm CLI + 本项目 PTY 边界 + 系统 Edge + 真实 KeePassXC passkey** 这条链路。
+- 本项目**自己的** `auth passkey` CLI 路由仍是 fail-closed（空挑战源、阻断浏览器端口、manual-only gate、无 token 接收器），尚未接线到真实挑战源与浏览器端口。
+- `doneUrl` 轮询由 npm 自己完成，不是本工具。
+- `src/stage-cli-adapter.ts` 仍是程序化 seam，未被公共 CLI 默认选中。
+- OIDC Trusted Publisher 无人值守发布仍未执行。

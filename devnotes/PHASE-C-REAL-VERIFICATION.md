@@ -88,6 +88,39 @@ Success evidence: staged → `stage list/view` read-back shows the package; then
 `stage approve` (still needs a passkey confirmation) → Registry read-back
 (`npm view <pkg> version` + `dist.integrity`) matches the approved digest.
 
+### Real end-to-end run (2026-11-30, verifiable)
+
+First real passkey-gated publish through this pipeline. Package:
+`dsh-session-json-exporter@1.0.0`, from
+`https://github.com/Swcmb/dsh-session-json-exporter`.
+
+| Stage | Observed |
+| --- | --- |
+| `npm stage publish --tag latest --access public` | staged with id `bded0105-7ce8-41cd-8174-20a5b0798f6e`, shasum `341690537cc40b5cb477535bccb94d6f7846a567`, access `public` |
+| Placeholder during staging | Registry exposed `0.0.0-stage` as `latest` — **never treat this as the target version** |
+| `npm stage approve <id>` (piped, no TTY) | `EOTP` with `authUrl` / `doneUrl` **redacted to `***`**; throws immediately |
+| `npm stage approve <id>` (real ConPTY) | full challenge printed: `https://www.npmjs.com/auth/cli/7ef0adb4-1a2a-4cd8-b39c-19c5b056224d`, then blocks on `Press ENTER to open in the browser...` |
+| Browser | system Edge opened the authUrl; KeePassXC-Browser prompted; user confirmed the passkey in the desktop app |
+| Result | `Staged package bded0105-... approved and published successfully.` exit 0 |
+| Registry read-back | `version=1.0.0`, `dist-tags={"latest":"1.0.0"}`, `integrity=sha512-lMwuhBok4FheZ83InxsgEGBnJ5LEGmbjMGmhZ9PEhSKHdzaGASCkbqmgQ63rZL+diAZ/3cb1vJOSqTZzQDUdMw==` |
+| Install verification | `npm install dsh-session-json-exporter@1.0.0` → `node_modules/.bin/dsh-session-json` present; ran it against a real V4 zstd session and exported 5 events |
+
+Two mechanics worth recording, both confirmed against npm 11.19.1 source:
+
+1. **npm requires a TTY for web OTP.** `lib/utils/auth.js` `otplease()` starts
+   with `if (!process.stdin.isTTY || !process.stdout.isTTY) throw err`. In a
+   pipe the `authUrl` never reaches a browser and the error message is redacted.
+   This is exactly why `createRealNpmPtyRunner()` (node-pty + Worker + Atomics)
+   exists; a plain `spawn` cannot complete this flow.
+2. **The redaction is `@npmcli/redact`'s UUID matcher**, not a secret matcher.
+   `redact()` applies `matchers.UUID.pattern` → `***`, and the authUrl path
+   segment is a UUID. The URL is not a secret; it is one-time and bound to the
+   pending stage action.
+
+The staged→approve split matters: `stage publish` itself did **not** challenge
+(tokens with write scope can stage), while `stage approve` **did**. Only the
+approve step is real passkey evidence for this account.
+
 ## Part 3 — OIDC Trusted Publisher route (unattended)
 
 1. Generate the stage-only workflow with a caller-supplied reviewed full-SHA table:
