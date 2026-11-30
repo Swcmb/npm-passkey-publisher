@@ -328,3 +328,16 @@
   异常会以 rejected promise 逃逸）已修复，重审 0 findings；证据 `.superpowers/sdd/cce/review-auth-passkey-cli.txt`。
 - 全量 11-gate：11 pass / 0 fail（Node 24.22.2 / npm 11.19.1）。
 - Commit：`f691f33`（本地 `phase-a/local-wiring`，尚未 push）。
+
+## Phase A-3 — Batch executor CLI opt-in 接线（`phase-a/local-wiring`）
+- 目标：把 bounded batch executor 接到公共 CLI，默认 PENDING；只有显式 opt-in 才执行 catalog 支持的只读形状，写操作一律人工门控，不伪造 Registry 认证写。
+- 实现：
+  - `src/batch-executor.ts`（上一 commit `7c1940b`）：bounded `OperationExecutor`，只执行 `status === 'supported' && riskClass === 'read-only' && batchable === true` 的 catalog 形状；写/破坏性/unsupported/non-batchable 全部 policy-block；`<package>` 占位符解析；runner 异常与失败结果转 `failed`。
+  - `src/scheduler-edge.ts`：抽取 `prepareBatchRun()` 共享批准与持久化准备逻辑（失败即零写入，含 schema 创建）；新增异步 `createBatchRunWithExecutorContext()`，用 `BatchScheduler` 驱动注入的 executor，reconcile 边界 fail-closed（`applied:false`）；报告 `realExecution=recorded-process|local-process`、`writes=0`、`manualGate=PENDING`。
+  - `src/cli.ts`：`batch run` 默认仍走 PENDING facade；`NPM_PASSKEY_BATCH_EXEC=1` 显式 opt-in 走 bounded executor；再叠加 `NPM_PASSKEY_REAL_EXEC=1` 时选择真实本地 PTY runner，否则 recording runner。executor 仅由 CLI composition root 注入，scheduler-edge 不自行选择。
+  - 文档：`README.md` CLI 矩阵与 P0 表格、`docs/feature-status.md` Batch execution 行更新为 opt-in 状态与证据边界；`docs/public-file-allowlist.txt` 加入新契约测试。
+- 测试：`test/contract/batch-exec-cli.test.ts` 4/4（默认 PENDING 零写入、opt-in recorded 驱动 executor、real-local 仅报 local-process 不暗示认证写、缺 approval fail-closed）；`test/contract/batch-executor.test.ts` 5/5（上一 commit）。
+- 全量 11-gate：11 pass / 0 fail（Node 24.22.2 / npm 11.19.1，`NPM_PASSKEY_SKIP_REAL_BROWSER=1`、`NPM_PASSKEY_CLI_REAL_EXEC_INTEGRATION=1`）。
+- OCR 门禁：Non-DSH local `ocr` v1.14.4 Delegation Mode，2/2 reviewable 代码文件审查，0 findings；证据 `.superpowers/sdd/cce/review-batch-exec-cli.txt`。
+- 安全边界：无 Registry authentication、无 passkey ceremony、无 authenticated write；`writes=0` 且 `manualGate=PENDING` 贯穿两条路径；本地参考 HTML/未跟踪文件未纳入审查与提交。
+- Commit：`132085d`（本地 `phase-a/local-wiring`，尚未 push）。
