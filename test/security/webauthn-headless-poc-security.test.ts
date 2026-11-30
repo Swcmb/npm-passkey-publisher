@@ -58,7 +58,7 @@ test('security: PEM/key material never appears in any credential-adapt reason', 
   ];
   for (const pem of badPems) {
     const result = adaptPasskeyCredential({
-      rpId: 'npmjs.com',
+      rpId: 'www.npmjs.com',
       credentialId: CREDENTIAL_ID,
       privateKeyPem: pem,
       userHandle: USER_HANDLE
@@ -76,7 +76,7 @@ test('security: production enablement via featureState is blocked', async () => 
   const result = await runHeadlessCeremony(
     {
       challenge: { authUrl: 'auth', doneUrl: 'done' },
-      credential: { rpId: 'npmjs.com', credentialId: CREDENTIAL_ID, privateKeyPem: PKCS8_PEM },
+      credential: { rpId: 'www.npmjs.com', credentialId: CREDENTIAL_ID, privateKeyPem: PKCS8_PEM },
       issuedAt: new Date().toISOString(),
       featureState: { feature: 'production', passkeyAutomation: 'enabled', realGate: 'PENDING' }
     } as never,
@@ -98,7 +98,7 @@ test('security: no browser created and writes:0 when manual gate rejects', async
   const result = await runHeadlessCeremony(
     {
       challenge: { authUrl: 'https://www.npmjs.com/auth', doneUrl: 'https://registry.npmjs.org/done' },
-      credential: { rpId: 'npmjs.com', credentialId: CREDENTIAL_ID, privateKeyPem: PKCS8_PEM },
+      credential: { rpId: 'www.npmjs.com', credentialId: CREDENTIAL_ID, privateKeyPem: PKCS8_PEM },
       issuedAt: new Date().toISOString()
     },
     {
@@ -117,7 +117,7 @@ test('security: result never echoes credentialId, userHandle, or PEM', async () 
   const result = await runHeadlessCeremony(
     {
       challenge: { authUrl: 'https://www.npmjs.com/auth', doneUrl: 'https://registry.npmjs.org/done' },
-      credential: { rpId: 'npmjs.com', credentialId: CREDENTIAL_ID, privateKeyPem: PKCS8_PEM, userHandle: USER_HANDLE },
+      credential: { rpId: 'www.npmjs.com', credentialId: CREDENTIAL_ID, privateKeyPem: PKCS8_PEM, userHandle: USER_HANDLE },
       issuedAt: new Date().toISOString()
     },
     {
@@ -139,7 +139,7 @@ test('security: seenChallenges is required (type surface) and replay fails close
   const result = await runHeadlessCeremony(
     {
       challenge: { authUrl: 'https://www.npmjs.com/auth', doneUrl: 'https://registry.npmjs.org/done' },
-      credential: { rpId: 'npmjs.com', credentialId: CREDENTIAL_ID, privateKeyPem: PKCS8_PEM },
+      credential: { rpId: 'www.npmjs.com', credentialId: CREDENTIAL_ID, privateKeyPem: PKCS8_PEM },
       issuedAt: new Date().toISOString()
     },
     {
@@ -158,7 +158,7 @@ test('security: exception text from an injected browser is never echoed into the
   const result = await runHeadlessCeremony(
     {
       challenge: { authUrl: 'https://www.npmjs.com/auth', doneUrl: 'https://registry.npmjs.org/done' },
-      credential: { rpId: 'npmjs.com', credentialId: CREDENTIAL_ID, privateKeyPem: PKCS8_PEM },
+      credential: { rpId: 'www.npmjs.com', credentialId: CREDENTIAL_ID, privateKeyPem: PKCS8_PEM },
       issuedAt: new Date().toISOString()
     },
     {
@@ -185,7 +185,7 @@ test('security: a featureState with a throwing toJSON fails closed instead of re
   const result = await runHeadlessCeremony(
     {
       challenge: { authUrl: 'https://www.npmjs.com/auth', doneUrl: 'https://registry.npmjs.org/done' },
-      credential: { rpId: 'npmjs.com', credentialId: CREDENTIAL_ID, privateKeyPem: PKCS8_PEM },
+      credential: { rpId: 'www.npmjs.com', credentialId: CREDENTIAL_ID, privateKeyPem: PKCS8_PEM },
       issuedAt: new Date().toISOString(),
       featureState: hostileState as never
     },
@@ -206,7 +206,7 @@ test('security: close is awaited even when navigate throws', async () => {
   const result = await runHeadlessCeremony(
     {
       challenge: { authUrl: 'https://www.npmjs.com/auth', doneUrl: 'https://registry.npmjs.org/done' },
-      credential: { rpId: 'npmjs.com', credentialId: CREDENTIAL_ID, privateKeyPem: PKCS8_PEM },
+      credential: { rpId: 'www.npmjs.com', credentialId: CREDENTIAL_ID, privateKeyPem: PKCS8_PEM },
       issuedAt: new Date().toISOString()
     },
     {

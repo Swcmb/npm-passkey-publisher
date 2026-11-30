@@ -71,7 +71,7 @@ test('contract: classify then route each supported challenge kind', () => {
 test('contract: webauthn passkey route validates identity before the gated state', () => {
   const webauthn = Object.freeze({
     origin: 'https://www.npmjs.com',
-    rpId: 'npmjs.com',
+    rpId: 'www.npmjs.com',
     challenge: 'challenge-001',
     expectedChallenge: 'challenge-001',
     issuedAt: '2026-11-27T17:39:00.000Z',

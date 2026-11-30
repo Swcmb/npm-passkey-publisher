@@ -142,7 +142,7 @@ The first end-to-end authenticated read-only operation is the best next mileston
 | --- | --- |
 | Unknown challenge | Fail closed; no implicit provider fallback |
 | Passkey | Automation disabled until a real WebAuthn gate passes; npm passkey-only accounts use a Web OTP (`authUrl`/`doneUrl`) challenge, not TOTP |
-| WebAuthn headless PoC | Standalone injected boundary only; strict npm-origin allowlist (contract-only assumption), rpId suffix enforced on authUrl only, async manual gate with soft timeout, cleanup error overrides primary, fixed-enum reasons never echo URL/PEM/key; no public CLI wiring |
+| WebAuthn headless PoC | Standalone injected boundary only; strict npm-origin allowlist (contract-only assumption), rpId `www.npmjs.com` enforced on authUrl, async manual gate with soft timeout, cleanup error overrides primary, fixed-enum reasons never echo URL/PEM/key; no public CLI wiring |
 | Real headless WebAuthn factory | System-installed Chrome/Edge only (no bundled Chromium); Playwright built-in + dynamically imported + opt-in; real Edge WebAuthn assertion Integration-tested with offline RP page; real npm challenge and public CLI wiring PENDING |
 | KeePassXC | Keyfile-only read-only real CLI/KDBX read is integration-tested; TOTP seed read is a contract-only assumption; TOTP provider fails closed without explicit `verifiedTotp` plus the adapter's own `totp` gate |
 | TOTP provider | Real RFC 6238 code computation is contract/unit/security-tested; no seed or code in argv/env/logs/results except `TotpCodeResult.code`; live npm 2FA response is PENDING |

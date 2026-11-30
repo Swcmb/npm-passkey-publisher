@@ -123,7 +123,7 @@ const SELF_TEST_EVIDENCE: ChallengeEvidence = Object.freeze({
 
 const SELF_TEST_WEBAUTHN: WebAuthnObservation = Object.freeze({
   origin: 'https://www.npmjs.com',
-  rpId: 'npmjs.com',
+  rpId: 'www.npmjs.com',
   challenge: 'self-test-challenge',
   expectedChallenge: 'self-test-challenge',
   issuedAt: '2026-11-27T17:39:30.000Z',

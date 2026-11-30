@@ -16,7 +16,7 @@ import type { ChallengeEvidence } from './npm-challenge-observer.js';
 export interface PasskeyDescriptor {
   /** KeePassXC-Browser entry title reference; never secret material. */
   readonly entryRef: string;
-  /** Relying party the passkey is scoped to (e.g. npmjs.com). */
+  /** Relying party the passkey is scoped to (e.g. www.npmjs.com). */
   readonly rpId: string;
 }
 

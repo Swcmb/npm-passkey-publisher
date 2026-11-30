@@ -13,7 +13,7 @@ const BASE_TIME = Date.parse('2026-11-27T17:40:00.000Z');
 function goodRequest(overrides: Partial<WebAuthnCeremonyRequest> = {}): WebAuthnCeremonyRequest {
   return Object.freeze({
     origin: 'https://www.npmjs.com',
-    rpId: 'npmjs.com',
+    rpId: 'www.npmjs.com',
     challenge: 'challenge-001',
     issuedAt: '2026-11-27T17:39:00.000Z',
     credentialId: 'credential-001',

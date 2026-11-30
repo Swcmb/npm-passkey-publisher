@@ -108,7 +108,7 @@ test('observeWebOtpChallenge: leaves F6 custom-registry doneUrl untouched', () =
 
 test('adaptPasskeyCredential: PKCS#8 + SPKI -> base64url seed', () => {
   const result = adaptPasskeyCredential({
-    rpId: 'npmjs.com',
+    rpId: 'www.npmjs.com',
     credentialId: CREDENTIAL_ID,
     privateKeyPem: PKCS8_PEM,
     publicKeyPem: SPKI_PEM,
@@ -116,7 +116,7 @@ test('adaptPasskeyCredential: PKCS#8 + SPKI -> base64url seed', () => {
   });
   assert.equal(result.ok, true);
   if (result.ok) {
-    assert.equal(result.seed.rpId, 'npmjs.com');
+    assert.equal(result.seed.rpId, 'www.npmjs.com');
     assert.equal(result.seed.id, CREDENTIAL_ID);
     assert.equal(result.seed.privateKey.length, 184);
     assert.equal(result.seed.publicKey.length, 122);
@@ -126,7 +126,7 @@ test('adaptPasskeyCredential: PKCS#8 + SPKI -> base64url seed', () => {
 
 test('adaptPasskeyCredential: derives SPKI when publicKeyPem absent', () => {
   const result = adaptPasskeyCredential({
-    rpId: 'npmjs.com',
+    rpId: 'www.npmjs.com',
     credentialId: CREDENTIAL_ID,
     privateKeyPem: PKCS8_PEM
   });
@@ -139,7 +139,7 @@ test('adaptPasskeyCredential: derives SPKI when publicKeyPem absent', () => {
 
 test('adaptPasskeyCredential: rejects empty credentialId', () => {
   const result = adaptPasskeyCredential({
-    rpId: 'npmjs.com',
+    rpId: 'www.npmjs.com',
     credentialId: '',
     privateKeyPem: PKCS8_PEM
   });
@@ -159,7 +159,7 @@ test('adaptPasskeyCredential: rejects rpId mismatch', () => {
 
 test('adaptPasskeyCredential: rejects malformed PEM with fixed enum, no key leak', () => {
   const result = adaptPasskeyCredential({
-    rpId: 'npmjs.com',
+    rpId: 'www.npmjs.com',
     credentialId: CREDENTIAL_ID,
     privateKeyPem: 'not a pem block'
   });
@@ -172,7 +172,7 @@ test('adaptPasskeyCredential: rejects malformed PEM with fixed enum, no key leak
 
 test('adaptPasskeyCredential: reasons never contain key material', () => {
   const result = adaptPasskeyCredential({
-    rpId: 'npmjs.com',
+    rpId: 'www.npmjs.com',
     credentialId: CREDENTIAL_ID,
     privateKeyPem: '-----BEGIN PRIVATE KEY-----\nSECRETMATERIAL\n-----END PRIVATE KEY-----'
   });
@@ -183,7 +183,7 @@ test('adaptPasskeyCredential: reasons never contain key material', () => {
 test('adaptPasskeyCredential: rejects a decodable-but-invalid supplied PUBLIC KEY body', () => {
   const badSpki = '-----BEGIN PUBLIC KEY-----\nR0FSQkFHRQ==\n-----END PUBLIC KEY-----';
   const result = adaptPasskeyCredential({
-    rpId: 'npmjs.com',
+    rpId: 'www.npmjs.com',
     credentialId: CREDENTIAL_ID,
     privateKeyPem: PKCS8_PEM,
     publicKeyPem: badSpki
@@ -197,7 +197,7 @@ test('adaptPasskeyCredential: rejects a decodable-but-invalid supplied PUBLIC KE
 
 test('adaptPasskeyCredential: rejects a decodable-but-invalid PKCS#8 body even with a valid public key', () => {
   const result = adaptPasskeyCredential({
-    rpId: 'npmjs.com',
+    rpId: 'www.npmjs.com',
     credentialId: CREDENTIAL_ID,
     privateKeyPem: '-----BEGIN PRIVATE KEY-----\nR0FSQkFHRQ==\n-----END PRIVATE KEY-----',
     publicKeyPem: SPKI_PEM

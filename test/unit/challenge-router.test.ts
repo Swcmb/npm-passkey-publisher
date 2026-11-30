@@ -203,7 +203,7 @@ test('TOTP securePrompt returning empty stops before readTotp or use-totp', () =
 test('routeChallenge validates matching WebAuthn evidence before the gated route', () => {
   const good = {
     origin: 'https://www.npmjs.com',
-    rpId: 'npmjs.com',
+    rpId: 'www.npmjs.com',
     challenge: 'challenge-001',
     expectedChallenge: 'challenge-001',
     issuedAt: '2026-11-27T17:39:00.000Z',
@@ -226,7 +226,7 @@ test('routeChallenge validates matching WebAuthn evidence before the gated route
 test('WebAuthn route rejects origin, RP ID, challenge freshness, and credential mismatches', () => {
   const good = {
     origin: 'https://www.npmjs.com',
-    rpId: 'npmjs.com',
+    rpId: 'www.npmjs.com',
     challenge: 'challenge-001',
     expectedChallenge: 'challenge-001',
     issuedAt: '2026-11-27T17:39:00.000Z',
@@ -262,7 +262,7 @@ test('WebAuthn route is gated in T-7 and does not perform a ceremony', () => {
       kind: 'webauthn-passkey',
       webauthn: Object.freeze({
         origin: 'https://www.npmjs.com',
-        rpId: 'npmjs.com',
+        rpId: 'www.npmjs.com',
         challenge: 'challenge-001',
         expectedChallenge: 'challenge-001',
         issuedAt: '2026-11-27T17:39:00.000Z',

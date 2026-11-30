@@ -29,7 +29,7 @@ const CHALLENGE: WebOtpChallenge = {
   doneUrl: 'https://registry.npmjs.org/-/v1/login/done/abc'
 };
 const CREDENTIAL: KeePassPasskeyFields = {
-  rpId: 'npmjs.com',
+  rpId: 'www.npmjs.com',
   credentialId: Buffer.from('credential-001').toString('base64url'),
   privateKeyPem: PKCS8_PEM
 };

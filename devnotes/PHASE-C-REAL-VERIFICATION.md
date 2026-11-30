@@ -11,11 +11,40 @@ OIDC publish.
 | Item | Why | Notes |
 | --- | --- | --- |
 | npm account (passkey-only 2FA) | real WebAuthn challenge | `npm login` first; verify with `npm whoami` |
+| `tfa.mode = auth-and-writes` | npm emits a WebAuthn challenge on write | `auth-only` never challenges `npm publish`/`npm stage publish` |
 | Disposable npm package name | real Stage/publish write authorization | e.g. `npm-passkey-disposable-test` |
 | Target version / dist-tag / visibility | deterministic read-back | e.g. `1.0.0` / `latest` / `public` |
 | Test GitHub repo (owner/name) | OIDC Trusted Publisher | for the unattended route |
 | KDBX path + passkey entry + unlock mode | real passkey read/sign | see below |
 | Browser (Edge or Chrome) with KeePassXC-Browser | WebAuthn ceremony | `Enable Passkeys` on |
+
+## Resolved prerequisites (2026-11-30)
+
+Real values confirmed against live services, not assumptions:
+
+| Item | Observed value |
+| --- | --- |
+| npm account | `ianwusb` (`npm whoami`), email verified |
+| `tfa.mode` | `auth-and-writes` (changed by the user from `auth-only`) |
+| Isolated KDBX | `.workbuddy/passkey-test/test-passkey.kdbx` + `test-db.keyfile` (keyfile-only) |
+| Passkey entry | group `KeePassXC-Browser Passkeys`, title `npm（通行密钥）` |
+| Entry UUID | `b21d4651-8a92-47b2-8ff8-03857cc95c48` |
+| Entry RP ID attribute | `www.npmjs.com` (attribute `KPEX_PASSKEY_RELYING_PARTY`) |
+| Browser | system **Edge**, KeePassXC-Browser paired |
+
+### RP ID correction (code fix, not an environment workaround)
+
+The contract constant was `rpId: 'npmjs.com'` (the registrable domain). The
+passkey npm actually issued carries RP ID **`www.npmjs.com`** (the effective
+host). Every real assertion therefore failed closed at the `rp-id-mismatch`
+check. The constant is now `www.npmjs.com` in `WEBAUTHN_CONTRACT`,
+`WEBAUTHN_EXPECTED`, and the auth self-test observation, with all contract,
+unit, security, integration and webauthn-contract suites updated to match.
+
+`NPM_LAUNCHER_ALLOWED_ORIGINS` was already `https://www.npmjs.com` /
+`https://registry.npmjs.org` and needed no change; the two npmjs.com domains
+are `.com` and `.org` respectively, so an RP ID of `www.npmjs.com` stays
+consistent with the allowlisted auth origin.
 
 ## Part 1 — Isolated KeePassXC test database (created)
 

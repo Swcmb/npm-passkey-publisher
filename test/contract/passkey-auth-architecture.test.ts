@@ -77,38 +77,38 @@ test('BrowserAuthAdapter rejects invalid/origin-mismatched URLs and delegates va
 });
 
 test('KeePassXCPasskeyProvider exposes no signing API and no secret material', async () => {
-  const provider = new KeePassXCPasskeyProvider({ entryRef: 'npm-passkey', rpId: 'npmjs.com' });
+  const provider = new KeePassXCPasskeyProvider({ entryRef: 'npm-passkey', rpId: 'www.npmjs.com' });
   assert.equal(provider.signingCapability, 'browser-extension-only');
   assert.equal('sign' in provider, false, 'no programmatic signing method exists');
-  assert.deepEqual(provider.describe(), { entryRef: 'npm-passkey', rpId: 'npmjs.com' });
+  assert.deepEqual(provider.describe(), { entryRef: 'npm-passkey', rpId: 'www.npmjs.com' });
   const result = await provider.awaitConfirmation();
   assert.equal(result.outcome, 'unavailable');
   assert.match(result.note, /real KeePassXC confirmation window is required/);
 
-  const auto = new KeePassXCPasskeyProvider({ entryRef: 'npm-passkey', rpId: 'npmjs.com' }, { request: async () => confirmed() });
+  const auto = new KeePassXCPasskeyProvider({ entryRef: 'npm-passkey', rpId: 'www.npmjs.com' }, { request: async () => confirmed() });
   assert.equal((await auto.awaitConfirmation()).outcome, 'confirmed');
   assert.equal(createManualConfirmationGate !== undefined, true);
 });
 
 test('WindowsUIAutomationAdapter is disabled by default and always discloses its nature', async () => {
-  const disabled = new WindowsUIAutomationAdapter({ enabled: false, expectedRpId: 'npmjs.com' });
-  const off = await disabled.confirm({ entryRef: 'npm-passkey', rpId: 'npmjs.com' });
+  const disabled = new WindowsUIAutomationAdapter({ enabled: false, expectedRpId: 'www.npmjs.com' });
+  const off = await disabled.confirm({ entryRef: 'npm-passkey', rpId: 'www.npmjs.com' });
   assert.equal(off.outcome, 'unavailable');
   assert.equal(off.experimental, true);
   assert.equal(off.weakensHumanConfirmation, true);
   assert.equal(off.notOfficialKeePassApi, true);
   assert.match(off.note, /explicit opt-in required/);
 
-  const noDriver = new WindowsUIAutomationAdapter({ enabled: true, expectedRpId: 'npmjs.com' });
-  assert.equal((await noDriver.confirm({ entryRef: 'npm-passkey', rpId: 'npmjs.com' })).outcome, 'unavailable');
+  const noDriver = new WindowsUIAutomationAdapter({ enabled: true, expectedRpId: 'www.npmjs.com' });
+  assert.equal((await noDriver.confirm({ entryRef: 'npm-passkey', rpId: 'www.npmjs.com' })).outcome, 'unavailable');
 
   const driver: UiaDriver = { confirm: async () => confirmed() };
-  const mismatch = new WindowsUIAutomationAdapter({ enabled: true, expectedRpId: 'npmjs.com' }, driver)
+  const mismatch = new WindowsUIAutomationAdapter({ enabled: true, expectedRpId: 'www.npmjs.com' }, driver)
     .confirm({ entryRef: 'npm-passkey', rpId: 'evil.test' });
   assert.match((await mismatch).note, /RP ID does not match/);
 
-  const ok = await new WindowsUIAutomationAdapter({ enabled: true, expectedRpId: 'npmjs.com' }, driver)
-    .confirm({ entryRef: 'npm-passkey', rpId: 'npmjs.com' });
+  const ok = await new WindowsUIAutomationAdapter({ enabled: true, expectedRpId: 'www.npmjs.com' }, driver)
+    .confirm({ entryRef: 'npm-passkey', rpId: 'www.npmjs.com' });
   assert.equal(ok.outcome, 'confirmed');
   assert.equal(ok.notOfficialKeePassApi, true);
 });
@@ -118,7 +118,7 @@ function brokerDeps(overrides: Partial<BrokerDeps> = {}): BrokerDeps {
   return {
     observer: new NpmChallengeObserver(source({ authUrl: AUTH, doneUrl: DONE })),
     browser: new BrowserAuthAdapter({ dispatch: async () => Object.freeze({ ok: true as const, evidence: 'contract-only' as const, note: 'ok' }) }),
-    provider: new KeePassXCPasskeyProvider({ entryRef: 'npm-passkey', rpId: 'npmjs.com' }, { request: async () => confirmed() }),
+    provider: new KeePassXCPasskeyProvider({ entryRef: 'npm-passkey', rpId: 'www.npmjs.com' }, { request: async () => confirmed() }),
     receiver,
     ...overrides
   };
@@ -152,7 +152,7 @@ test('AuthenticationBroker stops at every terminal failure without retrying', as
   assert.match(browserFail.note, /no browser port injected/);
 
   const providerFail = await new AuthenticationBroker(brokerDeps({
-    provider: new KeePassXCPasskeyProvider({ entryRef: 'npm-passkey', rpId: 'npmjs.com' })
+    provider: new KeePassXCPasskeyProvider({ entryRef: 'npm-passkey', rpId: 'www.npmjs.com' })
   })).run();
   assert.equal(providerFail.state, 'REJECTED');
 
@@ -188,7 +188,7 @@ test('Injected component exceptions become fail-closed results', async () => {
   assert.match(b.reason, /browser dispatch failed/);
 
   const provider = new KeePassXCPasskeyProvider(
-    { entryRef: 'npm-passkey', rpId: 'npmjs.com' },
+    { entryRef: 'npm-passkey', rpId: 'www.npmjs.com' },
     { request: async () => { throw new Error('gate down'); } }
   );
   const p = await provider.awaitConfirmation();
@@ -196,8 +196,8 @@ test('Injected component exceptions become fail-closed results', async () => {
   assert.match(p.note, /confirmation gate failed/);
 
   const driver: UiaDriver = { confirm: async () => { throw new Error('uia failed'); } };
-  const u = await new WindowsUIAutomationAdapter({ enabled: true, expectedRpId: 'npmjs.com' }, driver)
-    .confirm({ entryRef: 'npm-passkey', rpId: 'npmjs.com' });
+  const u = await new WindowsUIAutomationAdapter({ enabled: true, expectedRpId: 'www.npmjs.com' }, driver)
+    .confirm({ entryRef: 'npm-passkey', rpId: 'www.npmjs.com' });
   assert.equal(u.outcome, 'unavailable');
   assert.match(u.note, /UIA driver failed/);
 });

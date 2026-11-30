@@ -70,7 +70,7 @@ function makeMaterial(): Material {
   const publicDer = pair.publicKey.export({ type: 'spki', format: 'der' });
   return {
     seed: {
-      rpId: 'npmjs.com',
+      rpId: 'www.npmjs.com',
       id: randomBytes(16).toString('base64url'),
       privateKey: privateDer.toString('base64url'),
       publicKey: publicDer.toString('base64url'),
@@ -102,7 +102,7 @@ function buildRelyingPartyPage(challengeBase64Url: string, credentialId: string)
     '    const assertion = await navigator.credentials.get({',
     '      publicKey: {',
     '        challenge: challenge,',
-    '        rpId: "npmjs.com",',
+    '        rpId: "www.npmjs.com",',
     '        allowCredentials: [{ type: "public-key", id: credId }],',
     '        userVerification: "preferred"',
     '      }',
@@ -164,7 +164,7 @@ function verifyAssertion(
     'ECDSA signature did not verify against the seeded public key'
   );
 
-  const rpIdHash = createHash('sha256').update('npmjs.com').digest();
+  const rpIdHash = createHash('sha256').update('www.npmjs.com').digest();
   assert.equal(authenticatorData.subarray(0, 32).equals(rpIdHash), true);
 
   const parsed = JSON.parse(clientData.toString('utf8')) as {
@@ -233,7 +233,7 @@ test(`Integration-tested: runHeadlessCeremony with the real ${BROWSER_LABEL} fac
         doneUrl: 'https://registry.npmjs.org/-/v1/login/done/abc'
       },
       credential: {
-        rpId: 'npmjs.com',
+        rpId: 'www.npmjs.com',
         credentialId: material.seed.id,
         privateKeyPem: material.pkcs8Pem,
         userHandle: material.seed.userHandle,

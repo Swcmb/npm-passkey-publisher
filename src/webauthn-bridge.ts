@@ -17,7 +17,12 @@ export const DEFAULT_WEBAUTHN_FEATURE_STATE: WebAuthnFeatureState = Object.freez
 
 export const WEBAUTHN_CONTRACT = Object.freeze({
   origin: 'https://www.npmjs.com',
-  rpId: 'npmjs.com',
+  // RP ID must be the effective host that registered the credential. A real
+  // npm passkey created through the npmjs.com settings page carries
+  // `www.npmjs.com` (verified against a live KeePassXC entry), not the
+  // registrable domain `npmjs.com`. Using the registrable domain here made
+  // every real assertion fail closed with `rp-id-mismatch`.
+  rpId: 'www.npmjs.com',
   credentialId: 'credential-001',
   algorithm: 'ES256',
   navigation: 'https://www.npmjs.com/',

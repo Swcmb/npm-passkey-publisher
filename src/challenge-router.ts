@@ -147,7 +147,8 @@ const SECRET_FLAG_PATTERN = /^(?:password|password-file|passwd|pw|passphrase|sec
 // Contract-only WebAuthn expectations; real origin/RP ID/freshness validation is a T-8 manual gate.
 const WEBAUTHN_EXPECTED = Object.freeze({
   origin: 'https://www.npmjs.com',
-  rpId: 'npmjs.com',
+  // Effective host, matching a real npm-issued passkey (see WEBAUTHN_CONTRACT).
+  rpId: 'www.npmjs.com',
   observedAt: '2026-11-27T17:40:00.000Z',
   freshnessMs: 10 * 60 * 1000
 });

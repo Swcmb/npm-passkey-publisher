@@ -76,7 +76,7 @@ test('injected real-service deps reach COMPLETED without fabricating a signature
     browserPort: okPort(),
     confirmationGate: confirmedGate(),
     receiver: { receive: async () => 'webotp-token' },
-    descriptor: { entryRef: 'npm-passkey', rpId: 'npmjs.com' }
+    descriptor: { entryRef: 'npm-passkey', rpId: 'www.npmjs.com' }
   };
   const context = await createPasskeyAuthRouteContext(deps);
   assert.ok(context.passkeyAuthResult, 'a broker result must be precomputed');
