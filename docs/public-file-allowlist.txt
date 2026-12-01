@@ -92,6 +92,7 @@ src/stage-edge.ts
 src/stage-workflow.ts
 src/status-edge.ts
 src/status-workflow.ts
+src/tarball-digest.ts
 src/trust-boundaries.ts
 src/trust-edge.ts
 src/trust-evidence.ts
@@ -256,6 +257,7 @@ test/unit/setup-workflow.test.ts
 test/unit/stage-workflow.test.ts
 test/unit/status-workflow.test.ts
 test/unit/system-browser.test.ts
+test/unit/tarball-digest.test.ts
 test/unit/trust-workflow.test.ts
 test/unit/webauthn-headless-poc.test.ts
 test/unit/write-argv-approval.test.ts
