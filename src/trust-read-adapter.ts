@@ -40,8 +40,6 @@ export interface TrustReadAdapterOptions {
   readonly env?: Readonly<Record<string, string>>;
   /** Caller-supplied parser for the real `npm trust list --json` shape. */
   readonly parseListResponse?: (json: unknown) => readonly TrustEntry[];
-  /** Caller-supplied account, used only for read-only preflight reporting. */
-  readonly account?: string;
   /** Caller-supplied repository/workflow identity for preflight reporting. */
   readonly identity?: RepositoryWorkflowIdentity;
 }
@@ -148,7 +146,7 @@ export function createReadOnlyTrustBoundary(options: TrustReadAdapterOptions): T
     },
     cliTrustCapability() {
       assertEnabled(options);
-      return Object.freeze({ supported: true, detail: 'npm trust list --json is a native read-only command on npm 11.19.1' });
+      return Object.freeze({ supported: true, detail: 'npm trust list --json is a native read-only command in the pinned npm toolchain' });
     },
     siteTrustCapability() {
       assertEnabled(options);
