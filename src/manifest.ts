@@ -326,8 +326,14 @@ function validateManifestObject(
       }
     }
     const catalogEntry = catalogById.get(operation.catalogId as string);
-    if (catalogEntry?.status === 'unsupported' && operation.status !== 'planned') {
+    // A batch human-gated shape is deliberately still `unsupported` globally,
+    // so it must be allowed to be planned rather than forced to "planned".
+    const batchHumanGatedEntry = catalogEntry?.batchWriteMode === 'human-gated';
+    if (catalogEntry?.status === 'unsupported' && !batchHumanGatedEntry && operation.status !== 'planned') {
       return validationFailure(`${field}.status`, 'must be "planned" for an unsupported catalog operation');
+    }
+    if (catalogEntry?.status === 'unsupported' && batchHumanGatedEntry && operation.status === 'planned') {
+      return validationFailure(`${field}.status`, 'a batch human-gated operation must not be marked "planned"');
     }
     if (catalogEntry?.status === 'supported' && operation.status !== undefined && operation.status !== 'supported') {
       return validationFailure(`${field}.status`, 'must be "supported" for a supported catalog operation');
@@ -467,7 +473,12 @@ export function planManifest(request: PlanManifestRequest): ManifestPlanResult {
     const entry = catalogById.get(operation.catalogId);
     const status = entry?.status ?? 'unsupported';
     const riskClass = entry?.riskClass ?? 'state-changing';
-    const executable = status === 'supported';
+    // A globally unsupported shape may still be planned when it carries the
+    // batch-only human-gated capability: the ordinary `exec` route keeps
+    // refusing it, and every run still passes the batch gates plus a human
+    // passkey through the write path.
+    const batchHumanGated = entry?.batchWriteMode === 'human-gated';
+    const executable = status === 'supported' || batchHumanGated;
     const destructive = isDestructive(entry);
     return {
       id: operation.id,

@@ -9,7 +9,7 @@ import {
   type Manifest
 } from '../../src/manifest.js';
 import { EXIT_CODES } from '../../src/exit-codes.js';
-import { NPM_COMMAND_CATALOG } from '../../src/npm-exec.js';
+import { NPM_COMMAND_CATALOG, findManagedNpmCommand } from '../../src/npm-exec.js';
 import { TEST_SENTINELS } from '../fakes/strict-keepass-cli.js';
 
 const NOW = new Date('2026-01-01T00:00:00.000Z');
@@ -390,5 +390,39 @@ test('sentinels never appear in manifest validation results or write-gate errors
   for (const sentinel of Object.values(TEST_SENTINELS)) {
     assert.ok(!serialized.includes(sentinel), `sentinel leaked: ${sentinel}`);
   }
+  assert.deepEqual(sideEffects.calls, []);
+});
+
+test('stage approve stays globally unsupported, so the ordinary exec route can never run it', () => {
+  assert.equal(findManagedNpmCommand(['stage', 'approve', 'stage-1']), undefined);
+  assert.equal(findManagedNpmCommand(['publish']), undefined);
+  const entry = NPM_COMMAND_CATALOG.find((item) => item.id === 'npm-stage-approve');
+  assert.ok(entry !== undefined);
+  assert.equal(entry.status, 'unsupported', 'global status must stay unsupported');
+  assert.equal(entry.batchWriteMode, 'human-gated', 'batch capability is a separate flag');
+  assert.equal(entry.riskClass, 'state-changing');
+  assert.equal(entry.batchable, false, 'the ordinary catalog executor must not batch it');
+});
+
+test('the batch planner treats the human-gated shape as executable and authorizable', () => {
+  const manifest = fixture({
+    operations: [{ id: 'op-approve', catalogId: 'npm-stage-approve', package: '@scope/core', dependsOn: [] }]
+  });
+  const sideEffects = boundary();
+  const plan = planManifest({
+    manifest,
+    catalog: NPM_COMMAND_CATALOG,
+    now: NOW,
+    spawn: sideEffects.spawn,
+    registry: sideEffects.registry
+  });
+  assert.equal(plan.ok, true);
+  if (!plan.ok) throw new Error('expected a successful plan');
+  const operation = plan.operations.find((item) => item.catalogId === 'npm-stage-approve');
+  assert.ok(operation !== undefined);
+  assert.equal(operation.supportStatus, 'unsupported');
+  assert.equal(operation.executable, true);
+  assert.equal(operation.authorizable, true);
+  assert.equal(operation.riskClass, 'state-changing');
   assert.deepEqual(sideEffects.calls, []);
 });

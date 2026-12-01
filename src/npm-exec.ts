@@ -38,6 +38,13 @@ export interface NpmCommandCatalogEntry {
   oidcEligible: boolean;
   upstreamSourceRef: string;
   contractTestStatus: NpmCommandContractTestStatus;
+  /**
+   * Batch-only execution capability. A shape carrying this stays globally
+   * `unsupported` — `findManagedNpmCommand` still refuses it, so the ordinary
+   * `exec` route can never run it — but the batch planner may treat it as
+   * executable behind the batch write gates plus a human passkey.
+   */
+  readonly batchWriteMode?: 'human-gated';
 }
 
 const NPM_CLI_DOCS_REF = '(npm 11.19.1 docs)';
@@ -53,7 +60,8 @@ function entry(
   oidcEligible: boolean,
   docsPage: string,
   commandRef: string,
-  contractTestStatus: NpmCommandContractTestStatus = status === 'supported' ? 'contract-tested' : 'not-applicable-unsupported'
+  contractTestStatus: NpmCommandContractTestStatus = status === 'supported' ? 'contract-tested' : 'not-applicable-unsupported',
+  batchWriteMode?: 'human-gated'
 ): NpmCommandCatalogEntry {
   return Object.freeze({
     id,
@@ -65,7 +73,8 @@ function entry(
     batchable,
     oidcEligible,
     upstreamSourceRef: `npm CLI ${commandRef} ${NPM_CLI_DOCS_REF} https://docs.npmjs.com/cli/v11/commands/${docsPage}`,
-    contractTestStatus
+    contractTestStatus,
+    ...(batchWriteMode === undefined ? {} : { batchWriteMode })
   });
 }
 
@@ -83,7 +92,7 @@ export const NPM_COMMAND_CATALOG: readonly NpmCommandCatalogEntry[] = Object.fre
   entry('npm-access', 'package', 'unsupported', [['access', 'set', 'public', '<package>']], 'native-session', 'state-changing', false, false, 'npm-access', 'access'),
   entry('npm-stage-list', 'stage', 'unsupported', [['stage', 'list']], 'native-session', 'read-only', true, false, 'npm-stage', 'stage list'),
   entry('npm-stage-inspect', 'stage', 'unsupported', [['stage', 'view', '<stage-id>']], 'native-session', 'read-only', false, false, 'npm-stage', 'stage view'),
-  entry('npm-stage-approve', 'stage', 'unsupported', [['stage', 'approve', '<stage-id>']], 'user', 'state-changing', false, false, 'npm-stage', 'stage approve'),
+  entry('npm-stage-approve', 'stage', 'unsupported', [['stage', 'approve', '<stage-id>']], 'user', 'state-changing', false, false, 'npm-stage', 'stage approve', 'not-applicable-unsupported', 'human-gated'),
   entry('npm-stage-reject', 'stage', 'unsupported', [['stage', 'reject', '<stage-id>']], 'user', 'destructive', false, false, 'npm-stage', 'stage reject'),
   entry('npm-stage-download', 'stage', 'unsupported', [['stage', 'download', '<stage-id>']], 'native-session', 'read-only', false, false, 'npm-stage', 'stage download'),
   entry('npm-trust-apply', 'trust', 'unsupported', [
