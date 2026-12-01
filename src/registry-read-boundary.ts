@@ -42,6 +42,7 @@
  */
 import type { NpmProcessResult, NpmProcessRunner } from './npm-exec.js';
 import { containsSecret, redact } from './redact.js';
+import { digestOfFile, parseDigest, toPrefixedDigest } from './tarball-digest.js';
 import type {
   RegistryReadBoundary,
   RegistryReconcileQuery,
@@ -80,6 +81,14 @@ export interface ReadOnlyRegistryBoundaryOptions {
   readonly env?: Readonly<Record<string, string>>;
   /** Catalog id -> reconcilable? Defaults to the shipped read-only registry-reads ids. */
   readonly isReconcilable?: (catalogId: string) => boolean;
+  /**
+   * Optional local artifact lookup. When an approved digest uses the
+   * `sha256:<hex>` / `sha512:<hex>` form, the Registry's SRI string cannot be
+   * compared to it directly; supplying the exact tarball lets the boundary
+   * compute the same algorithm over the real bytes instead of giving up.
+   * Returning `undefined` keeps the previous fail-closed behaviour.
+   */
+  readonly artifactPath?: (query: RegistryReconcileQuery) => string | undefined;
 }
 
 interface LookupResult {
@@ -157,9 +166,23 @@ function parseIntegritySRI(text: string | undefined): string {
  * Only comparable SRI forms are compared; a cross-algorithm approval is thrown
  * as unavailable instead of guessed (see module docstring).
  */
-function digestMatches(expectedDigest: string, observedIntegrity: string): boolean {
+function digestMatches(
+  expectedDigest: string,
+  observedIntegrity: string,
+  artifactDigest?: string
+): boolean {
   if (SRI_INTEGRITY_PATTERN.test(expectedDigest)) {
     return expectedDigest === observedIntegrity;
+  }
+  // A hex-form approval can only be answered by digesting the real bytes.
+  const approved = parseDigest(expectedDigest);
+  const actual = parseDigest(artifactDigest);
+  if (
+    approved !== undefined &&
+    actual !== undefined &&
+    approved.algorithm === actual.algorithm
+  ) {
+    return approved.hex === actual.hex;
   }
   throw new RegistryReadbackUnavailableError(
     'approved digest form is not comparable to registry SRI integrity; a tarball-download digest reader is required for exact identity'
@@ -171,6 +194,24 @@ export function createReadOnlyRegistryBoundary(
 ): RegistryReadBoundary {
   const env = options.env ?? {};
   const isReconcilable = options.isReconcilable ?? defaultIsReconcilable;
+
+  /**
+   * Digest the exact local artifact with the algorithm the approval used, so a
+   * `sha256:<hex>` approval can be answered from real bytes. An unreadable
+   * artifact becomes `registry-unavailable`, never a silent match.
+   */
+  const artifactDigestFor = (query: RegistryReconcileQuery): string | undefined => {
+    const artifactPath = options.artifactPath?.(query);
+    if (artifactPath === undefined) return undefined;
+    const algorithm = parseDigest(query.expectedDigest)?.algorithm ?? 'sha256';
+    try {
+      return toPrefixedDigest(digestOfFile(artifactPath, algorithm));
+    } catch (error) {
+      throw new RegistryReadbackUnavailableError(
+        `artifact digest could not be read (${error instanceof Error ? error.message : String(error)})`
+      );
+    }
+  };
 
   const readText = (args: readonly string[]): string | undefined => {
     if (args.some((arg) => containsSecret(arg) || arg.includes('\n'))) {
@@ -255,7 +296,7 @@ export function createReadOnlyRegistryBoundary(
       }
       return {
         applied: true,
-        digestMatch: digestMatches(query.expectedDigest, observedDigest),
+        digestMatch: digestMatches(query.expectedDigest, observedDigest, artifactDigestFor(query)),
         observedDigest
       };
     }

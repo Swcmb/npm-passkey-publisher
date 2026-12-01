@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import {
   RegistryReadbackUnavailableError,
@@ -138,4 +142,58 @@ test('recorded boundary returns seeded verdicts and throws for unavailable opera
   assert.deepEqual(boundary.reconcile(query({ operationId: 'op-unknown' })), { applied: false });
   assert.throws(() => boundary.reconcile(query({ operationId: 'op-down' })), RegistryReadbackUnavailableError);
   assert.deepEqual(boundary.calls.map((call) => call.operationId), ['op-verified', 'op-unknown', 'op-down']);
+});
+
+function withArtifact(content: string, run: (path: string) => void): void {
+  const dir = mkdtempSync(join(tmpdir(), 'reconcile-artifact-'));
+  try {
+    const path = join(dir, 'artifact.tgz');
+    writeFileSync(path, content);
+    run(path);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('a hex approval is answered from the real artifact bytes instead of being refused', () => {
+  const content = 'exact-tarball-bytes';
+  const approved = `sha256:${createHash('sha256').update(Buffer.from(content)).digest('hex')}`;
+  withArtifact(content, (artifactPath) => {
+    const { runner } = scriptedRunner({});
+    const boundary = createReadOnlyRegistryBoundary({
+      runner,
+      executionMode: 'recorded',
+      artifactPath: () => artifactPath
+    });
+    const verdict = boundary.reconcile(query({ expectedDigest: approved }));
+    assert.equal(verdict.applied, true);
+    if (verdict.applied) assert.equal(verdict.digestMatch, true);
+  });
+});
+
+test('a hex approval against different bytes reports a mismatch, never a match', () => {
+  withArtifact('the-bytes-on-disk', (artifactPath) => {
+    const { runner } = scriptedRunner({});
+    const boundary = createReadOnlyRegistryBoundary({
+      runner,
+      executionMode: 'recorded',
+      artifactPath: () => artifactPath
+    });
+    const verdict = boundary.reconcile(query({ expectedDigest: `sha256:${'d'.repeat(64)}` }));
+    assert.equal(verdict.applied, true);
+    if (verdict.applied) assert.equal(verdict.digestMatch, false);
+  });
+});
+
+test('an unreadable artifact becomes registry-unavailable, not a verdict', () => {
+  const { runner } = scriptedRunner({});
+  const boundary = createReadOnlyRegistryBoundary({
+    runner,
+    executionMode: 'recorded',
+    artifactPath: () => join(tmpdir(), 'missing-reconcile-artifact.tgz')
+  });
+  assert.throws(
+    () => boundary.reconcile(query({ expectedDigest: `sha256:${'e'.repeat(64)}` })),
+    RegistryReadbackUnavailableError
+  );
 });
