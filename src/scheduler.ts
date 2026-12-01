@@ -192,7 +192,10 @@ export class BatchScheduler {
         ...(operation.package === undefined ? {} : { packageName: operation.package }),
         riskClass: operation.riskClass,
         dependsOn: operation.dependsOn,
-        isRepeatable: operation.riskClass !== 'destructive',
+        // Only a read-only operation is safely repeatable. A state-changing
+        // write may have landed before the process died, so resuming it without
+        // reconciliation is exactly the blind retry this scheduler must avoid.
+        isRepeatable: operation.riskClass === 'read-only',
         executable: operation.executable
       });
       const digest = options.expectedDigests?.[operation.id];
