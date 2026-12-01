@@ -148,3 +148,50 @@ test('challenge options are forwarded verbatim', async () => {
   await executor.execute(REQUEST);
   assert.deepEqual(forwarded, challenge);
 });
+
+test('a refusing pre-write check blocks the write and never starts the ceremony', async () => {
+  let runnerCalls = 0;
+  let checkCalls = 0;
+  const executor = createHumanGatedExecutor({
+    allowWrites: true,
+    argvProvider: () => ARGV,
+    challenge: { enabled: true },
+    preWriteCheck: () => { checkCalls += 1; return { ok: false, detail: 'staged digest does not match the approved digest' }; },
+    runChallenge: async () => { runnerCalls += 1; return result('COMPLETED'); }
+  });
+  const out = await executor.execute(REQUEST);
+  assert.equal(out.outcome, 'blockedByPolicy');
+  assert.match(out.summary ?? '', /pre-write check refused/);
+  assert.equal(checkCalls, 1, 'the check runs exactly once');
+  assert.equal(runnerCalls, 0, 'no passkey ceremony may start');
+});
+
+test('a passing pre-write check receives the exact argv and lets the ceremony run', async () => {
+  let seenArgv: readonly string[] | undefined;
+  let runnerCalls = 0;
+  const executor = createHumanGatedExecutor({
+    allowWrites: true,
+    argvProvider: () => ARGV,
+    challenge: { enabled: true },
+    preWriteCheck: (_request, argv) => { seenArgv = argv; return { ok: true }; },
+    runChallenge: async () => { runnerCalls += 1; return result('COMPLETED'); }
+  });
+  const out = await executor.execute(REQUEST);
+  assert.equal(out.outcome, 'succeeded');
+  assert.deepEqual(seenArgv, ARGV);
+  assert.equal(runnerCalls, 1);
+});
+
+test('the pre-write check is skipped when an earlier gate already blocks', async () => {
+  let checkCalls = 0;
+  const executor = createHumanGatedExecutor({
+    allowWrites: false,
+    argvProvider: () => ARGV,
+    challenge: { enabled: true },
+    preWriteCheck: () => { checkCalls += 1; return { ok: true }; },
+    runChallenge: async () => result('COMPLETED')
+  });
+  const out = await executor.execute(REQUEST);
+  assert.equal(out.outcome, 'blockedByPolicy');
+  assert.equal(checkCalls, 0, 'a closed gate must short-circuit before any check');
+});

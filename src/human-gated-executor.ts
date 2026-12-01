@@ -50,6 +50,12 @@ export interface WriteArgvRequest {
  */
 export type WriteArgvProvider = (request: WriteArgvRequest) => WriteArgv | undefined;
 
+/** Structured refusal from a pre-write check; the detail is redacted upstream. */
+export type PreWriteCheck = (
+  request: WriteArgvRequest,
+  argv: readonly string[]
+) => { readonly ok: true } | { readonly ok: false; readonly detail: string };
+
 export interface HumanGatedExecutorOptions {
   /** Explicit opt-in; default false keeps every write unreachable. */
   readonly allowWrites?: boolean;
@@ -58,6 +64,13 @@ export interface HumanGatedExecutorOptions {
    * blocked. It must return a non-empty, secret-free argv or undefined.
    */
   readonly argvProvider?: WriteArgvProvider;
+  /**
+   * Last check before the passkey ceremony. It receives the exact argv that is
+   * about to run, so a caller can re-verify the staged facts and the candidate
+   * artifact against what was approved. A refusal means the ceremony never
+   * starts and no process is spawned.
+   */
+  readonly preWriteCheck?: PreWriteCheck;
   /** Challenge-run options; `enabled` must be true for a write to execute. */
   readonly challenge?: ChallengeRunOptions;
   /**
@@ -105,6 +118,21 @@ export function createHumanGatedExecutor(options: HumanGatedExecutorOptions): Op
       const challenge: ChallengeRunOptions = options.challenge ?? { enabled: false };
       if (challenge.enabled !== true) {
         return blocked('HUMAN-GATED EXECUTOR: real challenge gate is closed; a human passkey confirmation is required');
+      }
+      if (options.preWriteCheck !== undefined) {
+        const verdict = options.preWriteCheck(
+          {
+            runId: request.runId,
+            operationId: request.operationId,
+            catalogId: request.catalogId,
+            ...(request.packageName === undefined ? {} : { packageName: request.packageName }),
+            attempt: request.attempt
+          },
+          argv
+        );
+        if (verdict.ok !== true) {
+          return blocked(`HUMAN-GATED EXECUTOR: pre-write check refused: ${verdict.detail}`);
+        }
       }
 
       let result;
