@@ -325,6 +325,24 @@ test('planned-only (unsupported catalog) operations are SKIPPED without touching
   assert.deepEqual(trail, ['SKIPPED']);
 });
 
+test('only read-only operations are recorded as repeatable', async () => {
+  const { scheduler, store } = makeHarness();
+  const plan = planTestBatch([
+    { id: 'ro-1', catalogId: 'test-view', package: 'demo-pkg' },
+    { id: 'sc-1', catalogId: 'test-trust-apply', package: 'demo-pkg', dependsOn: ['ro-1'] }
+  ]);
+  const { runId } = await scheduler.start(plan);
+  const readOnly = store.getOperation(runId, 'ro-1');
+  const stateChanging = store.getOperation(runId, 'sc-1');
+  assert.ok(readOnly !== undefined && stateChanging !== undefined);
+  assert.equal(readOnly.isRepeatable, true, 'a read-only operation may be repeated');
+  assert.equal(
+    stateChanging.isRepeatable,
+    false,
+    'a state-changing write may have landed before an interrupt, so it must never be repeated blindly'
+  );
+});
+
 test('resume reconciles UNKNOWN_OUTCOME via the Registry boundary BEFORE any retry, and shows non-repeatable ops', async () => {
   const { scheduler, executor, store, registry } = makeHarness({
     respond: (request) => (request.attempt === 1 ? { outcome: 'unknown' } : { outcome: 'succeeded' })
