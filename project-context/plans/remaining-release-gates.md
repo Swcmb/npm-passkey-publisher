@@ -1,11 +1,10 @@
 # Remaining Release Gates — User Authorization Checklist (P4 / P6)
 
-> Status: **DECISIONS MADE (2026-12-01, user-delegated); EXECUTION AWAITING
-> CREDENTIALS**. No irreversible external write has been performed by the
-> agent. All strategy choices below were decided by the agent because the user
-> delegated them. The only remaining blocker is physical: npm is not logged in
-> (`npm whoami` → E401) and passkey confirmation requires a human at the
-> keyboard — neither can be supplied or faked by an agent.
+> Status: **EXECUTED (2026-12-02) — `npm-passkey-publisher@0.1.0` is public.**
+> The authorized release ran through this tool's own `auth challenge --` gate
+> with a human passkey and was verified by Registry read-back (version,
+> `latest` dist-tag, integrity and shasum matching the local tarball byte for
+> byte). What remains is the macOS real-environment gate described in §3.
 
 ## 1. What the agent has completed (no user authorization needed)
 

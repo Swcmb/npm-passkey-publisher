@@ -1,6 +1,6 @@
 # Phase gates — npm-passkey-publisher
 
-> Review snapshot: 2026-11-30. Repository: [Swcmb/npm-passkey-publisher](https://github.com/Swcmb/npm-passkey-publisher), public default branch: `main`.
+> Review snapshot: 2026-12-02. Repository: [Swcmb/npm-passkey-publisher](https://github.com/Swcmb/npm-passkey-publisher), public default branch: `main`.
 >
 > This document describes implementation evidence in the repository, not the intended product interface. A local or contract gate cannot satisfy a real-service gate.
 
@@ -14,7 +14,7 @@
 | `PENDING` | Required evidence has not been collected. It is not a pass. |
 | `BLOCKED` | A prerequisite is absent; dependent capability must remain disabled. |
 
-The reference environment recorded in README is Windows 11 x64, Node.js v24.22.2, and npm 11.19.1. Since the previous snapshot several real-service gates were promoted from PENDING to `real` (see the overall status table and per-phase sections): a real npm Web OTP challenge completed end to end through `auth challenge --` with a human KeePassXC passkey; a real Stage publish/approve round-trip with Registry read-back; a real npm Trusted Publisher creation; and a GitHub-hosted OIDC stage publish. Still not evidenced: password-bearing KeePassXC unlock, unattended passkey automation, a programmatic (non-interactive) Registry write adapter in the public CLI, batch write reconciliation, and macOS.
+The reference environment recorded in README is Windows 11 x64, Node.js v24.22.2, and npm 11.19.1. Since the previous snapshot several real-service gates were promoted from PENDING to `real` (see the overall status table and per-phase sections): a real npm Web OTP challenge completed end to end through `auth challenge --` with a human KeePassXC passkey; a real Stage publish/approve round-trip with Registry read-back; a real npm Trusted Publisher creation; and a GitHub-hosted OIDC stage publish. Still not evidenced: password-bearing KeePassXC unlock, unattended passkey automation, batch write execution end to end (the write-path router is structural because every write catalog shape is `unsupported`, so no write operation is planned as executable), and macOS. Since the previous snapshot this repository itself was released publicly as `npm-passkey-publisher@0.1.0` through `auth challenge --` with Registry read-back and byte-identical tarball integrity (see Phase 5).
 
 ## Overall status
 

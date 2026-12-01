@@ -1,5 +1,14 @@
 # Feature status
 
+> Snapshot 2026-12-02. Change since the previous snapshot: this package is now
+> **published publicly as `npm-passkey-publisher@0.1.0`** (Registry read-back:
+> version `0.1.0`, `latest` dist-tag, integrity and shasum matching the local
+> tarball byte for byte). The release ran through the tool's own
+> `auth challenge --` human-passkey gate. Batch write execution remains
+> structural: every write catalog shape is still `unsupported`, so no batch
+> write operation is planned as executable. macOS real verification is still
+> absent.
+
 This page describes the behavior present in the repository, not the eventual product specification. “Available” in CLI help means the command has a local or recording implementation. It does not mean the command is production-ready or connected to npm.
 
 ## Status vocabulary
