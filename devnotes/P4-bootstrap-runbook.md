@@ -1,6 +1,6 @@
 # P4 — First-package bootstrap runbook (stage-first)
 
-**Status: DECISIONS MADE; EXECUTION AWAITING USER CREDENTIALS.** The strategy is
+**Status: EXECUTED — `npm-passkey-publisher@0.1.0` was published publicly on 2026-12-02.** The strategy is
 fixed by `project-context/plans/remaining-release-gates.md` §3: package name
 `npm-passkey-publisher` (verified available, registry 404), route **stage-first**,
 first release `0.1.0` on dist-tag `latest`, `private: true` until the moment of
