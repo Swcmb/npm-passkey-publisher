@@ -24,6 +24,7 @@ eslint.config.mjs
 package-lock.json
 package.json
 project-context/docs/2026-11-30-blocked-breakdown.md
+project-context/plans/remaining-release-gates.md
 project-context/specs/auth-broker-totp-spec.md
 project-context/specs/ci-baseline-spec.md
 project-context/specs/keepass-real-adapter-spec.md
@@ -32,6 +33,7 @@ project-context/specs/npm-pty-runner-spec.md
 project-context/specs/passkey-authentication-architecture-spec.md
 project-context/specs/phase1-doctor-probes-spec.md
 project-context/specs/production-implementation-spec.md
+project-context/specs/uia-automation-decision-record.md
 project-context/specs/webauthn-headless-poc-spec.md
 scripts/benchmark-doctor.ts
 scripts/check-license.ts
