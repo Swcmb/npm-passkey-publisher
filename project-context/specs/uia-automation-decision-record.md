@@ -1,8 +1,13 @@
 # UIA Passkey-Automation Decision Record (P5)
 
-> Status: **DECISION PENDING — user sign-off required**. This document is a
-> decision-support record, not an authorization to enable automation. No
-> runtime behavior is changed by it. Last updated 2026-12-01.
+> Status: **DECIDED — KEEP UIA DISABLED / FROZEN** (2026-12-01). The user
+> delegated this decision to the agent. The threat model in §3 has unmitigated
+> rows (window spoofing, clickjacking, wrong-challenge confirmation, secret
+> leakage) and no concrete driver exists to answer them with evidence. Enabling
+> automation would weaken the project's human-confirmation red line, so the
+> default-off policy in §5 is adopted as the final decision. No runtime
+> behavior is changed by this document: `enabled` stays false, no driver is
+> shipped, and UIA stays out of every public CLI path.
 
 ## 1. Question
 
@@ -81,5 +86,8 @@ authorization model, and a user decision. The agent-side work required to reach
 a decision is this record plus a review checklist and a negative-test matrix —
 all of which can be produced without changing runtime behavior.
 
-**User decision needed:** accept the default-off recommendation, or supply the
-threat/authorization model inputs that would justify revisiting it.
+**Decision (2026-12-01):** keep UIA disabled and frozen at spec stage. The user
+delegated this decision to the agent. The unmitigated threat-model rows and the
+human-confirmation red line make enablement unjustified. This closes P5 at the
+strategy level. Revisiting would require a concrete driver plus evidence for
+every §3 row and a new explicit authorization — not merely a config flip.

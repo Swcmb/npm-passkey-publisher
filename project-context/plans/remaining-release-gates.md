@@ -1,7 +1,11 @@
 # Remaining Release Gates — User Authorization Checklist (P4 / P6)
 
-> Status: **ACTION REQUIRED FROM USER**. No irreversible external write has
-> been performed by the agent. The structural work is complete through P3.
+> Status: **DECISIONS MADE (2026-12-01, user-delegated); EXECUTION AWAITING
+> CREDENTIALS**. No irreversible external write has been performed by the
+> agent. All strategy choices below were decided by the agent because the user
+> delegated them. The only remaining blocker is physical: npm is not logged in
+> (`npm whoami` → E401) and passkey confirmation requires a human at the
+> keyboard — neither can be supplied or faked by an agent.
 
 ## 1. What the agent has completed (no user authorization needed)
 
@@ -41,29 +45,41 @@ perform them:
   contract tests, `npm pack` / local / global install records, CI on Linux and
   Windows.
 
-### User decisions required
-1. Package name/semver starting version, dist-tag policy, release timing,
-   account and channel, stage-first vs direct.
-2. Whether to flip `package.json.private` from `true` to `false`. The
-   distribution contract test intentionally requires `true` until the user
-   authorizes public release.
-3. Version compatibility and exact-engines policy; what breaking changes are
-   allowed; when or whether to unpublish/deprecate.
-4. macOS: add `macos-latest` CI matrix and a repeatable pack/install/CLI smoke
-   gate; real macOS KeePassXC/browser verification requires a real macOS
-   runner or machine and a user-authorized disposable account.
+### Decisions (made 2026-12-01, user-delegated)
+1. **Package name:** `npm-passkey-publisher`. Verified free on the registry
+   (`npm view npm-passkey-publisher` → 404 Not Found).
+2. **Publish route:** **stage-first**. Publish a staged candidate, then approve
+   it with a human passkey. Direct OIDC publish was explicitly NOT chosen: its
+   P2 template is structural only and would need a publish-capable Trusted
+   Publisher, which adds risk for no benefit here.
+3. **Starting version:** `0.1.0`; dist-tag `latest`. Patch/minor bumps follow
+   semver; no breaking changes in the 0.x line.
+4. **Engines:** keep exact pins (`node 24.22.2`, `npm 11.19.1`) as recorded;
+   no widening until a real compatibility matrix exists.
+5. **Private flag:** stay `true` until the actual release command is about to
+   run. The distribution contract test intentionally requires `true`; flip it
+   only in the same change set that publishes `0.1.0`, never speculatively.
+6. **Deprecation/unpublish:** none planned. Treat published versions as
+   immutable; use a new version, not unpublish, to correct a release.
+7. **macOS:** add `macos-latest` to the CI matrix as a static gate only; real
+   macOS KeePassXC/browser verification stays an explicit user-side gate.
+
+### Credentials / physical actions still required from the user
+- Log in to npm on this machine (`npm login`, passkey-only 2FA) — agent cannot
+  do this and must never be given the password/token.
+- Complete the KeePassXC human confirmation for each real write.
+- Provide the GitHub repo name if the OIDC route is later exercised.
 
 ### Irreversible external writes (agent will not perform)
 - `npm publish` / making the package public.
 - Changing Trust from stage-only to publish-capable in the real npm registry.
 - Pushing a release workflow/tag/dispatch that can publish.
 
-## 4. What to tell the agent when ready
+## 4. What remains — physical actions only
 
-- For P5: "accept the default-off recommendation" or provide the threat-model
-  and authorization-model inputs from
-  `project-context/specs/uia-automation-decision-record.md` sections 3–4.
-- For P4/P6: name the disposable package, version/channel, the chosen publish
-  route, and state that the user will execute the real npm/GitHub steps and
-  provide the outputs for phase-gate evidence. The agent can then prepare the
-  exact commands, runbooks, and evidence templates.
+All decisions are made (see §3 and the P5 decision record). See
+`devnotes/P4-bootstrap-runbook.md` for the exact command sequence. The user
+only needs to: (1) `npm login` on this machine, (2) execute the runbook's three
+real commands with human passkey confirmation, (3) paste the outputs back so
+the agent can record real-service evidence in `docs/phase-gates.md`. The agent
+will not perform or request credentials for any of these steps.

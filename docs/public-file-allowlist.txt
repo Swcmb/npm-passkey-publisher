@@ -5,6 +5,7 @@ PLAN.md
 README.md
 devnotes/DEVNOTES.md
 devnotes/P1-real-service-runbook.md
+devnotes/P4-bootstrap-runbook.md
 devnotes/PHASE-C-REAL-VERIFICATION.md
 docs/architecture.md
 docs/feature-status.md
