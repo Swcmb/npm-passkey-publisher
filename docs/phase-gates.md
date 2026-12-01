@@ -163,10 +163,11 @@ Direct-first publishing remains a separate opt-in gate and is not required for t
 
 ## Phase 6 — OIDC Trust Manager
 
-**Status: Trusted Publisher creation and a GitHub-hosted OIDC stage publish are `real` (driven through `auth challenge --` and a real runner); programmatic Trust mutation/revoke is PENDING.**
+**Status: Trusted Publisher creation and a GitHub-hosted OIDC stage publish are `real` (driven through `auth challenge --` and a real runner); programmatic read-only Trust discovery is a contract-tested seam, real discovery needs a logged-in npm session; programmatic Trust mutation/revoke is PENDING.**
 
 Implemented:
 
+- A programmatic read-only Trust discovery adapter (`src/trust-read-adapter.ts`): injectable `npm trust list --json` reader, fail-closed parsing (no guessed schema without a caller-supplied parser), secret/environment rejection before any process call, and `applyTrust`/`revokeTrust` permanently unreachable (FR-19). It plugs into `trust list` via an injected boundary; the public CLI default stays recording/trapping. Conflict detection is re-used from the existing pure workflow.
 - Conservative Trust conflict handling.
 - Stage-only workflow policy by default; an explicit `publishMode: 'direct'` opt-in generates exactly one `npm publish --provenance` step and still passes all 9 checks. `--allow-publish` is not implied by Trust configuration or by template generation.
 - Destructive Trust action confirmation model.
@@ -182,8 +183,9 @@ Real evidence (2026-11-30):
 
 Missing:
 
-- Programmatic npm Trust discovery and mutation (creation is real; discovery/revoke are not wired).
-- `trust revoke` cleanup for disposable packages.
+- One real logged-in `npm trust list --json` run through the injected adapter with a real response parser and Registry/npm evidence (the read-only seam is contract-tested here, but no login was available to prove a real discovery).
+- Programmatic npm Trust creation (creation is real via the manual `auth challenge --` gate; programmatic mutation remains PENDING).
+- `trust revoke` cleanup for disposable packages (FR-19 keeps automated revoke blocked; real revoke is a MANUAL user gate).
 - One user-authorized GitHub-hosted **direct** publish on a disposable package with a publish-capable Trusted Publisher and Registry read-back (structural template only is not evidence).
 
 **Required real exit evidence:** a disposable npm package, a matching GitHub repository/workflow, explicit Trust setup, a GitHub-hosted Stage-only run, and Registry read-back proving the expected Stage exists. Direct publish additionally requires publish-capable Trust and a read-back proving the version and provenance.

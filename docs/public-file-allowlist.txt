@@ -92,6 +92,7 @@ src/status-workflow.ts
 src/trust-boundaries.ts
 src/trust-edge.ts
 src/trust-evidence.ts
+src/trust-read-adapter.ts
 src/trust-workflow.ts
 src/webauthn-bridge.ts
 src/webauthn-headless-poc.ts
@@ -141,6 +142,7 @@ test/contract/stage-cli-contract.test.ts
 test/contract/stage-workflow-contract.test.ts
 test/contract/status-overview-contract.test.ts
 test/contract/trust-cli-contract.test.ts
+test/contract/trust-read-adapter-contract.test.ts
 test/contract/trust-workflow-contract.test.ts
 test/contract/webauthn-headless-poc-contract.test.ts
 test/contract/workflow-cli-contract.test.ts
@@ -208,6 +210,7 @@ test/security/stage-cli-security.test.ts
 test/security/stage-workflow-security.test.ts
 test/security/status-overview-security.test.ts
 test/security/trust-cli-security.test.ts
+test/security/trust-read-adapter-security.test.ts
 test/security/trust-workflow-security.test.ts
 test/security/webauthn-bridge-security.test.ts
 test/security/webauthn-headless-poc-security.test.ts
