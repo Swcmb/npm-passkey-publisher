@@ -161,6 +161,33 @@ Missing:
 
 Direct-first publishing remains a separate opt-in gate and is not required for the Stage-first MVP.
 
+**Real evidence (2026-12-02) — first public release of this package.**
+
+- Authorised by the owner on 2026-12-01; `package.json` moved to `0.1.0` with
+  `private: false` in the same change set as the release (commit `2371453`), and
+  the distribution contract test now asserts that released state with the
+  authorisation recorded.
+- Published through this tool's own human-passkey gate:
+  `npm run cli -- auth challenge -- publish <tarball> --access public` with
+  `NPM_PASSKEY_REAL_CHALLENGE=1`. The PTY runner captured npm's un-masked
+  `authUrl`, dispatched it to system Edge, the account completed a real
+  WebAuthn ceremony (Windows Hello passkey), npm polled its own `doneUrl`, and
+  the registry answered `PUT 202`.
+- Registry read-back (direct packument, cache bypassed):
+  `npm-passkey-publisher@0.1.0`, `dist-tags.latest = 0.1.0`,
+  integrity `sha512-SDivJl6oSyhXdc5QsDwxSv/tT+SQ7xNVtqXEb1gzfKo9tf4rufDEE6qKy81YH6fJ5UsA9W7WtWOQP7ODLnvv2A==`,
+  shasum `92222ae70fff94e16f58303cd1e6835dce321b58`,
+  maintainer `ianwusb`, published `2026-12-01T16:00:07.662Z`.
+- Byte identity: the published integrity and shasum were recomputed from the
+  local tarball and matched exactly, so no repack occurred between `npm pack`
+  and the Registry copy.
+- Two platform facts learned here, both reproducible: `npm stage publish`
+  answers `400 Version uniqueness check failed unexpectedly` for a package that
+  has never been published (so a first release cannot be stage-first), and a
+  first publish of a new package name surfaces as `0.0.0-stage` in the
+  packument before the real version lands; a second publish is needed for the
+  real version to appear when the first one only created the placeholder.
+
 ## Phase 6 — OIDC Trust Manager
 
 **Status: Trusted Publisher creation and a GitHub-hosted OIDC stage publish are `real` (driven through `auth challenge --` and a real runner); programmatic read-only Trust discovery is a contract-tested seam, real discovery needs a logged-in npm session; programmatic Trust mutation/revoke is PENDING.**
