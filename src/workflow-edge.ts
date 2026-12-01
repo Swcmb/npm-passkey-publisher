@@ -89,9 +89,11 @@ export function createWorkflowGenerateRouteContext(
   }
 
   const workflow = generated.workflow;
-  const check = checkGeneratedWorkflow(workflow.yaml, {
-    reviewedActions: workflow.metadata.reviewedActions
-  });
+  const checkPolicy = {
+    reviewedActions: workflow.metadata.reviewedActions,
+    publishMode: workflow.metadata.publishMode
+  };
+  const check = checkGeneratedWorkflow(workflow.yaml, checkPolicy);
   if (!check.ok) {
     return fail(check.error, check.exitCode);
   }
@@ -119,6 +121,7 @@ export function createWorkflowGenerateRouteContext(
     },
     oidcMode: metadata.oidcMode,
     publishCommand: metadata.publishCommand,
+    publishMode: metadata.publishMode,
     persistentWriteToken: metadata.persistentWriteToken,
     checks: check.checks.map((item) => ({ id: item.id, field: item.field, status: item.status })),
     realOidcPublishGate: {
@@ -136,7 +139,7 @@ export function createWorkflowGenerateRouteContext(
     const written = writeGeneratedWorkflow(
       {
         yaml: workflow.yaml,
-        policy: { reviewedActions: workflow.metadata.reviewedActions },
+        policy: checkPolicy,
         targetPath: deps.write.targetPath,
         allowWrite: deps.allowWrite,
         overwriteExisting: deps.overwriteExisting

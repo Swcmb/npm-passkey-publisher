@@ -55,12 +55,22 @@ export interface StageTriggerConfig {
   readonly branch?: string;
 }
 
+/**
+ * Publish mode is an explicit opt-in. The default and every legacy caller stay
+ * `stage-only`; `direct` is a separate, dangerous mode that emits a real
+ * `npm publish --provenance` template. The real publish gate remains PENDING
+ * and manual in both modes: generating a direct template never publishes.
+ */
+export type OidcPublishMode = 'stage-only' | 'direct';
+
 export interface OidcWorkflowInput {
   readonly packageName: string;
   readonly trigger: StageTriggerConfig;
   readonly reviewedActions: readonly ReviewedActionSha[];
   /** Optional npm scope, e.g. `@example-scope`; empty or omitted for unscoped. */
   readonly registryScope?: string;
+  /** Explicit opt-in; omitted means `stage-only` (never direct by default). */
+  readonly publishMode?: OidcPublishMode;
 }
 
 export interface GeneratedWorkflowMetadata {
@@ -73,7 +83,7 @@ export interface GeneratedWorkflowMetadata {
   readonly permissions: Readonly<Record<'contents' | 'id-token', string>>;
   readonly oidcMode: 'native-npm-oidc';
   readonly publishCommand: string;
-  readonly publishMode: 'stage-only';
+  readonly publishMode: OidcPublishMode;
   readonly persistentWriteToken: false;
   readonly realOidcPublishGate: typeof REAL_OIDC_PUBLISH_GATE;
 }
@@ -90,6 +100,12 @@ export type GenerateOidcWorkflowResult =
 export interface WorkflowPolicy {
   /** The reviewed full-SHA table every `uses:` ref must match exactly. */
   readonly reviewedActions: readonly ReviewedActionSha[];
+  /**
+   * The mode the template was generated for. Omitted means `stage-only`, which
+   * keeps every legacy caller strict. `direct` is a separate explicit opt-in
+   * that permits exactly one direct `npm publish --provenance` step.
+   */
+  readonly publishMode?: OidcPublishMode;
 }
 
 export interface PolicyCheckItem {
@@ -191,6 +207,14 @@ function validateReviewedActions(actions: unknown): Rejection | undefined {
   return undefined;
 }
 
+function validatePublishMode(value: unknown): Rejection | undefined {
+  if (value === undefined) return undefined;
+  if (value !== 'stage-only' && value !== 'direct') {
+    return reject('publishMode', EXIT_CODES.usageError, "must be 'stage-only' or 'direct'");
+  }
+  return undefined;
+}
+
 function validateRegistryScope(value: unknown): Rejection | undefined {
   if (value === undefined) return undefined;
   const shape = checkPlainString(value, 'registryScope', true);
@@ -202,9 +226,9 @@ function validateRegistryScope(value: unknown): Rejection | undefined {
   return undefined;
 }
 
-function buildYaml(packageName: string, trigger: StageTriggerConfig, actions: readonly ReviewedActionSha[], scope: string, publishCommand: string): string {
+function buildYaml(packageName: string, trigger: StageTriggerConfig, actions: readonly ReviewedActionSha[], scope: string, publishCommand: string, publishMode: OidcPublishMode): string {
   const lines: string[] = [
-    'name: stage-publish-oidc',
+    publishMode === 'direct' ? 'name: direct-publish-oidc' : 'name: stage-publish-oidc',
     '# GENERATED TEMPLATE ONLY: this file is generated mock-state. It has never',
     '# run, nothing here has published anything, and no real OIDC publish has',
     '# occurred. The real OIDC publish gate is PENDING and manual: the user',
@@ -240,7 +264,9 @@ function buildYaml(packageName: string, trigger: StageTriggerConfig, actions: re
     );
   });
   lines.push(
-    '      - name: Stage publish via native npm OIDC',
+    publishMode === 'direct'
+      ? '      - name: Direct publish via native npm OIDC (user-configured Trusted Publisher required)'
+      : '      - name: Stage publish via native npm OIDC',
     `        run: ${publishCommand}`
   );
   if (scope.length > 0) {
@@ -276,11 +302,17 @@ export function generateOidcWorkflow(input: OidcWorkflowInput): GenerateOidcWork
   if (scopeRejection) return { ok: false, ...scopeRejection };
   const registryScope = typeof rawScope === 'string' ? rawScope : '';
 
-  const publishCommand = registryScope.length > 0
-    ? 'npm stage publish --provenance --access public'
-    : 'npm stage publish --provenance';
+  const rawMode = (input as Partial<OidcWorkflowInput> | undefined)?.publishMode;
+  const modeRejection = validatePublishMode(rawMode);
+  if (modeRejection) return { ok: false, ...modeRejection };
+  const publishMode: OidcPublishMode = rawMode === 'direct' ? 'direct' : 'stage-only';
 
-  const yaml = buildYaml(packageName, trigger, reviewedActions, registryScope, publishCommand);
+  const accessFlag = registryScope.length > 0 ? ' --access public' : '';
+  const publishCommand = publishMode === 'direct'
+    ? `npm publish --provenance${accessFlag}`
+    : `npm stage publish --provenance${accessFlag}`;
+
+  const yaml = buildYaml(packageName, trigger, reviewedActions, registryScope, publishCommand, publishMode);
 
   const metadata: GeneratedWorkflowMetadata = {
     state: GENERATED_TEMPLATE_ONLY,
@@ -292,7 +324,7 @@ export function generateOidcWorkflow(input: OidcWorkflowInput): GenerateOidcWork
     permissions: { contents: 'read', 'id-token': 'write' },
     oidcMode: 'native-npm-oidc',
     publishCommand,
-    publishMode: 'stage-only',
+    publishMode,
     persistentWriteToken: false,
     realOidcPublishGate: REAL_OIDC_PUBLISH_GATE
   };
@@ -417,17 +449,36 @@ function checkSecrets(text: string): PolicyCheckItem | { field: string; detail: 
   return { id: 'secrets', field: 'secrets', status: 'pass' };
 }
 
-function checkPublishStep(text: string): PolicyCheckItem | { field: string; detail: string } {
-  // Stage-only templates must never carry a direct publish, even alongside a
-  // valid Stage step: direct publish is a separate explicit opt-in.
-  if (lineMatches(text, /\bnpm\s+publish\b/g).length > 0) {
+function checkPublishStep(text: string, publishMode: OidcPublishMode): PolicyCheckItem | { field: string; detail: string } {
+  const direct = lineMatches(text, /\bnpm\s+publish\b/g);
+  const staged = lineMatches(text, /\bnpm\s+stage\s+publish\b/g);
+
+  if (publishMode === 'direct') {
+    // Direct mode permits exactly ONE direct publish and NO stage publish.
+    // Every other gate (permissions/secrets/token/runner/actions/yamlSafety)
+    // is unchanged and remains fail-closed.
+    if (direct.length !== 1) {
+      return { field: 'publishStep', detail: 'field=publishStep: direct mode requires exactly one npm publish --provenance step' };
+    }
+    if (staged.length > 0) {
+      return { field: 'publishStep', detail: 'field=publishStep: direct mode must not combine a stage publish with a direct publish' };
+    }
+    const command = text.match(/\bnpm\s+publish\b([^\n]*)/);
+    if (!(command?.[1] ?? '').includes('--provenance')) {
+      return { field: 'publishStep', detail: 'field=publishStep: npm publish without --provenance is forbidden; native npm OIDC requires provenance' };
+    }
+    return { id: 'publishStep', field: 'publishStep', status: 'pass' };
+  }
+
+  // Stage-only templates (the default and every legacy caller) must never carry
+  // a direct publish, even alongside a valid Stage step.
+  if (direct.length > 0) {
     return { field: 'publishStep', detail: 'field=publishStep: direct npm publish is forbidden in a stage-only template; use npm stage publish --provenance' };
   }
-  const occurrences = lineMatches(text, /\bnpm\s+stage\s+publish\b([^\n]*)/g);
-  if (occurrences.length === 0) {
+  if (staged.length === 0) {
     return { field: 'publishStep', detail: 'field=publishStep: no npm stage publish step found; the Stage publish step via native npm OIDC is required' };
   }
-  for (const match of occurrences) {
+  for (const match of lineMatches(text, /\bnpm\s+stage\s+publish\b([^\n]*)/g)) {
     if (!(match[1] ?? '').includes('--provenance')) {
       return { field: 'publishStep', detail: 'field=publishStep: npm stage publish without --provenance is forbidden; native npm OIDC requires provenance' };
     }
@@ -571,6 +622,11 @@ export function checkGeneratedWorkflow(
       checks: []
     };
   }
+  const modeRejection = validatePublishMode(policy?.publishMode);
+  if (modeRejection) {
+    return { ok: false, exitCode: modeRejection.exitCode, error: modeRejection.error, field: modeRejection.field, checks: [] };
+  }
+  const publishMode: OidcPublishMode = policy?.publishMode === 'direct' ? 'direct' : 'stage-only';
   if (containsSecret(yamlText)) {
     return {
       ok: false,
@@ -608,7 +664,7 @@ export function checkGeneratedWorkflow(
   if (!actions.ok) return actions;
   const secrets = runCheck(checkSecrets(yamlText));
   if (!secrets.ok) return secrets;
-  const publishStep = runCheck(checkPublishStep(yamlText));
+  const publishStep = runCheck(checkPublishStep(yamlText, publishMode));
   if (!publishStep.ok) return publishStep;
   const persistentToken = runCheck(checkPersistentToken(yamlText));
   if (!persistentToken.ok) return persistentToken;

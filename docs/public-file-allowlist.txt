@@ -197,6 +197,7 @@ test/security/manifest-security.test.ts
 test/security/npm-exec-security.test.ts
 test/security/npm-otp-injection-security.test.ts
 test/security/npm-pty-runner-security.test.ts
+test/security/oidc-direct-publish-security.test.ts
 test/security/oidc-workflow-security.test.ts
 test/security/preflight-security.test.ts
 test/security/publish-security.test.ts
