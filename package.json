@@ -1,7 +1,7 @@
 {
   "name": "npm-passkey-publisher",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
+  "private": false,
   "description": "CLI-first npm authentication broker and release orchestrator.",
   "license": "GPL-3.0-or-later",
   "type": "module",

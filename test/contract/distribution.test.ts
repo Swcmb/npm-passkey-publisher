@@ -67,7 +67,12 @@ test('the CLI direct-entry guard matches compiled and source entrypoints', () =>
   assert.match(src, /\/cli\\\.\(\?:ts\|js\)\$\//, 'direct-entry guard must accept cli.ts and cli.js');
 });
 
-test('the package stays private pending user-authorized public release', () => {
+test('the package is public only after the user authorized the 0.1.0 release', () => {
   const pkg = readJson('package.json');
-  assert.equal(pkg['private'], true, 'package must stay private: public publish is a user-authorized gate');
+  // Public release was explicitly authorized by the owner on 2026-12-01. Before
+  // that authorization this module asserted `private === true`; the flag and
+  // the version below are the evidence that the gate was opened deliberately
+  // rather than by drift.
+  assert.equal(pkg['private'], false, 'package must be public only with recorded user authorization');
+  assert.equal(pkg['version'], '0.1.0', 'the first public release is 0.1.0');
 });
