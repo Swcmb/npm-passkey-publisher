@@ -17,7 +17,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-export type DigestAlgorithm = 'sha256' | 'sha512';
+export type DigestAlgorithm = 'sha1' | 'sha256' | 'sha512';
 
 export interface ParsedDigest {
   readonly algorithm: DigestAlgorithm;
@@ -26,11 +26,13 @@ export interface ParsedDigest {
 }
 
 const HEX_BODY: Readonly<Record<DigestAlgorithm, RegExp>> = Object.freeze({
+  sha1: /^[0-9a-f]{40}$/,
   sha256: /^[0-9a-f]{64}$/,
   sha512: /^[0-9a-f]{128}$/
 });
 
 const SRI_BODY: Readonly<Record<DigestAlgorithm, RegExp>> = Object.freeze({
+  sha1: /^sha1-[A-Za-z0-9+/]{27}=$/,
   sha256: /^sha256-[A-Za-z0-9+/]{43}=$/,
   sha512: /^sha512-[A-Za-z0-9+/]{86}==$/
 });
@@ -44,13 +46,13 @@ const SRI_BODY: Readonly<Record<DigestAlgorithm, RegExp>> = Object.freeze({
 export function parseDigest(value: unknown): ParsedDigest | undefined {
   if (typeof value !== 'string') return undefined;
   const text = value.trim();
-  const colon = /^(sha256|sha512):([0-9a-fA-F]+)$/.exec(text);
+  const colon = /^(sha1|sha256|sha512):([0-9a-fA-F]+)$/.exec(text);
   if (colon !== null) {
     const algorithm = colon[1] as DigestAlgorithm;
     const hex = (colon[2] as string).toLowerCase();
     return HEX_BODY[algorithm].test(hex) ? { algorithm, hex } : undefined;
   }
-  for (const algorithm of ['sha256', 'sha512'] as const) {
+  for (const algorithm of ['sha1', 'sha256', 'sha512'] as const) {
     if (!SRI_BODY[algorithm].test(text)) continue;
     const base64 = text.slice(algorithm.length + 1);
     const hex = Buffer.from(base64, 'base64').toString('hex');

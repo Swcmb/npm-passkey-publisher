@@ -91,6 +91,7 @@ src/stage-approve-prewrite-check.ts
 src/stage-boundaries.ts
 src/stage-cli-adapter.ts
 src/stage-edge.ts
+src/stage-probe.ts
 src/stage-workflow.ts
 src/status-edge.ts
 src/status-workflow.ts
@@ -259,6 +260,7 @@ test/unit/scheduler.test.ts
 test/unit/setup-workflow.test.ts
 test/unit/stage-approve-guard.test.ts
 test/unit/stage-approve-prewrite-check.test.ts
+test/unit/stage-probe.test.ts
 test/unit/stage-workflow.test.ts
 test/unit/status-workflow.test.ts
 test/unit/system-browser.test.ts
