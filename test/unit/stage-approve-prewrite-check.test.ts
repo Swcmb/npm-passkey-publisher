@@ -21,7 +21,7 @@ const ARGV = ['stage', 'approve', FACTS.stageId] as const;
 const BYTES = 'staged-tarball-bytes';
 
 function digest(value: string): string {
-  return \`sha256:\${createHash('sha256').update(value).digest('hex')}\`;
+  return 'sha256:' + createHash('sha256').update(value).digest('hex');
 }
 
 function request(overrides: Partial<WriteArgvRequest> = {}): WriteArgvRequest {
@@ -69,8 +69,8 @@ test('matching Stage facts and downloaded bytes pass the final preflight', () =>
     const calls: string[] = [];
     const probe = probeFor(artifactPath);
     const check = createStageApprovePreWriteCheck({
-      inspect: (stageId) => { calls.push(\`view:\${stageId}\`); return probe.inspect(stageId); },
-      download: (stageId) => { calls.push(\`download:\${stageId}\`); return probe.download(stageId); }
+      inspect: (stageId) => { calls.push('view:' + stageId); return probe.inspect(stageId); },
+      download: (stageId) => { calls.push('download:' + stageId); return probe.download(stageId); }
     });
     assert.deepEqual(check(request(), ARGV), { ok: true });
     assert.deepEqual(calls, ['view:stage-abc-1234', 'download:stage-abc-1234']);
