@@ -23,6 +23,7 @@ import { createStageCliAdapter } from './stage-cli-adapter.js';
 import { createStageApprovePreWriteCheck } from './stage-approve-prewrite-check.js';
 import { createNpmStageProbe } from './stage-probe.js';
 import { createRealNpmSpawnRunner } from './npm-spawn-runner.js';
+import { createReadOnlyTrustBoundary } from './trust-read-adapter.js';
 import {
   createStageApproveRouteContext,
   createStageDownloadRouteContext,
@@ -77,6 +78,10 @@ const BATCH_RECONCILE_ENV = 'NPM_PASSKEY_BATCH_RECONCILE';
  * keeps the refusing default.
  */
 const STAGE_ARTIFACT_ENV = 'NPM_PASSKEY_STAGE_ARTIFACT';
+/** Opt-in to a real read-only `npm trust list --json` boundary for `trust list`. */
+const REAL_TRUST_ENV = 'NPM_PASSKEY_REAL_TRUST';
+/** Package filter for the real trust list route; `trust list` itself has no argv. */
+const TRUST_PACKAGE_ENV = 'NPM_PASSKEY_TRUST_PACKAGE';
 // BATCH_WRITE_ENV and WRITE_APPROVAL_ENV are exported from their modules (single source of truth).
 const CONFIG_PATH_ENV = 'NPM_PASSKEY_CONFIG_PATH';
 const REAL_EXEC_ENV = 'NPM_PASSKEY_REAL_EXEC';
@@ -235,7 +240,23 @@ async function buildRouteContext(args: readonly string[]): Promise<RouteContext 
   }
   if (isStageWithId('approve')) return createStageApproveRouteContext(args);
   if (isStageWithId('reject')) return createStageRejectRouteContext(args);
-  if (isTrustList) return createTrustListRouteContext(args);
+  if (isTrustList) {
+    // Opt-in real read-only Trust discovery. Default stays recording/trapping;
+    // apply/revoke remain unreachable in the adapter (FR-19).
+    if (process.env[REAL_TRUST_ENV] !== '1') return createTrustListRouteContext(args);
+    const trustPackage = process.env[TRUST_PACKAGE_ENV];
+    return createTrustListRouteContext(args, {
+      request: {
+        ...(trustPackage === undefined || trustPackage.trim().length === 0 ? {} : { packageName: trustPackage }),
+        boundaries: {
+          trust: createReadOnlyTrustBoundary({
+            enabled: true,
+            runner: createRealNpmSpawnRunner()
+          })
+        }
+      }
+    });
+  }
   if (isTrustWithPackage('apply')) return createTrustApplyRouteContext(args);
   // The public `trust verify` name stays a CLI-only alias: its read is the
   // real `trust list` boundary with a package filter, never a fabricated
