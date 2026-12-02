@@ -107,7 +107,7 @@ Missing:
 
 ## Phase 4 — Command Catalog + Batch Engine
 
-**Status: planner and durable local state implemented; bounded read-only executor is `real` on cataloged shapes; authenticated write execution is PENDING.**
+**Status: planner and durable local state implemented; bounded read-only executor is `real` on cataloged shapes; a human-gated Batch **Stage approve** has now been executed for real end to end (2026-12-02).**
 
 Implemented:
 
@@ -120,6 +120,40 @@ Implemented:
 - A bounded executor (`src/batch-executor.ts`, `NPM_PASSKEY_BATCH_EXEC=1`) that runs only cataloged **read-only** shapes via the recording or real-local PTY runner.
 - A real **read-only** Registry read-back boundary (`src/registry-read-boundary.ts`, `NPM_PASSKEY_BATCH_RECONCILE=1`) that resolves an `UNKNOWN_OUTCOME` on `resume` to not-applied / applied-verified / applied-digest-mismatch, degrading to registry-unavailable on any failure.
 - A Batch-only `human-gated` planning capability on `npm-stage-approve` while its global catalog `status` remains `unsupported`; the ordinary `exec` route therefore continues to reject it.
+
+**Real evidence (2026-12-02) — one Batch Stage approve, end to end.**
+
+- Staged a candidate for the disposable package (`@ianwusb/npm-passkey-smoke@0.0.2`,
+  stage id `73a12f01-ac4c-4964-a686-8b4166b4d237`) through `auth challenge --`,
+  then approved it through the Batch write path with
+  `NPM_PASSKEY_BATCH_EXEC=1`, `NPM_PASSKEY_BATCH_WRITE=1`,
+  `NPM_PASSKEY_REAL_CHALLENGE=1`, an exact-argv
+  `NPM_PASSKEY_WRITE_APPROVAL` document, a capability bound to the manifest hash
+  and candidate digest, and `NPM_PASSKEY_STAGE_ARTIFACT` pointing at the
+  operator's own tarball.
+- Scheduler state for `run-02234775-30cf-4f8e-bcc7-6ebe8e796529` records the
+  full path: `DISCOVERED → PREFLIGHT_OK → EXECUTING → VERIFYING (digest matches
+  approved value) → SUCCEEDED (human-confirmed npm command completed, exit 0)`
+  with `attempts=1` — one attempt, no retry.
+- Registry read-back (direct packument): versions `0.0.0-stage, 0.0.1, 0.0.2`;
+  `dist-tags.latest = 0.0.2`; integrity
+  `sha512-EdXC/mGkV83NBgsb1ijz+oupk2ijBSq4QSgcGPqf73NfqIXEWjAXVpZs/PiTikmMpqqUfyPR9qtosamsMtFtZg==`
+  and shasum `d0e785d006c6f7595c75a4538108ef1777852f10`, both identical to the
+  local tarball; published `2026-12-02T09:27:59.084Z`. The stage list is empty
+  afterwards, so the staged candidate was consumed by the approve.
+- The pre-write gate was exercised for real before the successful run and
+  refused each time with `attempts=1` and zero writes: a missing
+  `NPM_PASSKEY_STAGE_ARTIFACT` produced `probe adapter are not configured`, a
+  non-existent stage id produced `Stage facts are unavailable`, and the wrong
+  tarball produced `DIGEST_MISMATCH: candidate artifact bytes do not match the
+  approved digest`.
+
+**Two platform facts learned here.** `npm stage download` is unusable on npm
+11.19.1: with or without `--json` it aborts parsing its own JSON on a BOM and
+writes nothing, so byte identity is proven by comparing the staged `shasum`
+against the local artifact instead of downloading. And a read-only `stage view`
+must not go through the PTY runner, which keeps a pseudo terminal open for 2FA
+and times out; it needs a plain non-interactive spawn of npm-cli.js.
 - A write-path router (`src/write-path-router.ts`, `NPM_PASSKEY_BATCH_WRITE=1` + `NPM_PASSKEY_REAL_CHALLENGE=1`) that routes writes to the human-gated executor; the third gate is the exact-argv `NPM_PASSKEY_WRITE_APPROVAL` document (`src/write-argv-approval.ts`).
 - A mandatory Stage preflight seam (`src/stage-approve-prewrite-check.ts`) that checks the Stage ID, package, manifest version and downloaded tarball bytes against the approved digest before Passkey. The probe is injectable and contract-tested; the public CLI currently supplies no concrete probe, so the default is fail-closed and refuses before a Passkey challenge.
 - The CLI edge persists the candidate digest, derives the expected package version from the reviewed manifest, records state-changing operations as non-repeatable, and executes the exact prepared SQLite run rather than constructing a second run. Hermetic tests cover these inputs; no Batch npm write is performed by CI.
