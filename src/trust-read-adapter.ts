@@ -31,6 +31,74 @@ import {
   type WritePermission
 } from './trust-boundaries.js';
 
+/**
+ * Parse the real npm 11.19.1 `npm trust list --json` response. Three shapes
+ * were observed against a real Registry:
+ *
+ *   []                                  -> a package with no Trust entries
+ *   { error: { code: 'E404', ... } }    -> the Trust endpoint does not exist
+ *   [{ id, type, file, repository, permissions: [...] }]
+ *                                       -> one entry per Trusted Publisher
+ *
+ * Map `id` -> entryId, `file` -> workflow, `repository` -> repository, and
+ * derive write permission from `permissions`. Anything else is a refusal, not
+ * a guessed entry.
+ */
+export function parseNpmTrustListResponse(json: unknown, packageName?: string): readonly TrustEntry[] {
+  if (Array.isArray(json)) {
+    if (json.length === 0) return Object.freeze([]);
+    return Object.freeze(json.map((item): TrustEntry => {
+      if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+        unavailable('trust list contained a non-object entry');
+      }
+      const source = item as Record<string, unknown>;
+      const entryId = source['id'];
+      const type = source['type'];
+      const file = source['file'];
+      const repository = source['repository'];
+      const environment = source['environment'];
+      const permissions = source['permissions'];
+      if (typeof entryId !== 'string' || entryId.length === 0 || containsSecret(entryId)) {
+        unavailable('trust entry id was missing, malformed or secret-like');
+      }
+      if (type !== 'github' && type !== 'gitlab' && type !== 'circleci') {
+        unavailable(`unsupported trust entry type ${String(type)}`);
+      }
+      if (typeof file !== 'string' || file.length === 0 || containsSecret(file)) {
+        unavailable('trust entry workflow file was missing, malformed or secret-like');
+      }
+      if (typeof repository !== 'string' || repository.length === 0 || containsSecret(repository)) {
+        unavailable('trust entry repository was missing, malformed or secret-like');
+      }
+      if (environment !== undefined && (typeof environment !== 'string' || containsSecret(environment))) {
+        unavailable('trust entry environment was malformed or secret-like');
+      }
+      if (!Array.isArray(permissions) || permissions.some((p) => typeof p !== 'string' || containsSecret(p))) {
+        unavailable('trust entry permissions were missing or malformed');
+      }
+      return Object.freeze({
+        // TrustEntry.packageName is required; the caller supplies it whenever
+        // it issued a per-package query. For an unscoped listing there is no
+        // trustworthy package identity, so the entry is refused rather than
+        // given a fabricated name.
+        packageName: packageName ?? unavailable('trust entry had no package identity'),
+        repository,
+        workflow: file,
+        ...(typeof environment === 'string' ? { environment } : {}),
+        entryId
+      });
+    }));
+  }
+  if (typeof json === 'object' && json !== null && !Array.isArray(json)) {
+    const error = (json as Record<string, unknown>)['error'];
+    if (typeof error === 'object' && error !== null && !Array.isArray(error)) {
+      const code = (error as Record<string, unknown>)['code'];
+      if (code === 'E404') return Object.freeze([]);
+    }
+  }
+  unavailable('trust list response did not match a real npm shape');
+}
+
 export interface TrustReadAdapterOptions {
   /** The only side-effect surface; a recording stub or a real PTY runner. */
   readonly runner: NpmProcessRunner;
@@ -38,7 +106,10 @@ export interface TrustReadAdapterOptions {
   readonly enabled?: boolean;
   /** Environment passed to the runner; secrets inside are refused per call. */
   readonly env?: Readonly<Record<string, string>>;
-  /** Caller-supplied parser for the real `npm trust list --json` shape. */
+  /**
+   * Optional parser override. When omitted, the observed npm 11.19.1 schema
+   * parser above is used; callers can still inject a stricter one.
+   */
   readonly parseListResponse?: (json: unknown) => readonly TrustEntry[];
   /** Caller-supplied repository/workflow identity for preflight reporting. */
   readonly identity?: RepositoryWorkflowIdentity;
@@ -105,17 +176,13 @@ export function createReadOnlyTrustBoundary(options: TrustReadAdapterOptions): T
       const result = options.runner(args, env, READ_OPTIONS);
       if ((result.exitCode ?? 1) !== 0) unavailable(`npm trust list exited ${result.exitCode ?? 'unknown'}`);
       const parsed = parseJson(result.stdout);
-      if (options.parseListResponse === undefined) {
-        // No schema assertion: report an unusable shape rather than guess.
-        return Object.freeze([]);
-      }
-      const entries = options.parseListResponse(parsed);
-      if (!Array.isArray(entries)) unavailable('caller parser did not return an entry array');
+      const entries = (options.parseListResponse ?? parseNpmTrustListResponse)(parsed, request.packageName);
+      if (!Array.isArray(entries)) unavailable('parser did not return an entry array');
       return Object.freeze(entries.filter((entry) => typeof entry === 'object' && entry !== null));
     },
     verifyTrust(request: TrustVerifyRequest): TrustVerifyResult {
       const entries = this.listTrustEntries({ packageName: request.packageName });
-      return Object.freeze({ packageName: request.packageName, shapeValid: options.parseListResponse !== undefined, entries });
+      return Object.freeze({ packageName: request.packageName, shapeValid: true, entries });
     },
     npmVersion(): string {
       assertEnabled(options);

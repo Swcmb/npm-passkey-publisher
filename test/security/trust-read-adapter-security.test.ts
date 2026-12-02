@@ -36,14 +36,30 @@ test('read-only discovery returns injected parsed entries, argv is scoped to tru
   assert.deepEqual(calls[0], ['trust', 'list', 'pkg', '--json']);
 });
 
-test('no parser means no guessed entries (fail closed)', () => {
+test('default parser handles the observed npm shape; malformed shapes fail closed', () => {
+  // Real npm 11.19.1 response shape, captured from a logged-in session.
+  const real = [{
+    id: 'fd179543-dcfc-496e-843c-d56d7998105b',
+    type: 'github',
+    file: 'stage-publish-oidc.yml',
+    repository: 'Swcmb/npm-passkey-publisher-test',
+    permissions: ['createStagedPackage']
+  }];
   const boundary = createReadOnlyTrustBoundary({
+    enabled: true,
+    runner: runner({ exitCode: 0, stdout: JSON.stringify(real) })
+  });
+  const entries = boundary.listTrustEntries({ packageName: 'pkg' });
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.entryId, real[0]?.id);
+  assert.equal(boundary.verifyTrust({ packageName: 'pkg' }).shapeValid, true);
+
+  // An entry missing the real schema's required fields is refused, not guessed.
+  const malformed = createReadOnlyTrustBoundary({
     enabled: true,
     runner: runner({ exitCode: 0, stdout: JSON.stringify([ENTRY]) })
   });
-  assert.deepEqual([...boundary.listTrustEntries({ packageName: 'pkg' })], []);
-  const verdict = boundary.verifyTrust({ packageName: 'pkg' });
-  assert.equal(verdict.shapeValid, false);
+  assert.throws(() => malformed.listTrustEntries({ packageName: 'pkg' }), /id was missing|trust entry/);
 });
 
 test('non-zero exit and malformed JSON are unavailable', () => {
