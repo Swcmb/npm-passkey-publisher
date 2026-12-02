@@ -81,6 +81,22 @@ test('publish step uses native npm OIDC with provenance and no token secrets', (
   assert.ok(!yaml.includes('${{ secrets.'));
 });
 
+test('a hosted run can build before publish (pinned Node and npm ci)', () => {
+  // A hosted OIDC publish runs `prepack` -> `tsc`; without setup-node's pinned
+  // version and `npm ci` the run fails with `tsc: not found` (observed 2026-12-02).
+  const yaml = mustGenerate(VALID_INPUT).yaml;
+  assert.match(yaml, /node-version:\s*'24\.22\.2'/);
+  assert.match(yaml, /cache:\s*npm/);
+  assert.match(yaml, /run:\s*npm ci/);
+  const installOrder = yaml.indexOf('run: npm ci');
+  const publishOrder = Math.min(
+    ...[yaml.indexOf('run: npm publish'), yaml.indexOf('run: npm stage publish')]
+      .filter((index) => index >= 0)
+  );
+  assert.ok(installOrder >= 0 && publishOrder >= 0 && installOrder < publishOrder,
+    'dependency install must precede the publish step');
+});
+
 test('stage-only template never emits direct npm publish', () => {
   const result = generateOidcWorkflow(VALID_INPUT);
   assert.ok(result.ok);

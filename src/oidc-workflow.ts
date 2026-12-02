@@ -262,7 +262,22 @@ function buildYaml(packageName: string, trigger: StageTriggerConfig, actions: re
       `      - name: Pinned action step ${index + 1} (${entry.action})`,
       `        uses: ${entry.action}@${entry.sha}`
     );
+    // setup-node needs the pinned version; without it a hosted run uses the
+    // runner default and `npm publish` fails in prepack (`tsc: not found`).
+    if (entry.action === 'actions/setup-node') {
+      lines.push(
+        '        with:',
+        "          node-version: '24.22.2'",
+        '          cache: npm'
+      );
+    }
   });
+  // npm publish runs the prepack/build script, which needs devDependencies.
+  // Install them from the committed lockfile before the publish step.
+  lines.push(
+    '      - name: Install dependencies',
+    '        run: npm ci'
+  );
   lines.push(
     publishMode === 'direct'
       ? '      - name: Direct publish via native npm OIDC (user-configured Trusted Publisher required)'
