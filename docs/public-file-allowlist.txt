@@ -71,6 +71,7 @@ src/npm-exec.ts
 src/npm-otp-injection.ts
 src/npm-pty-runner.ts
 src/npm-pty-stream.ts
+src/npm-spawn-runner.ts
 src/oidc-workflow.ts
 src/placeholder-evidence.ts
 src/preflight-boundaries.ts

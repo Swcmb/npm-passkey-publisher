@@ -22,6 +22,7 @@ import { createScanRouteContext } from './scan-edge.js';
 import { createStageCliAdapter } from './stage-cli-adapter.js';
 import { createStageApprovePreWriteCheck } from './stage-approve-prewrite-check.js';
 import { createNpmStageProbe } from './stage-probe.js';
+import { createRealNpmSpawnRunner } from './npm-spawn-runner.js';
 import {
   createStageApproveRouteContext,
   createStageDownloadRouteContext,
@@ -285,7 +286,7 @@ async function buildRouteContext(args: readonly string[]): Promise<RouteContext 
       const stagePreflight = stageArtifactPath === undefined || stageArtifactPath.trim().length === 0
         ? createStageApprovePreWriteCheck()
         : createStageApprovePreWriteCheck({
-          probe: { inspect: createNpmStageProbe({ runner: createRealNpmPtyRunner() }) },
+          probe: { inspect: createNpmStageProbe({ runner: createRealNpmSpawnRunner() }) },
           artifactPath: () => stageArtifactPath
         });
       const writeExecutor = createHumanGatedExecutor({
