@@ -80,7 +80,7 @@ test('matching Stage facts and downloaded bytes pass the final preflight', () =>
 test('an absent real probe fails closed', () => {
   const verdict = createStageApprovePreWriteCheck()(request(), ARGV);
   assert.equal(verdict.ok, false);
-  if (!verdict.ok) assert.match(verdict.detail, /probe are not configured/);
+  if (!verdict.ok) assert.match(verdict.detail, /probe adapter are not configured/);
 });
 
 test('only the npm-stage-approve catalog and exact stage approve argv are accepted', () => {
