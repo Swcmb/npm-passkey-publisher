@@ -71,6 +71,8 @@ export interface ExecuteRequest {
   riskClass: string;
   attempt: number;
   expectedDigest?: string;
+  /** Version frozen in the manifest for this package; supplied at the CLI edge. */
+  expectedVersion?: string;
 }
 
 export interface ExecuteResult {
