@@ -20,6 +20,12 @@ jobs:
   gates:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    # macOS is a supplementary static gate. GitHub's hosted macOS runners can
+    # fail to be acquired at all under capacity pressure ("job was not acquired
+    # by Runner of type hosted"), which says nothing about this repository. Let
+    # that case not mask the Linux/Windows result; a real macOS test failure
+    # still shows as a failed job in the run.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
