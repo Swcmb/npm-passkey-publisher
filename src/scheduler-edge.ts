@@ -440,7 +440,7 @@ export async function createBatchRunWithExecutorContext(
       clock,
       registry: { reconcile: deps.reconcile ?? (() => ({ applied: false })) }
     });
-    await scheduler.start(prepared.approved.plan);
+    await scheduler.startPrepared(runId, prepared.approved.plan);
     const status = scheduler.status(runId);
     const report: BatchRunReport = {
       runId,
