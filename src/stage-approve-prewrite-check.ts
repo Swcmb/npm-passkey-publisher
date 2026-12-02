@@ -77,7 +77,7 @@ export function createStageApprovePreWriteCheck(probe?: StageApproveProbe): PreW
       );
       return verdict.ok
         ? Object.freeze({ ok: true })
-        : refuse(\`STAGE PREFLIGHT: \${verdict.code}: \${verdict.detail}\`);
+        : refuse('STAGE PREFLIGHT: ' + verdict.code + ': ' + verdict.detail);
     } catch {
       return refuse('STAGE PREFLIGHT: Stage facts or downloaded artifact are unavailable');
     }
