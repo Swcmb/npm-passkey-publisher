@@ -99,6 +99,7 @@ test('programmatic caller with an injected argv provider can drive the write sea
     allowWrites: true,
     argvProvider: (req) => ['publish', req.packageName as string],
     challenge: { enabled: true },
+    preWriteCheck: () => ({ ok: true }),
     runChallenge: async () => { challengeCalls += 1; return challengeResult('COMPLETED'); }
   });
   const router = createWritePathRouter({
