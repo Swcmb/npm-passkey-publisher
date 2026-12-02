@@ -48,6 +48,23 @@ Record: command, exit code, any `authUrl` origin observed, the KeePassXC
 confirmation timestamp, and the staged version/id printed by npm. The placeholder
 `0.0.0-stage` (if used) is **not** a release.
 
+**Two behaviours observed on 2026-12-02 that this step must account for.**
+
+A brand-new package name cannot be stage-published first: `npm stage publish`
+answers `400 Version uniqueness check failed unexpectedly` because the registry
+has no versions to check uniqueness against. A first release therefore goes
+straight to `npm publish`; stage-first only works from the second version on.
+
+When the very first publish of a new name is accepted, the packument can briefly
+show only `0.0.0-stage`. That is a placeholder created by the registry, not your
+artifact. Always read the packument back and confirm your real version appears;
+if only the placeholder is there, publish once more rather than assuming the
+first attempt failed for good.
+
+`npm stage download` is unusable on npm 11.19.1 (it aborts parsing its own JSON
+on a BOM and writes nothing), so verify staged byte identity by comparing the
+`shasum` from `npm stage view` against your local tarball instead.
+
 ## Step 2 — approve the staged artifact (human passkey)
 
 ```bash
