@@ -24,6 +24,7 @@ package-lock.json
 package.json
 PLAN.md
 project-context/docs/2026-11-30-blocked-breakdown.md
+project-context/plans/oidc-direct-user-gated-setup.md
 project-context/plans/remaining-release-gates.md
 project-context/specs/auth-broker-totp-spec.md
 project-context/specs/ci-baseline-spec.md
