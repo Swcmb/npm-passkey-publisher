@@ -41,6 +41,9 @@ export interface WriteArgvRequest {
   readonly catalogId: string;
   readonly packageName?: string;
   readonly attempt: number;
+  /** Digest and version bound by the approved Batch manifest/capability. */
+  readonly expectedDigest?: string;
+  readonly expectedVersion?: string;
 }
 
 /**
@@ -110,7 +113,9 @@ export function createHumanGatedExecutor(options: HumanGatedExecutorOptions): Op
         operationId: request.operationId,
         catalogId: request.catalogId,
         ...(request.packageName === undefined ? {} : { packageName: request.packageName }),
-        attempt: request.attempt
+        attempt: request.attempt,
+        ...(request.expectedDigest === undefined ? {} : { expectedDigest: request.expectedDigest }),
+        ...(request.expectedVersion === undefined ? {} : { expectedVersion: request.expectedVersion })
       }));
       if (argv === undefined) {
         return blocked('HUMAN-GATED EXECUTOR: no valid approved argv for this operation');
@@ -119,20 +124,23 @@ export function createHumanGatedExecutor(options: HumanGatedExecutorOptions): Op
       if (challenge.enabled !== true) {
         return blocked('HUMAN-GATED EXECUTOR: real challenge gate is closed; a human passkey confirmation is required');
       }
-      if (options.preWriteCheck !== undefined) {
-        const verdict = options.preWriteCheck(
-          {
-            runId: request.runId,
-            operationId: request.operationId,
-            catalogId: request.catalogId,
-            ...(request.packageName === undefined ? {} : { packageName: request.packageName }),
-            attempt: request.attempt
-          },
-          argv
-        );
-        if (verdict.ok !== true) {
-          return blocked(`HUMAN-GATED EXECUTOR: pre-write check refused: ${verdict.detail}`);
-        }
+      if (options.preWriteCheck === undefined) {
+        return blocked('HUMAN-GATED EXECUTOR: Stage preflight probe is unavailable; no write may proceed');
+      }
+      const verdict = options.preWriteCheck(
+        {
+          runId: request.runId,
+          operationId: request.operationId,
+          catalogId: request.catalogId,
+          ...(request.packageName === undefined ? {} : { packageName: request.packageName }),
+          attempt: request.attempt,
+          ...(request.expectedDigest === undefined ? {} : { expectedDigest: request.expectedDigest }),
+          ...(request.expectedVersion === undefined ? {} : { expectedVersion: request.expectedVersion })
+        },
+        argv
+      );
+      if (verdict.ok !== true) {
+        return blocked(`HUMAN-GATED EXECUTOR: pre-write check refused: ${verdict.detail}`);
       }
 
       let result;
