@@ -132,7 +132,7 @@ Current boundary:
 - `resume` reconciliation currently has real read-only Registry reads for catalog version/dist-tag shapes only. Stage Approve-specific reconciliation (Stage state plus published version and exact tarball digest) remains PENDING; unknown outcomes must remain unresolved and must never trigger blind replay.
 - The managed npm execution catalog has three supported contract-tested shapes.
 
-**Required exit evidence:** an isolated test executor, a real read-only npm operation, a restart/reconciliation test, and one separately authorized idempotent or safely repeatable operation. Destructive operations require their own approval path.
+**Required exit evidence:** an isolated test executor, a real read-only npm operation, a restart/reconciliation test, and one separately authorized Stage approve on a disposable package with human Passkey confirmation, independent Registry read-back, and recovery evidence for an interrupted/unknown outcome. The write must never be blindly retried; destructive operations require their own approval path.
 
 **Failure behavior:** unresolved operations stay unresolved; the scheduler must not replay non-repeatable work automatically.
 
