@@ -4,6 +4,10 @@
   "private": false,
   "description": "CLI-first npm authentication broker and release orchestrator.",
   "license": "GPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Swcmb/npm-passkey-publisher.git"
+  },
   "type": "module",
   "bin": {
     "npm-passkey-publisher": "./dist/cli.js"
