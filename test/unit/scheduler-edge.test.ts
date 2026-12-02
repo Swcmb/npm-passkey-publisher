@@ -10,7 +10,7 @@ import { createBatchRunWithExecutorContext } from '../../src/scheduler-edge.js';
 import { SchedulerStore } from '../../src/scheduler-store.js';
 import type { ExecuteRequest, ExecuteResult, OperationExecutor } from '../../src/scheduler.js';
 
-const CANDIDATE_DIGEST = \`sha256:\${'a'.repeat(64)}\`;
+const CANDIDATE_DIGEST = 'sha256:' + 'a'.repeat(64);
 const MANIFEST: Manifest = {
   manifestVersion: 1,
   batchId: 'batch-stage-approve-test',
