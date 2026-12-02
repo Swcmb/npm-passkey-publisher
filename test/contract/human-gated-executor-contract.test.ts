@@ -31,6 +31,7 @@ test('is a valid OperationExecutor: execute returns a promise of ExecuteResult',
     allowWrites: true,
     argvProvider: () => ['stage', 'approve', 'st-1'],
     challenge: { enabled: true },
+    preWriteCheck: () => ({ ok: true }),
     runChallenge: async () => challengeResult('COMPLETED')
   });
   const promise = executor.execute(request());
@@ -45,6 +46,7 @@ test('serial writes: argv provider and runner are invoked once per operation in 
     allowWrites: true,
     argvProvider: (req) => { seen.push(`argv:${req.operationId}`); return ['stage', 'approve', req.operationId]; },
     challenge: { enabled: true },
+    preWriteCheck: () => ({ ok: true }),
     runChallenge: async (argv) => { seen.push(`run:${argv[2]}`); return challengeResult('COMPLETED'); }
   });
   await executor.execute(request({ operationId: 'op-a' }));
@@ -58,6 +60,7 @@ test('a read-only-shaped request is not special-cased into a silent write', asyn
     allowWrites: true,
     argvProvider: () => ['version'],
     challenge: { enabled: true },
+    preWriteCheck: () => ({ ok: true }),
     runChallenge: async () => { ran = true; return challengeResult('COMPLETED'); }
   });
   // Even a read-shaped argv still goes through the human challenge gate rather
@@ -72,6 +75,7 @@ test('unknown outcome carries no fabricated digest', async () => {
     allowWrites: true,
     argvProvider: () => ['publish'],
     challenge: { enabled: true },
+    preWriteCheck: () => ({ ok: true }),
     runChallenge: async () => challengeResult('FAILED')
   });
   const out = await executor.execute(request({ catalogId: 'npm-publish', riskClass: 'destructive' }));

@@ -20,6 +20,7 @@ import { BATCH_WRITE_ENV, createWritePathRouter, writePathPolicyFromEnv } from '
 import { createPublishRouteContext } from './publish-edge.js';
 import { createScanRouteContext } from './scan-edge.js';
 import { createStageCliAdapter } from './stage-cli-adapter.js';
+import { createStageApprovePreWriteCheck } from './stage-approve-prewrite-check.js';
 import {
   createStageApproveRouteContext,
   createStageDownloadRouteContext,
@@ -273,7 +274,10 @@ async function buildRouteContext(args: readonly string[]): Promise<RouteContext 
       const writeExecutor = createHumanGatedExecutor({
         allowWrites: policy.allowWrites,
         challenge: challengeRunOptionsFromEnv(process.env),
-        ...(argvProvider === undefined ? {} : { argvProvider })
+        ...(argvProvider === undefined ? {} : { argvProvider }),
+        // Fail closed until a concrete Stage view/download probe is backed by a
+        // non-empty npm output sample. The injected probe seam is unit-tested.
+        preWriteCheck: createStageApprovePreWriteCheck()
       });
       return createBatchRunWithExecutorContext(args, {
         approval: approvalFromEnv(),

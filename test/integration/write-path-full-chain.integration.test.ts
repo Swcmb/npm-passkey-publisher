@@ -70,6 +70,7 @@ function makeChain(options: ChainOptions = {}) {
     allowWrites: gatesOpen,
     challenge: { enabled: gatesOpen },
     ...(provider === undefined ? {} : { argvProvider: provider }),
+    preWriteCheck: () => ({ ok: true }),
     runChallenge: async (argv, challengeOptions) => {
       challengeCalls.push({ argv, options: challengeOptions });
       return {

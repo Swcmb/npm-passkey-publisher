@@ -194,6 +194,7 @@ function resolveManifest(
 interface ApprovedPlan {
   plan: ManifestPlan;
   source: string;
+  candidateArtifactDigest: string;
 }
 
 function validateApproval(
@@ -249,7 +250,7 @@ function validateApproval(
     if (!gate.ok) return failure(gate.exitCode, gate.error);
   }
 
-  return { plan: planned, source: resolved.source };
+  return { plan: planned, source: resolved.source, candidateArtifactDigest };
 }
 
 interface PreparedBatchRun {
@@ -329,9 +330,12 @@ function prepareBatchRun(args: readonly string[], deps: SchedulerEdgeDeps): Prep
         ...(operation.package === undefined ? {} : { packageName: operation.package }),
         riskClass: operation.riskClass,
         dependsOn: operation.dependsOn,
-        isRepeatable: operation.riskClass !== 'destructive',
+        isRepeatable: operation.riskClass === 'read-only',
         executable: operation.executable
       });
+      if (operation.riskClass !== 'read-only') {
+        handle.store.setOperationExpectedDigest(runId, operation.id, approved.candidateArtifactDigest);
+      }
     }
     handle.store.recordEnvironmentSnapshot({
       runId,
@@ -416,13 +420,27 @@ export async function createBatchRunWithExecutorContext(
       now: (): number => Date.now(),
       sleep: (ms: number): Promise<void> => new Promise<void>((resolve) => { setTimeout(resolve, ms); })
     };
+    const packageVersions = new Map(
+      prepared.approved.plan.manifest.packages.map((item) => [item.identity.name, item.identity.version])
+    );
+    const executor: OperationExecutor = {
+      execute: (request) => {
+        const expectedVersion = request.packageName === undefined
+          ? undefined
+          : packageVersions.get(request.packageName);
+        return deps.executor.execute({
+          ...request,
+          ...(expectedVersion === undefined ? {} : { expectedVersion })
+        });
+      }
+    };
     const scheduler = new BatchScheduler({
       store: prepared.handle.store,
-      executor: deps.executor,
+      executor,
       clock,
       registry: { reconcile: deps.reconcile ?? (() => ({ applied: false })) }
     });
-    await scheduler.start(prepared.approved.plan);
+    await scheduler.startPrepared(runId, prepared.approved.plan);
     const status = scheduler.status(runId);
     const report: BatchRunReport = {
       runId,

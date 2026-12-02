@@ -27,6 +27,7 @@ function withResult(state: ChallengeRunResult['state']): HumanGatedExecutorOptio
     allowWrites: true,
     argvProvider: () => ARGV,
     challenge: { enabled: true },
+    preWriteCheck: () => ({ ok: true }),
     runChallenge: async () => result(state)
   };
 }
@@ -97,6 +98,7 @@ test('challenge runner throwing maps to unknown, never succeeded', async () => {
     allowWrites: true,
     argvProvider: () => ARGV,
     challenge: { enabled: true },
+    preWriteCheck: () => ({ ok: true }),
     runChallenge: async () => { throw new Error('pty died'); }
   });
   const out = await executor.execute(REQUEST);
@@ -124,6 +126,7 @@ test('argv provider receives only approved request fields', async () => {
     allowWrites: true,
     argvProvider: (req) => { seen = req; return ARGV; },
     challenge: { enabled: true },
+    preWriteCheck: () => ({ ok: true }),
     runChallenge: async () => result('COMPLETED')
   });
   await executor.execute(REQUEST);
@@ -143,6 +146,7 @@ test('challenge options are forwarded verbatim', async () => {
     allowWrites: true,
     argvProvider: () => ARGV,
     challenge,
+    preWriteCheck: () => ({ ok: true }),
     runChallenge: async (_argv, opts) => { forwarded = opts; return result('COMPLETED'); }
   });
   await executor.execute(REQUEST);
@@ -194,4 +198,19 @@ test('the pre-write check is skipped when an earlier gate already blocks', async
   const out = await executor.execute(REQUEST);
   assert.equal(out.outcome, 'blockedByPolicy');
   assert.equal(checkCalls, 0, 'a closed gate must short-circuit before any check');
+});
+
+
+test('missing Stage preflight blocks before the human challenge runner', async () => {
+  let runnerCalls = 0;
+  const executor = createHumanGatedExecutor({
+    allowWrites: true,
+    argvProvider: () => ARGV,
+    challenge: { enabled: true },
+    runChallenge: async () => { runnerCalls += 1; return result('COMPLETED'); }
+  });
+  const out = await executor.execute(REQUEST);
+  assert.equal(out.outcome, 'blockedByPolicy');
+  assert.match(out.summary ?? '', /Stage preflight probe is unavailable/);
+  assert.equal(runnerCalls, 0, 'a missing preflight must never reach Passkey');
 });

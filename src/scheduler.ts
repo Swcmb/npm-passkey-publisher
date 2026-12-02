@@ -71,6 +71,8 @@ export interface ExecuteRequest {
   riskClass: string;
   attempt: number;
   expectedDigest?: string;
+  /** Version frozen in the manifest for this package; supplied at the CLI edge. */
+  expectedVersion?: string;
 }
 
 export interface ExecuteResult {
@@ -219,6 +221,51 @@ export class BatchScheduler {
 
   public async start(plan: ManifestPlan, options: StartOptions = {}): Promise<StartRunResult> {
     const { runId } = await this.prepare(plan, options);
+    return this.startPrepared(runId, plan);
+  }
+
+  /**
+   * Execute a run whose manifest, operation rows and approvals were already
+   * persisted by the synchronous CLI edge. Refuse any mismatched or started
+   * record set instead of creating a second run and losing its expected digests.
+   */
+  public async startPrepared(runId: string, plan: ManifestPlan): Promise<StartRunResult> {
+    const run = this.store.getRun(runId);
+    if (
+      run === undefined ||
+      run.status !== 'prepared' ||
+      run.batchId !== plan.manifest.batchId ||
+      run.manifestHash !== plan.manifestHash ||
+      run.registryUrl !== plan.manifest.registry.url ||
+      run.account !== plan.manifest.registry.account
+    ) {
+      throw new SchedulerUsageError('prepared run does not match the approved manifest');
+    }
+
+    const planned = [...plan.operations].sort((a, b) => a.resolvedOrder - b.resolvedOrder);
+    const stored = this.store.getOperations(runId);
+    if (stored.length !== planned.length) {
+      throw new SchedulerUsageError('prepared run operation count does not match the approved manifest');
+    }
+    const storedById = new Map(stored.map((operation) => [operation.operationId, operation]));
+    for (const operation of planned) {
+      const record = storedById.get(operation.id);
+      if (
+        record === undefined ||
+        record.state !== 'DISCOVERED' ||
+        record.attempts !== 0 ||
+        record.catalogId !== operation.catalogId ||
+        record.packageName !== operation.package ||
+        record.riskClass !== operation.riskClass ||
+        record.executable !== operation.executable ||
+        record.isRepeatable !== (operation.riskClass === 'read-only') ||
+        record.dependsOn.length !== operation.dependsOn.length ||
+        record.dependsOn.some((dependency, index) => dependency !== operation.dependsOn[index])
+      ) {
+        throw new SchedulerUsageError(`prepared operation does not match the approved manifest: ${operation.id}`);
+      }
+    }
+
     this.store.setRunStatus(runId, 'running');
     await this.drive(runId);
     return { runId };

@@ -81,6 +81,7 @@ test('unresolved outcome is never reported as succeeded', async () => {
       allowWrites: true,
       argvProvider: () => ['stage', 'approve', 'st-1'],
       challenge: { enabled: true },
+      preWriteCheck: () => ({ ok: true }),
       runChallenge: async () => result(state)
     });
     const out = await executor.execute(REQUEST);
