@@ -22,7 +22,10 @@ jobs:
     timeout-minutes: 20
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
+      # A macOS-only failure must not hide the Linux/Windows result, and vice
+      # versa: keep the matrix visible instead of cancelling siblings.
+      fail-fast: false
     env:
       # Both hosted runners may ship Chrome or Edge; keep the gate hermetic on
       # every OS. Expected skip reason is EXPLICIT_SKIP.
