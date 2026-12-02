@@ -62,6 +62,7 @@ test('gate closed: a write never reaches the challenge runner', async () => {
     allowWrites: true,
     argvProvider: () => ['publish'],
     challenge: { enabled: true },
+    preWriteCheck: () => ({ ok: true }),
     runChallenge: async () => { challengeCalls += 1; return challengeResult('COMPLETED'); }
   });
   const router = createWritePathRouter({
@@ -115,6 +116,7 @@ test('an unresolved write outcome flows back as unknown (no fabricated success)'
     allowWrites: true,
     argvProvider: () => ['publish'],
     challenge: { enabled: true },
+    preWriteCheck: () => ({ ok: true }),
     runChallenge: async () => challengeResult('BROWSER_DISPATCHED')
   });
   const router = createWritePathRouter({
@@ -142,6 +144,7 @@ test('CLI wires the write path only behind the gate, with an approval-sourced ar
     .filter((line) => !line.trimStart().startsWith('//') && !line.trimStart().startsWith('*'))
     .join('\n');
   assert.match(humanBlock, /argvProvider/, 'CLI wires an argv provider');
+  assert.match(humanBlock, /createStageApprovePreWriteCheck\(\)/, 'CLI wires the mandatory fail-closed Stage preflight');
   assert.match(humanBlock, /createApprovedArgvProvider\(writeApprovalFromEnv\(process\.env\)\)/, 'provider comes only from the explicit approval env');
   assert.match(cli, /writePathPolicyFromEnv\(process\.env\)/, 'dual gate is applied');
 });
