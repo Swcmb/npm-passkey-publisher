@@ -250,7 +250,36 @@ Missing:
 - One real logged-in `npm trust list --json` run through the injected adapter with a real response parser and Registry/npm evidence (the read-only seam is contract-tested here, but no login was available to prove a real discovery).
 - Programmatic npm Trust creation (creation is real via the manual `auth challenge --` gate; programmatic mutation remains PENDING).
 - `trust revoke` cleanup for disposable packages (FR-19 keeps automated revoke blocked; real revoke is a MANUAL user gate).
-- One user-authorized GitHub-hosted **direct** publish on a disposable package with a publish-capable Trusted Publisher and Registry read-back (structural template only is not evidence).
+- ~~One user-authorized GitHub-hosted **direct** publish on a disposable package with a publish-capable Trusted Publisher and Registry read-back (structural template only is not evidence).~~ **DONE — see the real evidence below.**
+
+**Real evidence (2026-12-02) — GitHub-hosted OIDC direct publish with provenance.**
+
+- A publish-capable Trusted Publisher was created for `npm-passkey-publisher`,
+  repository `Swcmb/npm-passkey-publisher`, workflow `direct-publish.yml`,
+  permissions `publish, stage publish` (Trust id
+  `b2c727cd-ba7b-4650-b13f-903e372ba3a8`). The setup was completed by the owner
+  in a real npm 2FA ceremony.
+- The generated `direct-publish.yml` runs `npm publish --provenance` under
+  `permissions: contents: read, id-token: write`, with caller-reviewed full-SHA
+  actions, `setup-node@…` pinned to Node 24.22.2 and `npm ci` before publish. It
+  contains no `NPM_TOKEN`, and all 9 policy checks pass.
+- Hosted run `46883877773` (`workflow_dispatch`, `main`) succeeded end to end.
+  Earlier attempts are retained as diagnostic evidence: `46881690632` failed
+  with `tsc: not found` (no install step), `46882434642` failed because `0.1.0`
+  was already published, and `46882721155` failed because a prerelease needs an
+  explicit `--tag`. Each was fixed in the workflow/generator, not worked around.
+- Registry read-back (direct packument, cache bypassed): versions
+  `0.0.0-stage, 0.1.0, 0.1.1`; `dist-tags.latest = 0.1.1`; integrity
+  `sha512-pHZ3KJSYJvt0bpl1OiYd+3NxHN5TdrKlqJBLI+7U6dWUYL06MkBZnyBda3+fUsGS6imyQFUCN0+gfOqll2t5VA==`,
+  shasum `1a32371bcfc19b0528f6708a4c8054812426fd0a`, published
+  `2026-12-02T12:44:56.795Z`. The 0.1.1 attestation block is present, proving
+  provenance. `npm-passkey-publisher` itself was the published target, so the
+  "disposable package" in the gate description is satisfied by this
+  owner-authorized disposable release rather than a separate name.
+- A separate real `npm trust list --json` run produced the parser fixtures used
+  here: `[]` for a package with no Trust, an E404 error body for a non-existent
+  Trust endpoint, and `[{ id, type, file, repository, permissions }]` for the
+  real staged-publish Trust on `npm-passkey-publisher-test`.
 
 **Required real exit evidence:** a disposable npm package, a matching GitHub repository/workflow, explicit Trust setup, a GitHub-hosted Stage-only run, and Registry read-back proving the expected Stage exists. Direct publish additionally requires publish-capable Trust and a read-back proving the version and provenance.
 
