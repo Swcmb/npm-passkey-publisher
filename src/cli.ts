@@ -21,6 +21,7 @@ import { createPublishRouteContext } from './publish-edge.js';
 import { createScanRouteContext } from './scan-edge.js';
 import { createStageCliAdapter } from './stage-cli-adapter.js';
 import { createStageApprovePreWriteCheck } from './stage-approve-prewrite-check.js';
+import { createNpmStageProbe } from './stage-probe.js';
 import {
   createStageApproveRouteContext,
   createStageDownloadRouteContext,
@@ -69,6 +70,12 @@ function defaultConfigRead(path: string): string | undefined {
 const BATCH_APPROVAL_ENV = 'NPM_PASSKEY_BATCH_APPROVAL';
 const BATCH_EXEC_ENV = 'NPM_PASSKEY_BATCH_EXEC';
 const BATCH_RECONCILE_ENV = 'NPM_PASSKEY_BATCH_RECONCILE';
+/**
+ * Absolute path to the operator's own candidate tarball for a batch Stage
+ * approve. Supplying it enables the real byte-identity preflight; omitting it
+ * keeps the refusing default.
+ */
+const STAGE_ARTIFACT_ENV = 'NPM_PASSKEY_STAGE_ARTIFACT';
 // BATCH_WRITE_ENV and WRITE_APPROVAL_ENV are exported from their modules (single source of truth).
 const CONFIG_PATH_ENV = 'NPM_PASSKEY_CONFIG_PATH';
 const REAL_EXEC_ENV = 'NPM_PASSKEY_REAL_EXEC';
@@ -271,13 +278,21 @@ async function buildRouteContext(args: readonly string[]): Promise<RouteContext 
     if (process.env[BATCH_WRITE_ENV] === '1') {
       const policy = writePathPolicyFromEnv(process.env);
       const argvProvider = createApprovedArgvProvider(writeApprovalFromEnv(process.env));
+      // The Stage preflight needs both a real read-only probe and the operator's
+      // own candidate tarball. Without the explicit artifact path the check
+      // stays the refusing default, so nothing can be approved unverified.
+      const stageArtifactPath = process.env[STAGE_ARTIFACT_ENV];
+      const stagePreflight = stageArtifactPath === undefined || stageArtifactPath.trim().length === 0
+        ? createStageApprovePreWriteCheck()
+        : createStageApprovePreWriteCheck({
+          probe: { inspect: createNpmStageProbe({ runner: createRealNpmPtyRunner() }) },
+          artifactPath: () => stageArtifactPath
+        });
       const writeExecutor = createHumanGatedExecutor({
         allowWrites: policy.allowWrites,
         challenge: challengeRunOptionsFromEnv(process.env),
         ...(argvProvider === undefined ? {} : { argvProvider }),
-        // Fail closed until a concrete Stage view/download probe is backed by a
-        // non-empty npm output sample. The injected probe seam is unit-tested.
-        preWriteCheck: createStageApprovePreWriteCheck()
+        preWriteCheck: stagePreflight
       });
       return createBatchRunWithExecutorContext(args, {
         approval: approvalFromEnv(),
