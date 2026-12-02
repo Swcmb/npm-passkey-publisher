@@ -1,4 +1,5 @@
 .github/workflows/ci.yml
+.github/workflows/direct-publish.yml
 .gitignore
 devnotes/DEVNOTES.md
 devnotes/P1-real-service-runbook.md

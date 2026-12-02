@@ -1,0 +1,22 @@
+name: direct-publish-oidc
+# GENERATED TEMPLATE ONLY: this file is generated mock-state. It has never
+# run, nothing here has published anything, and no real OIDC publish has
+# occurred. The real OIDC publish gate is PENDING and manual: the user
+# configures npm Trusted Publisher and the package; static checks never
+# satisfy this gate.
+on:
+  workflow_dispatch:
+jobs:
+  stage-publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Pinned action step 1 (actions/checkout)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Pinned action step 2 (actions/setup-node)
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - name: Direct publish via native npm OIDC (user-configured Trusted Publisher required)
+        run: npm publish --provenance
+# package: npm-passkey-publisher
